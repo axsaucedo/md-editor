@@ -1,5 +1,5 @@
-# Types random keys into the page and says when the cursor stands on something that is not shown, when a
-# key is slow, or when the program falls over. The keys come from a seed, so a run can be done again.
+# Types random keys into the page and says when the cursor stands on something that is not shown, when its
+# place on the page does not lead back to its place in the file, or when the program falls over. The keys come from a seed, so a run can be done again.
 #   python3 check.py [RUNS] [SEED] [PAGE...]
 import pathlib, random, re, subprocess, sys
 
@@ -16,8 +16,8 @@ for n in range(runs):
     keys = "".join(r.choice(moves if r.random() < 0.65 else edits) for _ in range(120))
     p = subprocess.run([here / "target/release/one-page", page, "--keys", keys, "--size", f"{r.choice([60, 100, 140])}x30"], capture_output=True, text=True, timeout=120)
     last = (p.stdout.strip().splitlines() or [""])[-1]
-    hidden = re.search(r"hidden (\d+) times", last)
-    if p.returncode or not hidden or hidden[1] != "0":
+    hidden = re.search(r"hidden 0 times, beside its place 0 times", last)
+    if p.returncode or not hidden:
         bad += 1
         print(f"run {n} of {page}: exit {p.returncode}\n  {(p.stderr.strip().splitlines() or p.stdout.strip().splitlines() or ['nothing'])[:3]}\n  {keys}")
 print(f"{runs} runs, {bad} bad")

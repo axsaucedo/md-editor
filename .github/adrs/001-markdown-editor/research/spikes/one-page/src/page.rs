@@ -450,6 +450,8 @@ impl Page {
             if here {
                 eye.cursor.saturating_sub(l.from).min(l.first - l.from + 1).hash(&mut h);
                 (eye.cursor <= line_end(s, l.from)).hash(&mut h);
+                // The line of an indented block that has the cursor shows its indentation.
+                matches!(l.kind, Kind::Code { .. }).then(|| line_start(s, eye.cursor) - l.from).hash(&mut h);
                 r.bytes[l.from..l.to].iter().filter(|b| b.of > 0).for_each(|b| on(b.of).hash(&mut h));
             }
             // A paragraph can change by what is written elsewhere, as the address of a link.
@@ -804,8 +806,7 @@ impl Page {
     pub fn at_row(&self, row: usize, x: f64, insert: bool) -> Option<usize> {
         let (p, r) = self.rows().nth(row).or_else(|| self.rows().next_back())?;
         let pieces = &r.pieces[r.margin..];
-        let (Some(first), Some(last)) = (pieces.first(), pieces.last()) else { return Some(p.from + if r.pieces.is_empty() { r.from } else { r.to }) };
-        let _ = first;
+        let Some(last) = pieces.last() else { return Some(p.from + if r.pieces.is_empty() { r.from } else { r.to }) };
         for q in pieces {
             if let Some(i) = (0..q.offs.len()).find(|i| x < q.xs[i + 1]) {
                 return Some(p.from + q.offs[i]);
