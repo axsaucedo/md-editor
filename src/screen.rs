@@ -53,16 +53,13 @@ impl Screen {
         }
         s += "\x1b[?2026h\x1b[?25l";
         let (foot, at) = &a.foot;
-        let first = a.size.rows - foot.len();
-        for y in 0..first as i64 {
+        for y in 0..a.shown() {
             let (n, r) = ((a.top + y).div_euclid(ROWS as i64), (a.top + y).rem_euclid(ROWS as i64));
             s += &format!("\x1b[{};1H{}", y + 1, term::place(self.strips[&n].1, r as usize, a.size.cols));
         }
-        for (i, row) in foot.iter().enumerate() {
-            s += &format!("\x1b[{};1H\x1b[0m{row}\x1b[0m\x1b[K", first + i + 1);
-        }
-        if let Some((y, x)) = at {
-            s += &format!("\x1b[{};{}H\x1b[?25h", first + y + 1, x + 1);
+        s += &format!("\x1b[{};1H\x1b[0m{foot}\x1b[0m\x1b[K", a.size.rows);
+        if let Some(x) = at {
+            s += &format!("\x1b[{};{}H\x1b[?25h", a.size.rows, x + 1);
         }
         s += "\x1b[?2026l";
         self.tty.write(&(s + &after));
@@ -84,7 +81,7 @@ impl Screen {
 /// The screen as it was before.
 const BACK: &str = "\x1b[<u\x1b[?2004l\x1b[?1016l\x1b[?1006l\x1b[?1002l\x1b[?25h\x1b[?1049l";
 
-pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize) -> Result<(), String> {
+pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: bool) -> Result<(), String> {
     let guard = Guard::new().map_err(|e| format!("there is no place to keep words that are not saved: {e}"))?;
     let mut tty = Tty::open().map_err(|e| format!("no terminal: {e}"))?;
     let (size, shows) = tty.ask();
@@ -106,6 +103,7 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize) -> Res
         eprintln!("What you typed is kept: open the page again, and it asks whether you want it.");
     }));
     let mut a = App::new(disk, text, size, notes);
+    (a.locked, a.reader) = (read, read);
     a.start(line);
     a.watch(Some(guard));
     a.show();

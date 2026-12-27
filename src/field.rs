@@ -17,8 +17,6 @@ pub struct Field {
     cur: usize,
     /// It can have more than one line.
     many: bool,
-    /// The first row in view, if there is no room for all.
-    top: usize,
 }
 
 /// Cut to so many columns.
@@ -32,7 +30,7 @@ pub fn fit(s: &str, cols: usize) -> String {
 
 impl Field {
     pub fn new(text: String, many: bool) -> Field {
-        Field { cur: text.len(), text, many, top: 0 }
+        Field { cur: text.len(), text, many }
     }
 
     /// What is typed or pasted. Nothing in it is a key.
@@ -139,23 +137,8 @@ impl Field {
         (y, self.text[rows[y].0..self.cur].width())
     }
 
-    /// Its first rows, to read. The last one says so if there are more.
-    pub fn from_top(mut self, cols: usize, high: usize) -> (Vec<String>, (usize, usize)) {
-        let more = self.rows(cols).len() > high;
-        self.cur = 0;
-        let mut out = self.show(cols, high);
-        if more && let Some(l) = out.0.last_mut() {
-            *l = format!("{} ...", fit(l, cols.saturating_sub(4)));
-        }
-        out
-    }
-
-    /// At most `high` rows of it, those with the cursor, and where that is in them.
-    pub fn show(&mut self, cols: usize, high: usize) -> (Vec<String>, (usize, usize)) {
-        let rows = self.rows(cols);
-        let (y, x) = self.place(&rows);
-        self.top = self.top.min(y).max((y + 1).saturating_sub(high)).min(rows.len().saturating_sub(high));
-        let seen = rows.iter().skip(self.top).take(high).map(|r| self.text[r.0..r.1].to_string()).collect();
-        (seen, (y - self.top, x))
+    /// The byte the cursor is before.
+    pub fn caret(&self) -> usize {
+        self.cur
     }
 }

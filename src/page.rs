@@ -116,6 +116,9 @@ struct Laid {
     bullet: Option<Piece>,
     /// Its first line is a task.
     task: bool,
+    /// The words of the comments that hang in it, and the box of each with its number.
+    said: Vec<Piece>,
+    boxes: Vec<(usize, Rect)>,
     height: f64,
 }
 
@@ -511,7 +514,20 @@ pub fn title(s: &str, name: &str) -> Option<usize> {
 
 /// What lies on the page and does not belong to its text.
 #[derive(Default)]
+/// A comment, as a box under the row that has the last of its words.
+#[derive(Hash)]
+pub struct Said {
+    pub at: usize,
+    pub text: String,
+    /// The cursor is on what it is about.
+    pub on: bool,
+    /// It is being typed, and here.
+    pub caret: Option<usize>,
+}
+
 pub struct Over {
+    /// The line one is at in a page that is locked.
+    pub band: Option<Rect>,
     pub picked: Vec<Rect>,
     pub found: Vec<Rect>,
     /// What has a comment, and whether it is the one the cursor is on.
@@ -526,7 +542,7 @@ impl Page {
     }
 
     /// Lay out the file as it is now. Only what differs from the last time is measured again.
-    pub fn show(&mut self, s: &str, eye: Eye) {
+    pub fn show(&mut self, s: &str, eye: Eye, said: &[Said]) {
         let u = self.u;
         // A block of code that is being opened has no end yet, and all below it would turn into code.
         let line = line_start(s, eye.cursor)..line_end(s, eye.cursor);
@@ -562,12 +578,17 @@ impl Page {
             // A paragraph can change by what is written elsewhere, as the address of a link.
             r.bytes[l.from..l.to].iter().for_each(|b| (b.of > 0, b.style.link, b.style.dim, b.style.bold, b.style.italic).hash(&mut h));
             (here && eye.insert).hash(&mut h);
+            let hung: Vec<(usize, &Said)> = said.iter().enumerate().filter(|(_, c)| (l.from..=l.to).contains(&c.at)).collect();
+            hung.iter().for_each(|(i, c)| (i, c.at - l.from, &c.text, c.on, c.caret).hash(&mut h));
             let key = h.finish();
             let laid = match self.cache.get(&key) {
                 Some(l) => l.clone(),
                 None => {
                     self.anew += 1;
-                    Rc::new(self.lay(s, l, &r, here, eye.cursor, eye.insert, blanks, &on))
+                    let mut laid = self.lay(s, l, &r, here, eye.cursor, eye.insert, blanks, &on);
+                    // From the last on, so that those on the same row stand in their order.
+                    hung.iter().rev().for_each(|(i, c)| self.hang(&mut laid, *i, c, c.at - l.from));
+                    Rc::new(laid)
                 }
             };
             kept.insert(key, laid.clone());
@@ -591,7 +612,7 @@ impl Page {
     fn lay(&mut self, s: &str, l: &Leaf, r: &Read, here: bool, cursor: usize, insert: bool, blanks: usize, on: &dyn Fn(u32) -> bool) -> Laid {
         let u = self.u;
         let right = self.width - 30.0 * u;
-        let mut out = Laid { rows: vec![], ground: vec![], bullet: None, task: matches!(l.bullet.as_deref(), Some("☑" | "☐")), height: 0.0 };
+        let mut out = Laid { rows: vec![], ground: vec![], bullet: None, task: matches!(l.bullet.as_deref(), Some("☑" | "☐")), said: vec![], boxes: vec![], height: 0.0 };
         let dim = Style { mark: true, ..Style::default() };
         let letters = |from: usize, to: usize, st: Style| -> Vec<Letter> { s[from..to].char_indices().map(|(i, c)| (if c == '\t' { ' ' } else { c }, from + i - l.from, st)).collect() };
         let in_first = here && cursor <= line_end(s, l.from);
@@ -712,6 +733,53 @@ impl Page {
             }
         }
         out
+    }
+
+    /// Put a comment under a row, and all that is below it further down.
+    fn hang(&mut self, out: &mut Laid, number: usize, c: &Said, at: usize) {
+        let u = self.u;
+        let Some(cut) = out.rows.iter().rfind(|r| r.from <= at).or(out.rows.first()).map(|r| r.y + r.h) else { return };
+        let (left, right, high) = ((LEFT + 13.0) * u, self.width - 42.0 * u, 21.0 * u);
+        let (x, mut y) = (left + 17.0 * u, cut + 12.0 * u);
+        let (mut words, mut caret, mut from) = (vec![], None, 0);
+        for line in c.text.split('\n') {
+            let text: Vec<Letter> = line.char_indices().map(|(i, k)| (k, from + i, Style::default())).collect();
+            let mut pieces = self.measure(&text, 14.5 * u, right - x - 14.0 * u, false, x, y, high);
+            for (i, p) in pieces.iter_mut().enumerate() {
+                p.base += i as f64 * high;
+            }
+            if let Some(k) = c.caret.filter(|k| (from..=from + line.len()).contains(k)) {
+                let on = pieces.iter().enumerate().find_map(|(i, p)| Some((i, p.xs[p.offs.iter().position(|o| *o == k)?])));
+                let (i, x) = on.or(pieces.last().and_then(|p| Some((pieces.len() - 1, *p.xs.last()?)))).unwrap_or((0, x));
+                caret = Some(Rect { x, y: y + i as f64 * high + 2.0 * u, w: 2.0 * u, h: high - 4.0 * u });
+            }
+            y += pieces.len().max(1) as f64 * high;
+            words.extend(pieces);
+            from += line.len() + 1;
+        }
+        let r = Rect { x: left, y: cut + 5.0 * u, w: right - left, h: y - cut + 2.0 * u };
+        let by = r.h + 11.0 * u;
+        for row in out.rows.iter_mut().filter(|r| r.y >= cut) {
+            row.y += by;
+            row.pieces.iter_mut().for_each(|p| p.base += by);
+        }
+        out.said.iter_mut().filter(|p| p.base > cut).for_each(|p| p.base += by);
+        out.boxes.iter_mut().filter(|b| b.1.y >= cut).for_each(|b| b.1.y += by);
+        for Deco::Fill(r, ..) | Deco::Frame(r, ..) in &mut out.ground {
+            if r.y >= cut {
+                r.y += by;
+            } else if r.y + r.h > cut + u {
+                // The ground of a block of code goes on behind it.
+                r.h += by;
+            }
+        }
+        out.ground.push(Deco::Fill(r, (33, 17, 38), 7.0 * u));
+        out.ground.push(Deco::Frame(r, if c.on { LEAD[0] } else { LINE }, 7.0 * u));
+        out.ground.push(Deco::Fill(Rect { x: r.x + 6.0 * u, y: r.y + 7.0 * u, w: 3.0 * u, h: r.h - 14.0 * u }, LEAD[2], 1.5 * u));
+        out.ground.extend(caret.map(|r| Deco::Fill(r, LEAD[2], 0.0)));
+        out.said.extend(words);
+        out.boxes.push((number, r));
+        out.height += by;
     }
 
     fn lay_code(&mut self, s: &str, l: &Leaf, here: bool, cursor: usize, right: f64, out: &mut Laid) {
@@ -962,10 +1030,19 @@ impl Page {
         self.links.iter().rfind(|l| self.rects(l.from, l.to).iter().any(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)).map(|l| l.leads.clone())
     }
 
-    /// The paragraph, title, item or block of code that a place is in: where it begins, and where the next one does.
-    pub fn block(&self, at: usize) -> (usize, usize) {
-        let i = self.placed.iter().rposition(|p| p.from <= at).unwrap_or(0);
-        (self.placed.get(i).map_or(0, |p| p.from), self.placed.get(i + 1).map_or(usize::MAX, |p| p.from))
+    /// What one is at, comments on and steps over as one: a paragraph, a title or an item, and in code and
+    /// tables a line. From its first place to behind its last.
+    pub fn stop(&self, s: &str, at: usize) -> (usize, usize) {
+        let Some(p) = self.placed.iter().rfind(|p| p.from <= at) else { return (0, s.len()) };
+        match p.kind {
+            Kind::Code { .. } | Kind::Raw => (line_start(s, at), line_end(s, at)),
+            _ => (p.from, p.from + p.laid.rows.last().map_or(0, |r| r.to)),
+        }
+    }
+
+    /// The comment whose box is at a point of the page, and where the box of one is.
+    pub fn box_of(&self, is: impl Fn(usize, &Rect) -> bool) -> Option<(usize, Rect)> {
+        self.placed.iter().flat_map(|p| p.laid.boxes.iter().map(move |(i, r)| (*i, Rect { y: r.y + p.y, ..*r }))).find(|(i, r)| is(*i, r))
     }
 
     /// Whether a place is in text that Markdown reads, and not in code or what is shown as it is written.
@@ -1022,8 +1099,9 @@ impl Page {
 
     /// What a strip shows, as a number: the same number is the same picture.
     pub fn sign(&self, top: f64, high: f64, over: &Over) -> u64 {
-        let Over { picked, found, notes, cursor } = over;
+        let Over { band, picked, found, notes, cursor } = over;
         let mut h = DefaultHasher::new();
+        band.filter(|r| r.y < top + high && r.y + r.h > top).map(|r| [r.y - top, r.h].map(f64::to_bits)).hash(&mut h);
         for p in self.placed.iter().filter(|p| p.y - 4.0 < top + high && p.bars_to.max(p.y + p.laid.height) + 4.0 > top) {
             (p.key, (p.y - top).to_bits(), p.bars_to.to_bits()).hash(&mut h);
         }
@@ -1038,7 +1116,7 @@ impl Page {
 
     /// The page from top on, so high, as red, green, blue and alpha.
     pub fn strip(&self, top: f64, high: usize, over: &Over) -> Vec<u8> {
-        let Over { picked, found, notes, cursor } = over;
+        let Over { band, picked, found, notes, cursor } = over;
         let (w, h) = (self.width as usize, high as f64);
         let mut px = vec![0u8; w * high * 4];
         // SAFETY: the context writes into px, which is that large and lives longer.
@@ -1067,6 +1145,12 @@ impl Page {
                 }
             }
         }
+        if let Some(r) = band {
+            CGContext::set_alpha(Some(&ctx), 0.5);
+            fill(*r, PICKED, 0.0);
+            CGContext::set_alpha(Some(&ctx), 1.0);
+            fill(Rect { w: 3.0 * self.u, ..*r }, LEAD[0], 0.0);
+        }
         for (r, on) in notes {
             CGContext::set_alpha(Some(&ctx), if *on { 0.34 } else { 0.18 });
             fill(Rect { x: r.x - self.u, w: r.w + 2.0 * self.u, ..*r }, LEAD[2], 2.0 * self.u);
@@ -1086,7 +1170,7 @@ impl Page {
             fill(Rect { x: r.x - self.u, w: 2.0 * self.u, ..r }, LEAD[2], 0.0);
         }
         for p in &near {
-            for q in p.laid.rows.iter().flat_map(|r| &r.pieces).chain(&p.laid.bullet) {
+            for q in p.laid.rows.iter().flat_map(|r| &r.pieces).chain(&p.laid.bullet).chain(&p.laid.said) {
                 self.draw(&ctx, q, p.y - top, h);
             }
         }
