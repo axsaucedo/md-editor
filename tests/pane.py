@@ -1,8 +1,9 @@
 # The program in a terminal of its own, for the tests: type into it, read its last line, end it.
-import fcntl, os, pathlib, pty, re, select, struct, termios, time
+import fcntl, os, pathlib, pty, re, select, shutil, struct, termios, time
 
 here = pathlib.Path(__file__).resolve().parent.parent
 opened, state = here / "tmp/opened.txt", here / "tmp/state"
+shutil.rmtree(state, ignore_errors=True)  # what a run before this one left
 # What a link opens outside is only written down, and words that are not saved are kept in our own folder.
 (here / "tmp/open.sh").write_text(f"#!/bin/sh\necho \"$1\" >> '{opened}'\n")
 (here / "tmp/open.sh").chmod(0o755)
