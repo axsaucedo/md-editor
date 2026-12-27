@@ -124,6 +124,7 @@ impl App {
         self.size = size;
         self.page = Page::new(size.cols * size.cell.0, size.unit());
         self.page.code = language(&self.disk.path);
+        self.page.dir = self.real().parent().unwrap_or("/".as_ref()).into();
         self.show();
     }
 
@@ -351,6 +352,13 @@ impl App {
         self.page.links.iter().rfind(|l| (l.from..l.to).contains(&at)).map(|l| l.leads.clone())
     }
 
+    /// The file itself: the trial works on copies under a folder that has their whole paths.
+    fn real(&self) -> PathBuf {
+        let from = std::path::absolute(&self.disk.path).unwrap_or(self.disk.path.clone());
+        let trial = std::env::var_os("TRY").map(PathBuf::from);
+        trial.and_then(|t| from.strip_prefix(t).ok().map(|p| PathBuf::from("/").join(p))).unwrap_or(from)
+    }
+
     /// Open what a link leads to: a page here, anything else outside, as ph view does.
     pub fn follow(&mut self, leads: &str) {
         let (path, name) = leads.split_once('#').unwrap_or((leads, ""));
@@ -359,11 +367,9 @@ impl App {
         }
         let back = Back { file: self.disk.path.clone(), at: self.cursor(), top: self.top };
         if !path.is_empty() {
-            let from = std::path::absolute(&self.disk.path).unwrap_or(self.disk.path.clone());
-            // The trial works on copies under a folder that has their whole paths, and copies what a link leads to.
+            // The trial copies what a link leads to.
             let trial = std::env::var_os("TRY").map(PathBuf::from);
-            let real = trial.as_ref().and_then(|t| from.strip_prefix(t).ok()).map_or(from.clone(), |p| PathBuf::from("/").join(p));
-            let to = real.parent().unwrap_or("/".as_ref()).join(path.replace("%20", " "));
+            let to = self.real().parent().unwrap_or("/".as_ref()).join(path.replace("%20", " "));
             let Ok(to) = std::fs::canonicalize(&to) else {
                 self.says = format!("there is no {path}");
                 return;
@@ -775,7 +781,7 @@ impl App {
     fn beside(&self, text: &str, mut at: usize, down: bool) -> Option<usize> {
         while at <= text.len() {
             let (from, to) = self.page.stop(text, at);
-            if let Some(first) = self.page.near(from, from, to.max(from + 1)) {
+            if let Some(first) = self.page.near(from, from, to.max(from + 1)).or_else(|| self.page.drawn(from).then_some(from)) {
                 return Some(first);
             }
             at = if down { to + 1 } else { from.wrapping_sub(1) };
@@ -790,7 +796,7 @@ impl App {
             return;
         }
         let (from, to) = self.stop();
-        if self.page.near(from, from, to.max(from + 1)).is_none()
+        if self.page.near(from, from, to.max(from + 1)).is_none() && !self.page.drawn(from)
             && let Some(at) = self.beside(text, to + 1, true).or_else(|| self.beside(text, from.wrapping_sub(1), false))
         {
             self.go(at);
@@ -846,6 +852,7 @@ impl App {
         }
         let visual = self.ed.selection().is_some();
         let count = waits.parse::<i64>().unwrap_or(1);
+        let at = self.cursor();
         let mut end = || {
             if !waits.is_empty() {
                 self.ed.key(Key::Char('g'));
@@ -868,6 +875,7 @@ impl App {
                     None => self.ask(),
                 }
             }
+            "\x1b[C" | "\x1b[D" if !visual && self.page.slide(at, if k == "\x1b[C" { 0.3 } else { -0.3 }) => end(),
             "q" if !visual => self.quit = true,
             "\x7f" if !visual => {
                 end();

@@ -31,6 +31,23 @@ fn png(mut px: Vec<u8>, w: usize, h: usize) -> Option<Vec<u8>> {
     }
 }
 
+/// How many of a thousand pixels look different from those of a picture, or none if it has another size.
+fn apart(file: &str, now: &[u8], w: usize, h: usize) -> Option<usize> {
+    let space = CGColorSpace::new_device_rgb()?;
+    let mut was = vec![0u8; w * h * 4];
+    // SAFETY: the context writes into was, which is that large and lives longer.
+    unsafe {
+        let image = objc2_image_io::CGImageSource::with_data(&CFData::from_bytes(&std::fs::read(file).ok()?), None)?.image_at_index(0, None)?;
+        if (CGImage::width(Some(&image)), CGImage::height(Some(&image))) != (w, h) {
+            return None;
+        }
+        let ctx = CGBitmapContextCreate(was.as_mut_ptr().cast(), w, h, 8, w * 4, Some(&space), CGImageAlphaInfo::PremultipliedLast.0)?;
+        CGContext::draw_image(Some(&ctx), CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: w as f64, height: h as f64 } }, Some(&image));
+    }
+    let far = was.chunks(4).zip(now.chunks(4)).filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 60)).count();
+    Some(far * 1000 / (w * h))
+}
+
 /// Keys as Vim writes them, <Esc>, as a terminal sends them.
 fn typed(s: &str) -> Vec<String> {
     let mut out = vec![];
@@ -65,11 +82,12 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let (mut file, mut keys, mut shot, mut out, mut each, mut marks) = (None, None, None, None, false, Marks::One);
     let (mut trace, mut lines, mut notes, mut read, mut fixed) = (false, false, None, false, false);
-    let (mut cols, mut rows, mut line) = (100, 40, 1);
+    let (mut cols, mut rows, mut line, mut same) = (100, 40, 1, None);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--keys" => keys = args.next(),
             "--shot" => shot = args.next(),
+            "--same" => same = args.next(),
             "--out" => out = args.next(),
             "--each" => each = true,
             // The file for the comments, as ph view has it.
@@ -184,6 +202,17 @@ fn main() {
     println!("{} keys, half in {:.1} ms, 95 of 100 in {:.1}, the slowest {:.1}; cursor on something hidden {hidden} times, beside its place {beside} times; {} {:?} {}", times.len(), at(0.5), at(0.95), at(1.0), a.ed.mode(), a.ed.cursor(), a.says);
     if let Some(f) = out {
         let _ = std::fs::write(f, a.ed.text());
+    }
+    if let Some(f) = same {
+        let (w, h) = (cols * 16, a.shown() as usize * 33);
+        let px = a.page.strip((a.top * 33) as f64, h, &a.over());
+        match apart(&f, &px, w, h) {
+            Some(n) if n < 2 => {}
+            n => {
+                println!("it looks different: {}", n.map_or("another size, or no picture".into(), |n| format!("{n} of 1000 pixels")));
+                std::process::exit(1);
+            }
+        }
     }
     if let Some(f) = shot {
         let (w, h) = (cols * 16, a.shown() as usize * 33);

@@ -6,10 +6,12 @@ publish = false
 description = "The finished page of a Markdown file, edited in the terminal with Vim's keys"
 
 [workspace]
+exclude = ["tmp"]
 
 # rustvim-engine is our own Vim engine, copied by the Makefile with a small patch. The others are those that ph view uses, in its versions.
 [dependencies]
 rustvim-engine = { path = "tmp/engine" }
+micro-mermaid = { path = "tmp/micro-mermaid" }
 pulldown-cmark = { version = "0.13", default-features = false }
 libc = "0.2"
 base64 = "0.22"

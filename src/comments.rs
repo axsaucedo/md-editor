@@ -75,6 +75,10 @@ fn line_of(text: &str, at: usize) -> usize {
 fn locate(text: &str, code: bool, quote: &str, line: usize) -> Option<(usize, usize)> {
     // Without blanks, since one program breaks lines where the other does not.
     let page: Vec<(char, usize)> = letters(text, code).into_iter().filter(|c| !c.0.is_whitespace()).collect();
+    // A picture has no letters of its own.
+    if quote.starts_with("![") {
+        return text.match_indices(quote).map(|m| (m.0, m.0 + quote.len())).min_by_key(|p| line_of(text, p.0).abs_diff(line));
+    }
     let words: Vec<char> = quote.chars().filter(|c| !c.is_whitespace()).collect();
     if words.is_empty() {
         return None;
@@ -86,7 +90,8 @@ fn locate(text: &str, code: bool, quote: &str, line: usize) -> Option<(usize, us
 /// The words in a part of the page, as one reads them.
 fn quote(text: &str, code: bool, from: usize, to: usize) -> String {
     let s: String = letters(text, code).into_iter().filter(|c| (from..to).contains(&c.1)).map(|c| c.0).collect();
-    s.trim().to_string()
+    let raw = text.get(from..to).unwrap_or("").trim();
+    if s.trim().is_empty() && raw.starts_with("![") { raw } else { s.trim() }.to_string()
 }
 
 impl Comments {

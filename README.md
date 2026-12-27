@@ -45,7 +45,7 @@ Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff
 
 ## What it does not do yet
 
-- Diagrams and pictures show as their plain text. A table is drawn, and turns into its text while the cursor is in it.
+- Pictures, tables and Mermaid diagrams turn into their text while the cursor is in them. Words in a diagram cannot be searched or selected as drawn.
 - `:d`, `:g`, `Ctrl-A` and `Ctrl-X` are missing, and `Ctrl-O` sometimes lands beside the place where Vim goes. They are being added to rustvim.
 - One page at a time, and no settings.
 

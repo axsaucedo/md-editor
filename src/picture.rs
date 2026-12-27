@@ -1,0 +1,232 @@
+// Pictures and diagrams on the page. Both stand in place of the text that asks for them, as long as nobody types in it.
+// The diagrams come from micro-mermaid, our own engine, which gives shapes and words with their places. How
+// they look is as in ph view (view/src/mermaid.rs), from which most of this is copied.
+use super::*;
+use micro_mermaid::{Drawing, Face, Look, Point, Role, Shape, Step, Stroke};
+use std::cell::RefCell;
+use std::path::PathBuf;
+
+/// The size of the words in a diagram at its full size.
+const LETTERS: f64 = 14.0;
+/// The least share of its size that a diagram is drawn at, so that one can read it. A wider one is moved sideways.
+const LEAST: f64 = 0.65;
+
+/// A diagram on the page: where its left top corner is, and how many pixels one of its numbers has.
+pub struct Diagram {
+    shapes: Vec<Shape>,
+    x: f64,
+    y: f64,
+    scale: f64,
+}
+
+fn words(text: &str, face: Face, ink: Option<Rgb>) -> Vec<Letter> {
+    let st = Style { bold: face == Face::Bold, italic: face == Face::Italic, ink, ..Style::default() };
+    text.chars().map(|c| (c, 0, st)).collect()
+}
+
+/// What it is filled with, its line, its words: what the author asked for, or as the page has it.
+fn colours(role: Role, look: Look) -> (Option<Rgb>, Rgb, Rgb) {
+    const BORDER: Rgb = (107, 92, 150);
+    let own = match role {
+        Role::Node => (Some((27, 21, 48)), BORDER, INK),
+        Role::Group => (Some((16, 13, 27)), BORDER, (255, 255, 255)),
+        Role::Note => (Some(LINE), BORDER, INK),
+        Role::Frame => (None, BORDER, (183, 178, 200)),
+        Role::Edge => (Some(DIM), DIM, INK),
+        Role::Life => (None, LINE, INK),
+    };
+    let line = look.line.unwrap_or(own.1);
+    // A head and a dot are filled with the colour of their line.
+    (if role == Role::Edge { Some(line) } else { look.fill.or(own.0) }, line, look.words.unwrap_or(own.2))
+}
+
+/// The file of a picture, if it is one here.
+pub fn file(dir: &std::path::Path, leads: &str) -> Option<PathBuf> {
+    let f = dir.join(leads.replace("%20", " "));
+    f.is_file().then_some(f)
+}
+
+impl Page {
+    /// The pictures of a paragraph that has nothing else, one under the other. Not if one of them is not there.
+    pub(super) fn lay_pictures(&self, l: &Leaf, right: f64, out: &mut Laid) -> bool {
+        let mut y = 0.0;
+        for leads in &l.pictures {
+            let data = file(&self.dir, leads).and_then(|f| std::fs::read(f).ok());
+            // SAFETY: the data is copied, and there are no options.
+            let image = data.and_then(|b| unsafe { objc2_image_io::CGImageSource::with_data(&CFData::from_bytes(&b), None)?.image_at_index(0, None) });
+            let Some(image) = image else {
+                out.ground.clear();
+                return false;
+            };
+            let (w, h) = (CGImage::width(Some(&image)) as f64, CGImage::height(Some(&image)) as f64);
+            let k = ((right - l.x) / w).min(self.u);
+            out.ground.push(Deco::Image(image, Rect { x: l.x, y, w: w * k, h: h * k }));
+            y += h * k + 8.0 * self.u;
+        }
+        self.stands(l, y, out);
+        true
+    }
+
+    /// The whole of it is one row of the page.
+    fn stands(&self, l: &Leaf, height: f64, out: &mut Laid) {
+        out.rows.push(Row { y: 0.0, h: height, x: l.x, from: 0, to: l.to - l.from, pieces: vec![], margin: 0 });
+        (out.height, out.drawn) = (height, true);
+    }
+
+    /// Small words that are not in the file, from a height on. Says where they end.
+    fn small(&mut self, says: &str, ink: Rgb, x: f64, right: f64, mut y: f64, out: &mut Laid) -> f64 {
+        let high = 17.0 * self.u;
+        for (i, mut p) in self.measure(&words(says, Face::Plain, Some(ink)), 12.0 * self.u, right - x, false, x, y, high).into_iter().enumerate() {
+            p.base += i as f64 * high;
+            y += high;
+            out.words.push(p);
+        }
+        y
+    }
+
+    /// A block of Mermaid as a diagram. If it cannot be drawn its text is shown, with the reason over it.
+    pub(super) fn lay_diagram(&mut self, s: &str, l: &Leaf, right: f64, out: &mut Laid) -> bool {
+        match self.diagram(s, l, right, out) {
+            Ok(()) => true,
+            Err(why) => {
+                self.small(&format!("not drawn: {why}"), (255, 190, 120), l.x, right, 0.0, out);
+                false
+            }
+        }
+    }
+
+    fn diagram(&mut self, s: &str, l: &Leaf, right: f64, out: &mut Laid) -> Result<(), String> {
+        let (u, x) = (self.u, l.x);
+        let fence = s[..l.from].matches('\n').count() + 1;
+        let lines: Vec<&str> = s[l.from..l.to].split('\n').collect();
+        let last = lines.len() - matches!(l.kind, Kind::Code { closed: true, .. }) as usize;
+        let source: Vec<&str> = lines[1.min(last)..last].iter().map(|t| if l.bars.is_empty() { *t } else { t.trim_start_matches([' ', '>']) }).collect();
+        let ruler = RefCell::new(&mut *self);
+        let measure = |text: &str, face| {
+            let l = ruler.borrow_mut().measure(&words(text, face, None), LETTERS * u, 1e6, false, 0.0, 0.0, 0.0);
+            // The base of a line with no height is as far under the middle as its letters are higher above it than below.
+            l.first().map_or((0.0, LETTERS), |l| (l.xs.last().unwrap_or(&0.0) / u, LETTERS * 1.2))
+        };
+        // A fault in the engine costs this block, and not the page. It is not printed either, since that would go over the page.
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| micro_mermaid::draw(&source.join("\n"), (right - x) / u - 2.0, &measure)));
+        std::panic::set_hook(hook);
+        let Drawing { size, shapes, left_out } = drawn.map_err(|_| "a fault in what draws diagrams".to_string())?.map_err(|e| format!("line {}: {}", fence + e.line, e.text))?;
+        // A line on the border is half outside.
+        let (w, h) = (size.0 + 2.0, size.1 + 2.0);
+        let fits = ((right - x) / (w * u)).min(1.0);
+        let scale = u * fits.max(LEAST);
+        out.room = if fits < LEAST { x + w * scale - right } else { 0.0 };
+        let moved = if self.slid.0 == l.from { self.slid.1.min(out.room) } else { 0.0 };
+        let left = if out.room > 0.0 { x - moved } else { (x + (right - x - w * scale) / 2.0).round() };
+        let mut look = Look::default();
+        for shape in &shapes {
+            match shape {
+                Shape::Look(l) => look = *l,
+                Shape::Text { middle, text, face, role } => {
+                    let (x, y) = (left + (middle.0 + 1.0) * scale, (middle.1 + 1.0) * scale);
+                    for mut p in self.measure(&words(text, *face, Some(colours(*role, look).2)), LETTERS * scale, 1e6, false, 0.0, y, 0.0) {
+                        p.x = x - p.xs.last().unwrap_or(&0.0) / 2.0;
+                        out.words.push(p);
+                    }
+                }
+                _ => {}
+            }
+        }
+        out.ground.push(Deco::Diagram(Diagram { shapes, x: left, y: 0.0, scale }));
+        // Said in one line: what is the same for several lines once.
+        let mut under: Vec<(String, String)> = vec![];
+        for e in &left_out {
+            let line = (fence + e.line).to_string();
+            match under.iter_mut().find(|l| l.0 == e.text) {
+                Some(l) => l.1 += &format!(", {line}"),
+                None => under.push((e.text.clone(), line)),
+            }
+        }
+        let more = under.len().saturating_sub(3);
+        let mut says: Vec<String> = under.iter().take(3).map(|(text, line)| format!("line{} {line}: {text}", if line.contains(',') { "s" } else { "" })).collect();
+        says.extend((more > 0).then(|| format!("and {more} more")));
+        if out.room > 0.0 {
+            says.insert(0, "wider than the page: the left and right arrow keys move it".into());
+        }
+        let mut y = h * scale + 6.0 * u;
+        if !says.is_empty() {
+            y = self.small(&says.join("; "), DIM, x, right, y, out);
+        }
+        self.stands(l, y, out);
+        Ok(())
+    }
+
+    /// Move the wide diagram at a place in the file sideways. Says whether there is one.
+    pub fn slide(&mut self, at: usize, by: f64) -> bool {
+        let Some((from, room)) = self.placed.iter().rfind(|p| p.from <= at).map(|p| (p.from, p.laid.room)).filter(|p| p.1 > 0.0) else { return false };
+        let was = if self.slid.0 == from { self.slid.1 } else { 0.0 };
+        self.slid = (from, (was + by * self.width).clamp(0.0, room));
+        true
+    }
+
+    /// Whether what is at a place shows as a picture.
+    pub fn drawn(&self, at: usize) -> bool {
+        self.placed.iter().rfind(|p| p.from <= at).is_some_and(|p| p.laid.drawn)
+    }
+
+    /// Draw it into a strip that begins at `top` of the page and is `h` high.
+    pub(super) fn draw_diagram(&self, ctx: &CGContext, d: &Diagram, top: f64, h: f64) {
+        let c = Some(ctx);
+        CGContext::save_g_state(c);
+        // The engine counts from the top.
+        CGContext::translate_ctm(c, d.x + d.scale, h - (d.y - top) - d.scale);
+        CGContext::scale_ctm(c, d.scale, -d.scale);
+        let mut look = Look::default();
+        for shape in &d.shapes {
+            let (role, stroke) = match shape {
+                Shape::Text { .. } => continue,
+                Shape::Look(l) => {
+                    look = *l;
+                    continue;
+                }
+                Shape::Rect { at, size, radius, role, stroke } => {
+                    let r = CGRect { origin: CGPoint { x: at.0, y: at.1 }, size: CGSize { width: size.0, height: size.1 } };
+                    let round = radius.min(size.0 / 2.0).min(size.1 / 2.0).max(0.0);
+                    CGContext::begin_path(c);
+                    // SAFETY: no transform.
+                    let path = unsafe { CGPath::with_rounded_rect(r, round, round, ptr::null()) };
+                    CGContext::add_path(c, Some(&path));
+                    (*role, *stroke)
+                }
+                Shape::Polygon { points, role } => {
+                    let go = |p: &Point| CGContext::add_line_to_point(c, p.0, p.1);
+                    CGContext::move_to_point(c, points[0].0, points[0].1);
+                    points[1..].iter().for_each(go);
+                    CGContext::close_path(c);
+                    (*role, Stroke::Solid)
+                }
+                Shape::Path { from, steps, role, stroke } => {
+                    CGContext::move_to_point(c, from.0, from.1);
+                    for step in steps {
+                        match *step {
+                            Step::Line(p) => CGContext::add_line_to_point(c, p.0, p.1),
+                            Step::Curve(a, b, e) => CGContext::add_curve_to_point(c, a.0, a.1, b.0, b.1, e.0, e.1),
+                        }
+                    }
+                    (*role, *stroke)
+                }
+            };
+            let part = |c: Rgb| (c.0 as f64 / 255.0, c.1 as f64 / 255.0, c.2 as f64 / 255.0);
+            let (fill, line, _) = colours(role, look);
+            let fill = fill.filter(|_| !matches!(shape, Shape::Path { .. })).map(part);
+            if let Some((r, g, b)) = fill {
+                CGContext::set_rgb_fill_color(c, r, g, b, 1.0);
+            }
+            let (r, g, b) = part(line);
+            CGContext::set_rgb_stroke_color(c, r, g, b, 1.0);
+            CGContext::set_line_width(c, if stroke == Stroke::Thick { 2.5 } else if look.wide { 2.0 } else if role == Role::Edge { 1.25 } else { 1.0 });
+            let dash = [4.0, 3.0];
+            // SAFETY: two numbers, or none.
+            unsafe { CGContext::set_line_dash(c, 0.0, dash.as_ptr(), if stroke == Stroke::Dashed { 2 } else { 0 }) };
+            CGContext::draw_path(c, if fill.is_some() { CGPathDrawingMode::FillStroke } else { CGPathDrawingMode::Stroke });
+        }
+        CGContext::restore_g_state(c);
+    }
+}

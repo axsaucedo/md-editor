@@ -13,6 +13,9 @@ use std::ptr;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
+#[path = "picture.rs"]
+mod picture;
+
 pub type Rgb = (u8, u8, u8);
 /// The three colours that lead, which ph names by its theme.
 pub static LEAD: OnceLock<[Rgb; 3]> = OnceLock::new();
@@ -80,6 +83,8 @@ struct Leaf {
     /// The columns of a table, and for each of its rows where the cells are.
     align: Vec<Alignment>,
     cells: Vec<Vec<(usize, usize)>>,
+    /// The files of the pictures in a paragraph that has nothing else.
+    pictures: Vec<String>,
 }
 
 /// What the parser says of each byte.
@@ -120,6 +125,8 @@ struct Row {
 enum Deco {
     Fill(Rect, Rgb, f64),
     Frame(Rect, Rgb, f64),
+    Image(CFRetained<CGImage>, Rect),
+    Diagram(picture::Diagram),
 }
 
 struct Laid {
@@ -131,6 +138,11 @@ struct Laid {
     /// The words of the comments that hang in it, and the box of each with its number.
     said: Vec<(usize, Piece)>,
     boxes: Vec<(usize, Rect)>,
+    /// Words that are not in the file.
+    words: Vec<Piece>,
+    /// It is a picture or a diagram, and how far that can be moved to the left.
+    drawn: bool,
+    room: f64,
     height: f64,
 }
 
@@ -193,6 +205,10 @@ pub struct Page {
     pub code: Option<String>,
     /// For the text with this number: which of its lines begin inside of a comment, and the number each has.
     starts: (u64, Vec<(bool, String)>),
+    /// The folder that pictures are named from.
+    pub dir: std::path::PathBuf,
+    /// The wide diagram that was moved, and how far.
+    slid: (usize, f64),
     cache: HashMap<u64, Rc<Laid>>,
     /// How many leaves were laid out anew the last time.
     pub anew: usize,
@@ -276,6 +292,7 @@ fn read(s: &str, parsed: &str, u: f64) -> Read {
                 language: String::new(),
                 align: vec![],
                 cells: vec![],
+                pictures: vec![],
             }
         };
     }
@@ -468,6 +485,14 @@ fn read(s: &str, parsed: &str, u: f64) -> Read {
     }
     close(&mut r, &mut open);
     r.leaves.sort_by_key(|l| l.from);
+    for l in r.leaves.iter_mut().filter(|l| l.kind == Kind::Text) {
+        let all: Vec<&Link> = r.links.iter().filter(|p| (l.first..l.to).contains(&p.from) && s[p.from..].starts_with("![")).collect();
+        let ends = all.iter().map(|p| p.to).chain([l.first]);
+        let mut between = std::iter::once(l.first).chain(all.iter().map(|p| p.to)).zip(all.iter().map(|p| p.from).chain([l.to]));
+        if ends.count() > 1 && between.all(|(a, b)| s.get(a..b).is_some_and(|t| t.trim().is_empty())) {
+            l.pictures = all.iter().map(|p| p.leads.clone()).collect();
+        }
+    }
     // Every line of the file has a place on the page: those that no leaf has are empty, or something
     // that Markdown keeps to itself, as the address of a link.
     let mut all: Vec<Leaf> = vec![];
@@ -482,7 +507,7 @@ fn read(s: &str, parsed: &str, u: f64) -> Read {
             None => {
                 let to = line_end(s, at);
                 let empty = s[at..to].chars().all(|c| " \t>-*+.)0123456789".contains(c));
-                Leaf { kind: if empty { Kind::Blank } else { Kind::Raw }, from: at, to, first: if empty { to } else { at }, x: LEFT * u, bars: vec![], bullet: None, language: String::new(), align: vec![], cells: vec![] }
+                Leaf { kind: if empty { Kind::Blank } else { Kind::Raw }, from: at, to, first: if empty { to } else { at }, x: LEFT * u, bars: vec![], bullet: None, language: String::new(), align: vec![], cells: vec![], pictures: vec![] }
             }
         };
         at = next.to + 1;
@@ -499,7 +524,7 @@ fn lines(s: &str, starts: &[(bool, String)], u: f64) -> Read {
     let mut from = 0;
     for (l, (inside, number)) in s.split('\n').zip(starts) {
         let to = from + l.len();
-        r.leaves.push(Leaf { kind: Kind::Line { inside: *inside }, from, to, first: from, x: 60.0 * u, bars: vec![], bullet: Some(number.clone()), language: String::new(), align: vec![], cells: vec![] });
+        r.leaves.push(Leaf { kind: Kind::Line { inside: *inside }, from, to, first: from, x: 60.0 * u, bars: vec![], bullet: Some(number.clone()), language: String::new(), align: vec![], cells: vec![], pictures: vec![] });
         from = to + 1;
     }
     r
@@ -582,7 +607,7 @@ pub struct Over {
 
 impl Page {
     pub fn new(width: usize, u: f64) -> Page {
-        Page { width: width as f64, u, placed: vec![], height: 0.0, links: vec![], code: None, starts: (0, vec![]), cache: HashMap::new(), anew: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
+        Page { width: width as f64, u, placed: vec![], height: 0.0, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), slid: (usize::MAX, 0.0), cache: HashMap::new(), anew: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
     }
 
     /// Lay out the file as it is now. Only what differs from the last time is measured again.
@@ -640,6 +665,11 @@ impl Page {
             // A paragraph can change by what is written elsewhere, as the address of a link.
             r.bytes[l.from..l.to].iter().for_each(|b| (b.of > 0, b.style.link, b.style.dim, b.style.bold, b.style.italic).hash(&mut h));
             (here && eye.insert).hash(&mut h);
+            if self.slid.0 == l.from {
+                self.slid.1.to_bits().hash(&mut h);
+            }
+            // A picture may be another one by now, and a line that has no letter to show its number.
+            l.pictures.iter().for_each(|p| (p, picture::file(&self.dir, p).and_then(|f| f.metadata().ok()?.modified().ok())).hash(&mut h));
             let hung: Vec<(usize, &Said)> = said.iter().enumerate().filter(|(_, c)| (l.from..=l.to).contains(&c.at)).collect();
             hung.iter().for_each(|(i, c)| (i, c.at - l.from, &c.text, c.on, c.caret).hash(&mut h));
             let key = h.finish();
@@ -675,10 +705,16 @@ impl Page {
     fn lay(&mut self, s: &str, l: &Leaf, r: &Read, here: bool, cursor: usize, insert: bool, blanks: usize, on: &dyn Fn(u32) -> bool) -> Laid {
         let u = self.u;
         let right = self.width - 30.0 * u;
-        let mut out = Laid { rows: vec![], ground: vec![], bullet: None, task: matches!(l.bullet.as_deref(), Some("☑" | "☐")), said: vec![], boxes: vec![], height: 0.0 };
+        let mut out = Laid { rows: vec![], ground: vec![], bullet: None, task: matches!(l.bullet.as_deref(), Some("☑" | "☐")), said: vec![], boxes: vec![], words: vec![], drawn: false, room: 0.0, height: 0.0 };
         let dim = Style { mark: true, ..Style::default() };
         let letters = |from: usize, to: usize, st: Style| -> Vec<Letter> { s[from..to].char_indices().map(|(i, c)| (if c == '\t' { ' ' } else { c }, from + i - l.from, st)).collect() };
         let in_first = here && cursor <= line_end(s, l.from);
+        if !here && !l.pictures.is_empty() && self.lay_pictures(l, right, &mut out) {
+            return out;
+        }
+        if !here && matches!(l.kind, Kind::Code { .. }) && l.language.split_whitespace().next() == Some("mermaid") && self.lay_diagram(s, l, right, &mut out) {
+            return out;
+        }
         match l.kind {
             Kind::Blank => {
                 // Where one types the line is as high as with a letter in it.
@@ -864,9 +900,12 @@ impl Page {
             row.y += by;
             row.pieces.iter_mut().for_each(|p| p.base += by);
         }
+        out.words.iter_mut().filter(|p| p.base > cut + 14.0 * u).for_each(|p| p.base += by);
         out.said.iter_mut().filter(|p| p.1.base > cut).for_each(|p| p.1.base += by);
         out.boxes.iter_mut().filter(|b| b.1.y >= cut).for_each(|b| b.1.y += by);
-        for Deco::Fill(r, ..) | Deco::Frame(r, ..) in &mut out.ground {
+        for d in &mut out.ground {
+            // A diagram is one row, and nothing of it is below that.
+            let (Deco::Fill(r, ..) | Deco::Frame(r, ..) | Deco::Image(_, r)) = d else { continue };
             if r.y >= cut {
                 r.y += by;
             } else if r.y + r.h > cut + u {
@@ -986,7 +1025,9 @@ impl Page {
         let x = if raw { l.x } else { l.x + pad };
         // In a list the block is indented, and that is not part of the code.
         let indent = if raw { 0 } else if fenced { l.first - l.from } else { 4 };
-        let mut y = if raw || fenced { 0.0 } else { pad * 0.8 };
+        // Over a diagram that is not drawn stands why.
+        let above = out.words.last().map_or(0.0, |p| p.base + 9.0 * u);
+        let mut y = above + if raw || fenced { 0.0 } else { pad * 0.8 };
         let count = s[l.from..l.to].split('\n').count();
         let mut at = l.from;
         for (n, line) in s[l.from..l.to].split('\n').enumerate() {
@@ -1025,7 +1066,7 @@ impl Page {
         }
         if !raw {
             y += if closed { 0.0 } else { pad * 0.8 };
-            let r = Rect { x: l.x, y: 0.0, w: right - l.x, h: y };
+            let r = Rect { x: l.x, y: above, w: right - l.x, h: y - above };
             out.ground.push(Deco::Fill(r, (21, 16, 36), 8.0 * u));
             out.ground.push(Deco::Frame(r, LINE, 8.0 * u));
         }
@@ -1230,6 +1271,7 @@ impl Page {
     pub fn stop(&self, s: &str, at: usize) -> (usize, usize) {
         let Some(p) = self.placed.iter().rfind(|p| p.from <= at) else { return (0, s.len()) };
         match p.kind {
+            _ if p.laid.drawn => (p.from, p.from + p.laid.rows.last().map_or(0, |r| r.to)),
             Kind::Code { .. } | Kind::Raw | Kind::Table | Kind::Line { .. } => (line_start(s, at), line_end(s, at)),
             _ => (p.from, p.from + p.laid.rows.last().map_or(0, |r| r.to)),
         }
@@ -1286,6 +1328,10 @@ impl Page {
         let mut rows = self.rows().filter(|(p, r)| p.from + r.to >= from && p.from + r.from <= to).map(|(p, r)| (p.y + r.y, p.y + r.y + r.h));
         let (y, first) = rows.next()?;
         let end = rows.next_back().map_or(first, |r| r.1);
+        // Beside a picture is only the line at the left, so that it keeps its colours.
+        if self.drawn(from) {
+            return Some(Rect { x: 14.0 * self.u, y, w: 3.0 * self.u, h: end - y });
+        }
         Some(Rect { x: 14.0 * self.u, y, w: self.width - 32.0 * self.u, h: end - y })
     }
 
@@ -1358,6 +1404,11 @@ impl Page {
                         self.path(&ctx, Rect { y: r.y + p.y, ..*r }, top, h, *round);
                         CGContext::stroke_path(Some(&ctx));
                     }
+                    Deco::Image(i, r) => {
+                        let at = CGRect { origin: CGPoint { x: r.x, y: h - (r.y + p.y - top) - r.h }, size: CGSize { width: r.w, height: r.h } };
+                        CGContext::draw_image(Some(&ctx), at, Some(i));
+                    }
+                    Deco::Diagram(d) => self.draw_diagram(&ctx, d, top - p.y, h),
                 }
             }
         }
@@ -1386,7 +1437,7 @@ impl Page {
             fill(Rect { x: r.x - self.u, w: 2.0 * self.u, ..r }, lead()[2], 0.0);
         }
         for p in &near {
-            for q in p.laid.rows.iter().flat_map(|r| &r.pieces).chain(&p.laid.bullet).chain(p.laid.said.iter().map(|q| &q.1)) {
+            for q in p.laid.rows.iter().flat_map(|r| &r.pieces).chain(&p.laid.bullet).chain(&p.laid.words).chain(p.laid.said.iter().map(|q| &q.1)) {
                 self.draw(&ctx, q, p.y - top, h);
             }
         }
