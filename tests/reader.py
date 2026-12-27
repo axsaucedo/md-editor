@@ -1,5 +1,5 @@
 # What the programs that open a page need of it: ph, its panel beside the phantom, and the board.
-import os, pty, re, select, subprocess, time
+import fcntl, os, pty, select, signal, struct, subprocess, termios, time
 from pane import Pane, here
 
 program, f, notes, sent, bad = here / "target/release/md-editor", here / "tmp/reader.md", here / "tmp/reader.notes.txt", here / "tmp/reader.sent.txt", 0
@@ -72,6 +72,24 @@ new.write_text(f.read_text() + "\nend\n")
 new.replace(f)
 p.pump(1.2)
 check("also when the file is replaced", "/17" in p.type("\x0c"), p.foot())
+p.close()
+
+# The same with a page that a link led to.
+other = here / "tmp/reader2.md"
+other.write_text("# Other\n\nwords\n")
+f.write_text("[there](reader2.md)\n")
+p = Pane("-M", f)
+p.type("\x1b[B\r")
+other.write_text("# Other\n\nmore\n\nwords\n")
+p.pump(1.2)
+check("a page behind a link is followed", "/5" in p.type("\x0c") and "reader2.md" in p.foot(), p.foot())
+
+# Another size of the letters, with as many rows and columns: all is drawn again.
+p.cell, p.seen = (20, 10), b""
+fcntl.ioctl(p.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 1000, 24 * 20))
+os.kill(p.pid, signal.SIGWINCH)
+p.pump(1)
+check("pictures follow the size of the letters", b"\x1b_G" in p.seen and b"a=T" in p.seen, p.seen[-200:])
 p.close()
 
 # Tab runs another program in its place, and the page is back behind it.

@@ -1289,7 +1289,8 @@ impl App {
             32 => {
                 let Some((from, a, b, _)) = self.press else { return };
                 if self.ed.selection().is_none() {
-                    if (x - a).hypot(y - b) < 6.0 {
+                    // A hand is never quite still, and a cell is one letter.
+                    if (x - a).hypot(y - b) < self.size.cell.0 as f64 * 0.75 {
                         return;
                     }
                     if self.insert() {

@@ -20,7 +20,7 @@ os.environ["PATH"] = f"{here / 'tmp/bin'}:{os.environ['PATH']}"
 
 class Pane:
     def __init__(self, *args):
-        self.seen, self.pid = b"", None
+        self.seen, self.pid, self.cell = b"", None, (33, 16)
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             time.sleep(0.2)
@@ -40,7 +40,7 @@ class Pane:
                     return
                 self.seen += d
                 if b"\x1b[16t" in d:
-                    os.write(self.fd, b"\x1b[6;33;16t\x1b_Gi=1;OK\x1b\\\x1b[?62c")
+                    os.write(self.fd, b"\x1b[6;%d;%dt\x1b_Gi=1;OK\x1b\\\x1b[?62c" % self.cell)
 
     def type(self, keys, quiet=0.5):
         os.write(self.fd, keys.encode())

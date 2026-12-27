@@ -14,7 +14,7 @@ help:
 	@echo "make try                 try it on a copy of a sample, PAGE=page.md for a copy of another one"
 	@echo "make try-read            the same, opened to read and comment: i edits, Escape goes back"
 	@echo "make build               target/release/md-editor"
-	@echo "make test                all checks, about three minutes"
+	@echo "make test                all checks, about four minutes"
 	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
 	@echo "make speed               from a key to the finished screen"
 	@echo "make install             put md-editor into ~/.local/bin"
@@ -54,6 +54,7 @@ test: build
 	@python3 $(HERE)/tests/terminal.py
 	@python3 $(HERE)/tests/locked.py
 	@python3 $(HERE)/tests/reader.py
+	@python3 $(HERE)/tests/in_ph.py
 	@python3 $(HERE)/tests/look.py
 	@python3 $(HERE)/tests/safety.py
 	@python3 $(HERE)/tests/random_keys.py 60 1
