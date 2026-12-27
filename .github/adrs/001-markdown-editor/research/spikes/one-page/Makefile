@@ -9,10 +9,11 @@ help:
 	@echo "make try PAGE=FILE  open a copy of another file"
 	@echo "make build          build it"
 
-# Our Vim engine, as it was at this commit.
-$(HERE)/tmp/engine/Cargo.toml:
-	@mkdir -p $(HERE)/tmp
+# Our Vim engine, as it was at this commit, with the settings that Neovim has for Markdown.
+$(HERE)/tmp/engine/Cargo.toml: $(HERE)/engine.patch
+	@rm -rf $(HERE)/tmp/engine && mkdir -p $(HERE)/tmp
 	@git -C $(VIM) archive 65d9a42 engine | tar -x -C $(HERE)/tmp
+	@patch -s -p1 -d $(HERE)/tmp/engine < $(HERE)/engine.patch
 
 build: $(HERE)/tmp/engine/Cargo.toml
 	@cargo build --release --offline --quiet --manifest-path $(HERE)/Cargo.toml

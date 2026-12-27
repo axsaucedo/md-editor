@@ -1,0 +1,154 @@
+diff --color -ru a/src/insert.rs engine/src/insert.rs
+--- a/src/insert.rs
++++ engine/src/insert.rs
+@@ -3,7 +3,7 @@
+ use crate::command::{Command, char_of, literal};
+ use crate::register::{Paste, RegisterKind};
+ use crate::text::{
+-    MAX, Pos, before, char_at, class, columns, indent_len, is_blank, is_word, len_at, width,
++    MAX, Pos, STEP, before, char_at, class, columns, indent_len, is_blank, is_word, len_at, width,
+ };
+ use crate::visual::Fill;
+ use crate::{Editor, Key};
+@@ -420,7 +420,10 @@
+                 }));
+             }
+             Key::Char(c) => self.type_char(c, false),
+-            Key::Tab => self.type_char('\t', false),
++            Key::Tab => {
++                let column = columns(self.line(self.cursor.line), self.cursor.col).0;
++                (column % STEP..STEP).for_each(|_| self.type_char(' ', false));
++            }
+             Key::Enter | Key::NewLine => self.type_line_end(),
+             Key::Backspace | Key::Ctrl('h') => self.backspace(key, Reach::Char),
+             Key::Ctrl('w' | 'u') => {
+@@ -805,8 +808,8 @@
+         let left_of_text = old - columns(text, from).0.min(old);
+         let new = match key {
+             _ if all => 0,
+-            Key::Ctrl('d') => old.saturating_sub(1) / 8 * 8,
+-            _ => (old / 8 + 1) * 8,
++            Key::Ctrl('d') => old.saturating_sub(1) / STEP * STEP,
++            _ => (old / STEP + 1) * STEP,
+         };
+         let before_it = self.line(line).len();
+         self.set_indent(line, new);
+@@ -980,7 +983,7 @@
+         let Pos { line, col } = self.cursor;
+         let text = self.line(line);
+         let column = columns(text, col).0;
+-        let want = column.saturating_sub(1) / 8 * 8;
++        let want = column.saturating_sub(1) / STEP * STEP;
+         let (mut at, mut here) = (0, 0);
+         while here + width(char_at(text, at), here) <= want {
+             here += width(char_at(text, at), here);
+diff --color -ru a/src/lib.rs engine/src/lib.rs
+--- a/src/lib.rs
++++ engine/src/lib.rs
+@@ -534,6 +534,27 @@
+         Some(self.macros.recording.as_ref()?.0)
+     }
+ 
++    /// Where a pattern is found in some lines, each as a line and the bytes from and to. Without a pattern it is that of the last search.
++    pub fn matches(&self, pattern: Option<&str>, first: usize, last: usize) -> Vec<(usize, usize, usize)> {
++        let text = pattern.map_or_else(|| self.registers.text('/'), str::to_string);
++        let Ok(p) = pattern::Pattern::new(&text, None) else { return vec![] };
++        let (mut out, mut steps) = (vec![], 200_000);
++        for line in first..=last.min(self.lines.len()) {
++            let mut from = 0;
++            while !text.is_empty() && let Ok(Some(m)) = p.find(&self.lines, line, from, false, &mut steps) {
++                let to = if m.end.line == line { m.end.col } else { self.lines[line - 1].len() };
++                if to > m.start.col {
++                    out.push((line, m.start.col, to));
++                }
++                from = to.max(m.start.col + 1);
++                while from < self.lines[line - 1].len() && !self.lines[line - 1].is_char_boundary(from) {
++                    from += 1;
++                }
++            }
++        }
++        out
++    }
++
+     /// The line that is being typed, with the : / or ? in front of it.
+     pub fn command_line(&self) -> Option<String> {
+         let line = self.cmdline.as_ref()?;
+diff --color -ru a/src/operator.rs engine/src/operator.rs
+--- a/src/operator.rs
++++ engine/src/operator.rs
+@@ -4,7 +4,7 @@
+ use crate::motion::Shape;
+ use crate::register::{Register, RegisterKind};
+ use crate::text::{
+-    MAX, Pos, before, blanks, char_at, columns, comment_leads, indent_len, is_blank, len_at, width,
++    MAX, Pos, STEP, before, blanks, char_at, columns, comment_leads, indent_len, is_blank, len_at, width,
+ };
+ 
+ /// The text an operator works on.
+@@ -437,9 +437,9 @@
+                 self.set_indent(
+                     line,
+                     if left {
+-                        indent.saturating_sub(8 * amount)
++                        indent.saturating_sub(STEP * amount)
+                     } else {
+-                        indent + 8 * amount
++                        indent + STEP * amount
+                     },
+                 );
+             }
+@@ -463,7 +463,7 @@
+         if s.short {
+             return;
+         }
+-        let total = 8 * amount;
++        let total = STEP * amount;
+         let new = if left {
+             let start = s.col;
+             let gap = indent_len(&text[start..]);
+@@ -498,13 +498,8 @@
+             // Tabs as far as they go, also in place of the blanks in front of the block.
+             let start = text[..s.col].trim_end_matches(is_blank).len();
+ 
+-            let mut fill = String::new();
+-            let mut at = columns(text, start).0;
+-            while at / 8 < to / 8 {
+-                fill.push('\t');
+-                at = (at / 8 + 1) * 8;
+-            }
+-            text[..start].to_string() + &fill + &" ".repeat(to - at) + &text[s.col + gap..]
++            let at = columns(text, start).0;
++            text[..start].to_string() + &" ".repeat(to - at) + &text[s.col + gap..]
+         };
+         self.set_line(line, new);
+     }
+diff --color -ru a/src/text.rs engine/src/text.rs
+--- a/src/text.rs
++++ engine/src/text.rs
+@@ -58,10 +58,13 @@
+     if i == 0 { 0 } else { head(s, i - 1) }
+ }
+ 
++/// What Neovim sets for Markdown: tabstop and shiftwidth, and expandtab with it.
++pub(crate) const STEP: usize = 4;
++
+ /// How many screen columns a character takes when it starts at the given one.
+ pub(crate) fn width(c: char, column: usize) -> usize {
+     match c {
+-        '\t' => 8 - column % 8,
++        '\t' => STEP - column % STEP,
+         c if (c as u32) < 32 || c as u32 == 127 => 2,
+         c if (0x80..0xa0).contains(&(c as u32)) || c >= KEY_BYTE => 4,
+         c if wide(c) => 2,
+@@ -193,9 +196,9 @@
+     }
+ }
+ 
+-/// Blanks as wide as the given number of columns, with as many tabs as fit.
++/// Blanks as wide as the given number of columns.
+ pub(crate) fn blanks(columns: usize) -> String {
+-    "\t".repeat(columns / 8) + &" ".repeat(columns % 8)
++    " ".repeat(columns)
+ }
+ 
+ /// What starts a comment, in the order of the default of 'comments', as flags and text. b wants a blank behind it, n may repeat, and m and e
