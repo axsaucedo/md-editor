@@ -35,6 +35,9 @@ A paragraph that is *one long line in the file*, although you see several rows o
    - and another
 3. and a third
 
+- [x] a task that is done
+- [ ] and one that is open: click its box
+
 > A quote, which stands beside a line.
 
 ### The end

@@ -261,6 +261,8 @@ fn key(s: &str) -> Option<String> {
         ('u', _) => {
             let c = char::from_u32(n).filter(|_| mods & 8 == 0 && !(0xe000..0xf900).contains(&n))?;
             match c {
+                // Only a terminal that tells them apart sends this: Tab is a switch here, and CTRL-I is Vim's.
+                'i' if mods & 4 != 0 => "\x1b[i".into(),
                 'a'..='z' if mods & 4 != 0 => char::from(c as u8 & 31).into(),
                 _ if mods & 4 != 0 => return None,
                 _ if mods & 2 != 0 => format!("\x1b{c}"),
