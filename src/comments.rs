@@ -29,6 +29,8 @@ pub struct Comments {
     /// It is a diff, and what is said is about the files in it.
     diff: bool,
     pub file: PathBuf,
+    /// Somebody has named the file, so it stays when it is empty: its name is taken.
+    named: bool,
     /// The file as we know it. If it is another one now, somebody else wrote, and that is what counts.
     known: String,
     /// What is in it about other pages, or is no comment.
@@ -98,7 +100,7 @@ impl Comments {
     pub fn new(page: &Path, file: Option<PathBuf>, text: &str) -> Comments {
         let page = std::path::absolute(page).unwrap_or(page.into());
         let l = language(&page);
-        let mut c = Comments { code: l.is_some(), diff: matches!(l.as_deref(), Some("diff" | "patch")), file: file.unwrap_or(page.with_extension("notes.txt")), page, text: text.into(), ..Comments::default() };
+        let mut c = Comments { code: l.is_some(), diff: matches!(l.as_deref(), Some("diff" | "patch")), named: file.is_some(), file: file.unwrap_or(page.with_extension("notes.txt")), page, text: text.into(), ..Comments::default() };
         c.refresh();
         c
     }
@@ -172,7 +174,7 @@ impl Comments {
         if out == self.known {
             return Ok(());
         }
-        if out.is_empty() { std::fs::remove_file(&self.file) } else { crate::disk::put(&self.file, out.as_bytes(), false) }.map_err(|e| format!("cannot keep the comment: {e}"))?;
+        if out.is_empty() && !self.named { std::fs::remove_file(&self.file) } else { crate::disk::put(&self.file, out.as_bytes(), false) }.map_err(|e| format!("cannot keep the comment: {e}"))?;
         self.known = out;
         Ok(())
     }
@@ -182,6 +184,8 @@ impl Comments {
         if draft.is_none() && self.draft.is_none() {
             return Ok(());
         }
+        // Somebody else may have written since.
+        self.refresh();
         self.draft = draft;
         self.write()
     }

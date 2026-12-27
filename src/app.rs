@@ -51,8 +51,10 @@ pub struct App {
     pub eats: u8,
     /// Where words are kept that are not saved. The tests go without.
     pub guard: Option<Guard>,
-    /// What the clipboard holds as far as we know, once somebody has asked for it.
-    pub clip: Option<String>,
+    /// What "+ holds, once somebody has asked for it, and what the Mac said then.
+    pub clip: Option<(String, String)>,
+    /// Words for the clipboard. The terminal is asked to take them, since only it knows whose clipboard that is.
+    pub copies: Option<String>,
     /// The key before this one.
     pub last: Option<Key>,
     /// Words of this page that were never saved, as long as nobody has said what becomes of them.
@@ -104,17 +106,10 @@ pub struct Ask {
     pub was: Option<Comment>,
 }
 
-/// Put words into the clipboard of the Mac, or take what is there.
-fn clipboard(words: Option<&str>) -> String {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    let mut c = Command::new(if words.is_some() { "pbcopy" } else { "pbpaste" });
-    let run = c.env("LC_ALL", "en_US.UTF-8").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
-    let Ok(mut run) = run else { return String::new() };
-    if let Some(mut to) = run.stdin.take() {
-        let _ = to.write_all(words.unwrap_or("").as_bytes());
-    }
-    run.wait_with_output().map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).into_owned())
+/// What the clipboard of the Mac holds.
+fn clipboard() -> String {
+    let out = std::process::Command::new("pbpaste").env("LC_ALL", "en_US.UTF-8").stderr(std::process::Stdio::null()).output();
+    out.map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
 const LOCKED: &str = "nothing is changed while you read: i goes to editing";
@@ -123,7 +118,7 @@ const OTHERS: &str = "somebody else has written this file: :w! writes over it, :
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), Editor::new(&text).lines().join("\n").as_str());
-        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, word: false, eats: 0, guard: None, clip: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, marks: Marks::One, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, ask: None, aside: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, word: false, eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, marks: Marks::One, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, ask: None, aside: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
@@ -1136,10 +1131,11 @@ impl App {
             // The clipboard may have changed since: "+ and CTRL-R +, and . and @ once it was used.
             let named = matches!(k, Key::Char('+' | '*')) && (self.ed.unfinished_command().ends_with('"') || self.last == Some(Key::Ctrl('r')));
             if named || (self.clip.is_some() && matches!(k, Key::Char('.' | '@')) && !self.insert()) {
-                let now = clipboard(None);
-                if self.clip.as_ref() != Some(&now) {
+                // If it is what it was before, our own words are newer.
+                let now = clipboard();
+                if self.clip.as_ref().is_none_or(|c| c.1 != now) {
                     self.ed.set_register('+', &now);
-                    self.clip = Some(now);
+                    self.clip = Some((now.clone(), now));
                 }
             }
             self.last = Some(k);
@@ -1154,10 +1150,10 @@ impl App {
             }
             if let Some(clip) = &mut self.clip
                 && let now = self.ed.register('+')
-                && now != *clip
+                && now != clip.0
             {
-                clipboard(Some(&now));
-                *clip = now;
+                self.copies = Some(now.clone());
+                clip.0 = now;
             }
             self.host();
             let goes = matches!(k, Key::Left | Key::Right | Key::Backspace | Key::Char('h' | 'l' | 'w' | 'b' | 'e' | 'W' | 'B' | 'E' | ' '));
@@ -1166,7 +1162,7 @@ impl App {
     }
 
     fn copied(&mut self, words: &str) {
-        clipboard(Some(words));
+        self.copies = Some(words.into());
         self.says = "copied".into();
     }
 
@@ -1360,7 +1356,8 @@ impl App {
             } else if self.locked {
                 let comments = if few.starts_with("Enter") { "" } else { "Enter comments   " };
                 let ends: String = self.with.ends.iter().map(|(k, w)| format!("{k} {w}   ")).collect();
-                format!("{few}{comments}{ends}{}q closes   {n}/{all}", if self.fixed { "" } else { "i edits   " })
+                let other = if self.with.other.is_some() { "Tab switches   " } else { "" };
+                format!("{few}{comments}{ends}{other}{}q closes   {n}/{all}", if self.fixed { "" } else { "i edits   " })
             } else {
                 format!("{few}Tab  marks: {}   {n}/{all}", self.marks.name())
             }
@@ -1368,6 +1365,11 @@ impl App {
         let lead = page::lead()[0];
         let line = format!(" {name}  {file}{plus}  {}", self.ed.unfinished_command());
         let room = self.size.cols.saturating_sub(line.chars().count() + 1);
+        // In a narrow pane the last hints stay: how to close, and where one is.
+        let mut says = says.as_str();
+        while says.chars().count() > room && let Some((_, rest)) = says.split_once("   ") {
+            says = rest;
+        }
         let says: String = says.chars().take(room).collect();
         (format!("\x1b[1;38;2;{};{};{}m {name}\x1b[0;38;2;143;138;163m{}{:>room$}", lead.0, lead.1, lead.2, &line[1 + name.len()..], says), None)
     }

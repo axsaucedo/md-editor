@@ -2,8 +2,8 @@
 HERE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 VIM := rustvim
 VIM_AT := f7a7897
-PH := agentic-multiplexer
-PH_AT := bd3c1a37
+MERMAID := micro-mermaid
+MERMAID_AT := 6c1dd1e
 BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 TRY := $(HERE)/tmp/try
@@ -25,10 +25,10 @@ $(HERE)/tmp/engine/Cargo.toml: $(HERE)/engine.patch $(HERE)/Makefile
 	@git -C $(VIM) archive $(VIM_AT) engine | tar -x -C $(HERE)/tmp
 	@patch -s -p1 -d $(HERE)/tmp/engine < $(HERE)/engine.patch
 
-# Our engine for diagrams, as it was in ph at this commit.
+# Our engine for diagrams, as it was at this commit.
 $(HERE)/tmp/micro-mermaid/Cargo.toml: $(HERE)/Makefile
 	@rm -rf $(HERE)/tmp/micro-mermaid && mkdir -p $(HERE)/tmp
-	@git -C $(PH) archive $(PH_AT) micro-mermaid | tar -x -m -C $(HERE)/tmp
+	@git -C $(MERMAID) archive --prefix=micro-mermaid/ $(MERMAID_AT) | tar -x -m -C $(HERE)/tmp
 
 build: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
 	@cargo build --release --offline --quiet --manifest-path $(HERE)/Cargo.toml
@@ -50,6 +50,7 @@ try-read:
 	@$(MAKE) --no-print-directory -f $(HERE)/Makefile try HOW=-R PAGE=$(if $(filter file,$(origin PAGE)),$(HERE)/.github/adrs/001-markdown-editor/research/ph-view-and-the-editor.md,$(PAGE))
 
 test: build
+	@cargo test --release --offline --quiet --manifest-path $(HERE)/Cargo.toml -- --nocapture
 	@python3 $(HERE)/tests/lists.py
 	@python3 $(HERE)/tests/terminal.py
 	@python3 $(HERE)/tests/locked.py

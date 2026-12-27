@@ -74,6 +74,27 @@ p.pump(1.2)
 check("also when the file is replaced", "/17" in p.type("\x0c"), p.foot())
 p.close()
 
+# A file of comments that was named stays, also empty: the name is how ph keeps two pages of one document apart.
+notes.write_text("")
+p = Pane("-M", "--notes", notes, f)
+for name, keys in (("left", "\rhalf\x1b"), ("emptied", "\rx\r\r\x15\r")):
+    p.type(keys)
+    check(f"the file stays when a comment is {name}", notes.exists() and notes.read_text() == "", notes.exists() and notes.read_text())
+# What is selected has the colour that ph searches for, in the cells of its rows and of no others.
+p.type("v")
+check("ph finds what is selected", p.seen.count(b"\x1b[48;2;50;34;77m") >= 1, p.seen[-200:])
+p.type("\x1b")
+p.seen = b""
+p.type("j")
+check("and only that", b"48;2;50" not in p.seen)
+# Closed by a person it ends with 0, and from outside it does not.
+p.type("q")
+check("closed by a person", p.kill() == 0)
+for sig in (signal.SIGTERM, signal.SIGHUP):
+    p = Pane("-M", f)
+    status = p.kill(sig)
+    check(f"closed from outside by {sig.name}", status > 0, status)
+
 # The same with a page that a link led to.
 other = here / "tmp/reader2.md"
 other.write_text("# Other\n\nwords\n")
