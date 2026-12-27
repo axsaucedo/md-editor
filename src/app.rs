@@ -851,6 +851,15 @@ impl App {
         (self.at_link, self.chosen) = (true, None);
     }
 
+    /// The same in fewer words, for a narrow pane: the longest first.
+    fn refusals(&self) -> [String; 3] {
+        let edit = self.with.edit.as_deref().unwrap_or_default();
+        let command: Vec<&str> = edit.split(' ').take_while(|w| !w.contains('/')).collect();
+        let name = edit.rsplit_once('/').map_or("", |p| p.1).trim_end_matches(['\'', '"']);
+        let brief = "only to read   q closes".to_string();
+        [self.only_to_read(), if edit.is_empty() { brief.clone() } else { format!("only to read: {}   q closes", [&command[..], &[name]].concat().join(" ").trim()) }, brief]
+    }
+
     fn only_to_read(&self) -> String {
         self.with.edit.as_ref().map_or(FIXED.into(), |e| format!("only to read here: {e} changes it")) + "   q closes"
     }
@@ -1787,7 +1796,8 @@ impl App {
         let line = format!(" {name}  {file}{plus}  {}", self.ed.unfinished_command());
         let room = self.size.cols.saturating_sub(line.chars().count() + 1);
         // In a narrow pane the last hints stay: how to close, and where one is.
-        let mut says = says.as_str();
+        let short = if says == self.only_to_read() { self.refusals().into_iter().find(|s| s.chars().count() <= room) } else { None };
+        let mut says = short.as_deref().unwrap_or(&says);
         while says.chars().count() > room && let Some((_, rest)) = says.split_once("   ") {
             says = rest;
         }
