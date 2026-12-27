@@ -62,6 +62,7 @@ test: build
 	@python3 $(HERE)/tests/pictures.py
 	@python3 $(HERE)/tests/round_3.py
 	@python3 $(HERE)/tests/round_4.py
+	@python3 $(HERE)/tests/closes.py
 	@python3 $(HERE)/tests/tables.py
 	@python3 $(HERE)/tests/safety.py
 	@python3 $(HERE)/tests/random_keys.py 60 1
