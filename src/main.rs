@@ -223,7 +223,7 @@ fn main() {
     }
     if let Some(f) = same {
         let (w, h) = (cols * 16, a.shown() as usize * 33);
-        let px = a.page.strip((a.top * 33) as f64, h, &a.over());
+        let px = page::grounded(a.page.strip((a.top * 33) as f64, h, &a.over()));
         match apart(&f, &px, w, h) {
             Some(n) if n < 2 => {}
             n => {
@@ -234,7 +234,7 @@ fn main() {
     }
     if let Some(f) = shot {
         let (w, h) = (cols * 16, a.shown() as usize * 33);
-        let px = a.page.strip((a.top * 33) as f64, h, &a.over());
+        let px = page::grounded(a.page.strip((a.top * 33) as f64, h, &a.over()));
         let _ = std::fs::write(f, png(px, w, h).unwrap_or_default());
     }
 }

@@ -82,11 +82,11 @@ for name, keys in (("left empty", "\rhalf\x15\x1b"), ("emptied", "\rx\rk\r\x15\r
     check(f"the file stays when a comment is {name}", notes.exists() and notes.read_text() == "", notes.exists() and notes.read_text())
 # What is selected has the colour that ph searches for, in the cells of its rows and of no others.
 p.type("v")
-check("ph finds what is selected", p.seen.count(b"\x1b[48;2;50;34;77m") >= 1, p.seen[-200:])
+check("ph finds what is selected", b"H\x1b[0m\x1b[1m" in p.seen, p.seen[-200:])
 p.type("\x1b")
 p.seen = b""
 p.type("j")
-check("and only that", b"48;2;50" not in p.seen)
+check("and only that", b"H\x1b[0m\x1b[1m" not in p.seen and b"\x1b[48;" not in p.seen)
 # Closed by a person it ends with 0, and from outside it does not.
 p.type("q")
 check("closed by a person", p.kill() == 0)

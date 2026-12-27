@@ -1,7 +1,7 @@
 // The terminal: the page as pictures of a few rows each, of which only those go out that have changed.
 use crate::app::{App, With};
 use crate::disk::{Disk, Guard};
-use crate::page::PICKED;
+use crate::page::straight;
 use crate::term::{self, In, ROWS, Tty};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -39,7 +39,7 @@ impl Screen {
             let id = self.next;
             self.next += 1;
             let file = self.tmp.join(format!("{id}.rgba"));
-            let _ = std::fs::write(&file, a.page.strip(top, high, &over));
+            let _ = std::fs::write(&file, straight(a.page.strip(top, high, &over)));
             s += &format!("\x1b_Ga=T,U=1,t=f,f=32,s={wide},v={high},i={id},c={},r={ROWS},q=2;{}\x1b\\", a.size.cols, term::b64(file.to_string_lossy().as_bytes()));
             if let Some((_, was)) = self.strips.insert(n, (sign, id)) {
                 self.forget(was, &mut after);
@@ -56,13 +56,10 @@ impl Screen {
         for y in 0..a.shown() {
             let (n, r) = ((a.top + y).div_euclid(ROWS as i64), (a.top + y).rem_euclid(ROWS as i64));
             let place = term::place(self.strips[&n].1, r as usize, a.size.cols);
-            // The cells behind a row with something selected say so too, where nobody sees it: ph searches the picture there.
+            // ph looks for what is selected only in rows whose cells are bold. A cell of a picture has no letter that shows it.
             let from = (a.top + y) as f64 * a.size.cell.1 as f64;
-            if over.picked.iter().any(|p| p.y < from + a.size.cell.1 as f64 && p.y + p.h > from) {
-                s += &format!("\x1b[{};1H\x1b[48;2;{};{};{}m{place}\x1b[49m", y + 1, PICKED.0, PICKED.1, PICKED.2);
-            } else {
-                s += &format!("\x1b[{};1H{place}", y + 1);
-            }
+            let bold = if over.picked.iter().any(|p| p.y < from + a.size.cell.1 as f64 && p.y + p.h > from) { "\x1b[1m" } else { "" };
+            s += &format!("\x1b[{};1H\x1b[0m{bold}{place}", y + 1);
         }
         s += &format!("\x1b[{};1H\x1b[0m{foot}\x1b[0m\x1b[K", a.size.rows);
         if let Some(x) = at {

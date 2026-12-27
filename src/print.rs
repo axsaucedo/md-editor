@@ -27,7 +27,7 @@ pub fn pictures(page: &mut Page, text: &str, size: Size, all: bool) -> Result<()
         let id = 0x10_0000 | (seed.wrapping_add(n as u32) & 0xf_ffff);
         let here = ROWS.min(shown - n * ROWS);
         let top = (n * high) as f64;
-        let data = b64(crate::png(page.strip(top, high, &Over { bare: true, ..Over::default() }), wide, high).ok_or("cannot make a picture")?);
+        let data = b64(crate::png(page.strip(top, high, &Over::default()), wide, high).ok_or("cannot make a picture")?);
         let mut s = String::new();
         let mut head = format!("a=T,U=1,f=100,i={id},c={},r={ROWS},q=2,", size.cols);
         let mut rest = data.as_str();
