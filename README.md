@@ -32,7 +32,7 @@ A list, a quote or a block of code goes on by itself when you press Enter or `o`
 
 ## Reading
 
-`md-editor -R notes.md` opens a page to read and comment. `j` and `k` go from paragraph to paragraph, Down and Up from link to link, two clicks on a line comment on it, and `q` closes. No key changes the page. `i` goes on to editing, and Escape comes back when all is saved. With `-M` in place of `-R` it stays only to read. What you drag over or copy with `y` is in the clipboard.
+`md-editor -R notes.md` opens a page to read and comment. `j` and `k` go from paragraph to paragraph, Down and Up from link to link, two clicks on a line comment on it, and `q` closes. No key changes the page. `i` goes straight to typing, Escape goes to normal mode and one more Escape back to reading. What is not saved stays, and `:w` saves from there too. With `-M` in place of `-R` it stays only to read. A table or diagram that is wider than the page moves with the left and right arrow keys or two fingers. What you drag over or copy with `y` is in the clipboard.
 
 `md-editor --print notes.md` prints the page into the terminal, and `md-editor` without a file says what else a program can ask for.
 
@@ -53,4 +53,4 @@ Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff
 
 ## Working on it
 
-`make test` runs all checks and takes about three minutes. `make neovim` sends the same keys into Neovim and into this and compares the two. `make speed` measures from a key to the finished screen. Why it is as it is: [the decision record](.github/adrs/001-markdown-editor/adrs/ADR-001-one-page-on-our-own-engine.md) and [what we learned while building](.github/adrs/001-markdown-editor/learnings/first-version-learnings.md).
+`make test` runs all checks and takes about four minutes. `make neovim` sends the same keys into Neovim and into this and compares the two. `make speed` measures from a key to the finished screen. Why it is as it is: [the decision record](.github/adrs/001-markdown-editor/adrs/ADR-001-one-page-on-our-own-engine.md) and [what we learned while building](.github/adrs/001-markdown-editor/learnings/first-version-learnings.md).

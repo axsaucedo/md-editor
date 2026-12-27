@@ -1,35 +1,54 @@
 # One reader for ph view, ph edit and the board
 
-**One program, now.** `ph view` opens a page to read and comment, `ph edit` opens the same page to change it, and the board is a list in front of it. You move and comment alike in all three. The trial of it is ready: it is the Markdown editor with a lock.
+**Can it be done in a simple and coherent way? Yes, as long as it stays one program with one set of keys.** There is one page and one drawer. Reading is the editor with a lock, and you go through it in layers: `i` types, each Escape goes one layer back. The board is a list in front of the same reader. It becomes complicated as soon as one of the three has keys or a drawer of its own, so none has.
+
+**What I leave out for that:** scrolling by pixels, selecting words inside a drawn diagram, editing a table as a drawn table, other keys than Vim's, and settings. Code, diffs and entries of the board are only to read. And it is still a program of about 5000 lines with its own drawer, so it is simple to use and not small.
 
 ```sh
 make -C md-editor try-read
 ```
 
-![Reading: the line you are at, and a comment under its line](spikes/pictures/reading.png)
+It opens a copy of this page, so nothing you do there changes it. From there these links show what is new. Down and Up go from one to the next, Enter or a click opens it, Backspace comes back:
 
-It opens a copy of this page. `j` and `k` move, Enter comments, `i` edits, and Escape goes back to reading once you have saved with `:w`. A copy, so nothing you do there changes this page.
+- [A diff](../../../../tests/looks/change.diff) and [a file of code](../../../../src/lists.rs), with a comment on any line
+- [Diagrams](../../../../tests/looks/diagrams.md) and [pictures](../../../../tests/looks/pictures.md)
+- [Wide tables](../../../../tests/looks/tables.md): in a narrow pane they keep their columns, and the left and right arrow keys or two fingers move them
 
-## Why not faster
+A page printed into the terminal, as `cat` does:
 
-**It can be faster, and I take that way.** The step in between is gone: no `e` in the old `ph view`, and no 35 lines that are thrown away later.
+```sh
+target/release/md-editor --print README.md
+```
 
-One reason holds against changing over this minute: `ph view` also shows code, diffs, pictures and diagrams, and the new one does not yet. Agents show you such pages every day, and they would be worse from one hour to the next.
+![Reading: only the mark at the far left says where you are](spikes/pictures/reading.png)
+
+## Reading, normal, insert
+
+Your idea, and it is built. The row at the bottom always says which one it is.
+
+| You are | `i` | Escape |
+|---|---|---|
+| reading | types at once | stays |
+| in normal mode, with all of Vim | types | goes to reading |
+| typing | is a letter | goes to normal mode |
+
+**What you have not saved stays when you go back to reading.** You read the page as it is now, `[+]` and "not written yet" stand at the bottom, and `:w` saves from there too. `q` does not close before that, and `:q!` closes without saving. Nothing is saved behind your back, and after a crash the next opening offers you the words.
+
+Selecting with `v` is one more layer in Vim, so Escape leaves that first.
 
 ## What is built in which order
 
-| Step | Lines | State |
-|---|---|---|
-| Reading, comments under their line, links, following a file that changes | about 450 | **in the trial** |
-| Tables. One turns into its text while you edit in it | about 150 | **in the trial** |
-| 1. Code and diffs, with a comment on any line of them. The colours of your theme | about 90 | next |
-| 2. Pictures and diagrams, with our own diagram engine as it is | about 300 | |
-| 3. A page printed into the terminal, as `cat` does | about 120 | |
-| Beside these: the panel next to the phantom, notes that arrive while the page is open, and the rest of [what ph needs](what-ph-needs-of-the-reader.md) | not estimated yet | before step 4 |
-| 4. `ph view` and `ph edit` start this program, and the old one is deleted | about 50 in ph | needs p8 |
-| 5. The board opens its entries in it, and its own copy is deleted | about 20 here | needs phantom-board |
+| Step | State |
+|---|---|
+| Reading, comments, links, following a file that changes, tables | **in the trial** |
+| 1. Code and diffs, with a comment on any line of them. The colours of your theme | **in the trial** |
+| 2. Pictures and diagrams, with our own diagram engine as it is | **in the trial** |
+| 3. A page printed into the terminal, as `cat` does | **in the trial** |
+| [What ph needs](what-ph-needs-of-the-reader.md) | **the part of the reader is built,** the rest is in ph |
+| 4. `ph view` and `ph edit` start this program, and the old one is deleted | you said yes. Next, with p8 |
+| 5. The board opens its entries in it, and its own copy is deleted | next, with phantom-board |
 
-The lines for what is not built are estimates from reading `ph view`. Each step can be used when it is there.
+A showcase of diffs in our own colours comes later, as you said.
 
 **What is thrown away:** all of `ph view` as it is today, 2887 lines, and the copy of it in the board, about 1460 lines. There is no setting that brings the old one back.
 
@@ -42,11 +61,13 @@ The same keys everywhere: in `ph view`, in `ph edit` and in an entry of the boar
 | Move | `j` `k` and Vim's other keys, or the wheel. While you read, one step is a whole paragraph, item or row of a table |
 | Comment on the line | Enter. Click it twice with the mouse |
 | Comment on some words | `v` and Enter, or drag and Enter |
+| Move something wide | the left and right arrow keys, or two fingers |
+| Copy | drag, or `y` |
 | Change a comment | Enter on its line, or click it |
 | Remove a comment | Enter, `Ctrl-U`, Enter: an empty one is gone |
-| Next comment, next link | `]c`, `]l`. You asked for Down and Up from link to link in `ph view`: they take the place of `]l` while you read, and this is not built yet |
+| Next comment, next link | `]c`, and Down. While you edit, the next link is `]l` |
 | Open a link, and come back | Enter on it or a click, Backspace |
-| Edit, and go back to reading | `i`, then `:w` and Escape |
+| Edit, and go back to reading | `i`, then Escape twice. `:w` saves |
 | Close | `q`, and `:q` while you edit |
 
 **Enter and not `c` for a comment,** although you liked `c` on the board: while you edit, `c` is Vim's "change", so it cannot mean the same everywhere. Enter can. **`i` and not `e` to edit,** since `e` is Vim's "end of the word", and `i` is what you press to type anyway.
@@ -81,17 +102,17 @@ For an agent all stays one command and one file: `ph view` or `ph edit` prints t
 
 ## The board
 
-The board stays a program of its own: the list, yes or no, and sending. An entry opens in the reader, in the same window, and cannot be edited. Your comments come back to the board as a file. The board's session agrees with this split. How `y`, `n` and sending work from inside an entry is still to be settled with it, and nothing of this step is built.
+The board stays a program of its own: the list, yes or no, and sending. An entry opens in the reader, in the same window, and cannot be edited. Your comments come back to the board as a file. The board's session agrees with this split. The reader can tell it which key ended the page and at which line, and shows comments that were sent in green. The change in the board is not built.
 
 ## What I would like you to say
 
-1. **May step 4 replace `ph view` as soon as steps 1 to 3 and the list of what ph needs are done, and its tests pass?** Steps 1 to 3 come first and change only the trial.
-2. **Do the marks of Markdown show only while you type?** That is what I would keep, since then nothing on the page moves until you type. The other two ways go, and `Tab` with them.
+**Do the marks of Markdown show only while you type?** With the three layers I would say yes: reading and normal mode then look the same, and nothing on the page moves until you type. The other two ways go, and `Tab` with them.
 
 ![A table while you edit in it](spikes/pictures/table-as-text.png)
 
 ## What I ran, and what nobody knows
 
-- **Ran:** 200 runs of 150 commands of Vim each on pages that are only read. Nothing in them changed. The first runs found four ways around the lock, and they are closed. Moving, commenting, links, going to edit and back, all through a real terminal line. The numbers of the 2D engine are from [the second spike](spikes/engine-2d.md).
-- **Only read, not run:** what `ph view` can do that this cannot, and the state of `page-engine`.
-- **Nobody knows:** how it feels to read in it for a day, and how your real window shows it. I have seen its pictures and not your screen.
+- **Ran:** all tests of the project, among them runs of random keys of Vim on pages that are only read, where nothing changed, ten pages compared with pictures that I looked at, and a click on a link inside a ph of my own, also with a hand that shakes. A key is on the screen in 5 ms for 95 of 100, in 650 lines and in 3100.
+- **Your click that did nothing** was in the trial of the board, which has a reader of its own. In this one it works. Why it failed there is for phantom-board to find, or it goes away with step 5.
+- **Not tried:** a real hand in your real window, kitty, and the panel beside the phantom.
+- **Nobody knows:** how it feels to read in it for a day.
