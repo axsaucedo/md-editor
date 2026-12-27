@@ -1,0 +1,11 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -344,6 +344,8 @@
+                 };
+                 hand = t + 0.3;
+                 play.hand(&e, t - slept);
++                // Spike of md-editor: a key is answered at once and does not wait for the next beat of 60 a second.
++                if matches!(e, Event::Key(..) | Event::Paste(..)) { break }
+             }
+         }
+     }

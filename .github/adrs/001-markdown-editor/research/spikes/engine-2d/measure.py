@@ -1,7 +1,7 @@
 # From a key to the picture, from outside: a real pty of 16 by 33 pixel cells, the key is written, and the clock stops when the last
 # byte of the next whole picture has come (the end of the held-back frame, ESC[?2026l). Both programs hand their pixels over as a file,
 # so this script reads that file as a terminal would, after the clock has stopped. Not in the number: the terminal's own reading and drawing.
-#   python3 measure.py e2d|s1 short|long type|move [GAP_MS] [--rest SECONDS] [--glide]
+#   python3 measure.py e2d|e2d-now|s1 short|long type|move [GAP_MS] [--rest SECONDS] [--glide]
 import base64, fcntl, json, os, pathlib, pty, re, select, shutil, signal, struct, subprocess, sys, termios, time
 
 here = pathlib.Path(__file__).resolve().parent
@@ -12,7 +12,9 @@ cols, rows = 120, 40
 src = here / "para.md" if page == "short" else pathlib.Path("GETTING-STARTED.md")
 copy = here / "tmp" / f"measure-{which}-{page}.md"
 shutil.copy(src, copy)
-cmd = [str(here / "tmp/e2d"), str(here / "edit.js"), str(copy)] + (["glide"] if "--glide" in sys.argv else []) if which == "e2d" else [str(here.parent / "one-page/target/release/one-page"), str(copy)]
+# e2d-now is a copy of the engine with now.patch, which answers a key at once.
+e2d = here / ("tmp/e2d" if which == "e2d" else "tmp/engine/target/release/e2d")
+cmd = [str(e2d), str(here / "edit.js"), str(copy)] + (["glide"] if "--glide" in sys.argv else []) if which != "s1" else [str(here.parent / "one-page/target/release/one-page"), str(copy)]
 
 pid, fd = pty.fork()
 if pid == 0:
@@ -83,7 +85,9 @@ else:
     keys = [r.choice("llllhhjk").encode() for _ in range(100)]
 quiet()
 load = os.getloadavg()[0]
-times, none = [], 0
+ps = lambda what: subprocess.run(["ps", "-o", what + "=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+cpu = lambda: sum(float(x) * 60 ** i for i, x in enumerate(reversed(ps("time").replace("-", ":").split(":"))))
+times, none, before = [], 0, cpu()
 for k in keys:
     start = time.perf_counter()
     t = key(k)
@@ -95,23 +99,22 @@ for k in keys:
             read(max(0, gap - (time.perf_counter() - start)))
         except EOFError: break
 quiet()
+spent = cpu() - before
 times.sort()
 out = {"which": which, "page": page, "kind": kind, "gap_ms": round(gap * 1000), "keys": len(keys), "no_picture": none, "half": round(times[len(times) // 2], 1), "p95": round(times[int(len(times) * 0.95)], 1), "slowest": round(times[-1], 1),
-       "over_16": sum(t > 16 for t in times), "load": round(load, 1), "glide": "--glide" in sys.argv}
-ps = lambda what: subprocess.run(["ps", "-o", what + "=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+       "over_16": sum(t > 16 for t in times), "load": round(load, 1), "glide": "--glide" in sys.argv, "cpu_ms_a_key": round(spent * 10, 1)}
 out["rss_mb"] = round(int(ps("rss") or 0) / 1024, 1)
 foot = subprocess.run(["footprint", "-p", str(pid)], capture_output=True, text=True).stdout
 m = re.search(r"Footprint:\s*([\d.]+) (\w+)", foot)
 out["footprint"] = m.group(1) + " " + m.group(2) if m else "not known"
 if rest:
-    cpu = lambda: sum(float(x) * 60 ** i for i, x in enumerate(reversed(ps("time").replace("-", ":").split(":"))))
     a = cpu(); end = time.perf_counter() + rest
     while time.perf_counter() < end:
         try: read(0.5)
         except EOFError: break
     out["cpu_seconds_at_rest"] = round(cpu() - a, 2); out["rest_seconds"] = rest
 try:
-    os.write(fd, b"\x03" if which == "e2d" else b"\x1b:q!\r")
+    os.write(fd, b"\x03" if which != "s1" else b"\x1b:q!\r")
     quiet(0.3, 2)
 except OSError: pass
 try: os.kill(pid, signal.SIGTERM)
