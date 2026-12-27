@@ -146,7 +146,7 @@ check("Tab runs a program", b"it runs" in p.seen and "3/9" in p.type("\x0c"), p.
 p.close()
 
 # Copied: a line that was broken to fit is one, and lines are those of the file.
-clip = here / "tmp/clip.txt"
+from pane import clip
 long = " ".join(["word"] * 60)
 f.write_text(long + "\n\nnext\n")
 p = Pane("-M", f)

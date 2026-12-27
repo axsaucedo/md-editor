@@ -50,23 +50,17 @@ try: build
 try-read:
 	@$(MAKE) --no-print-directory -f $(HERE)/Makefile try HOW=-R PAGE=$(if $(filter file,$(origin PAGE)),$(HERE)/.github/adrs/001-markdown-editor/research/ph-view-and-the-editor.md,$(PAGE))
 
+# Beside each other, since most of their time is waiting for a terminal.
+TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 closes tables safety random_keys round_trip
+random_keys: ARGS := 60 1
+round_trip: ARGS := $(HERE)
+
 test: build
 	@cargo test --release --offline --quiet --manifest-path $(HERE)/Cargo.toml -- --nocapture
-	@python3 $(HERE)/tests/lists.py
-	@python3 $(HERE)/tests/comments.py
-	@python3 $(HERE)/tests/terminal.py
-	@python3 $(HERE)/tests/locked.py
-	@python3 $(HERE)/tests/reader.py
-	@python3 $(HERE)/tests/in_ph.py
-	@python3 $(HERE)/tests/look.py
-	@python3 $(HERE)/tests/pictures.py
-	@python3 $(HERE)/tests/round_3.py
-	@python3 $(HERE)/tests/round_4.py
-	@python3 $(HERE)/tests/closes.py
-	@python3 $(HERE)/tests/tables.py
-	@python3 $(HERE)/tests/safety.py
-	@python3 $(HERE)/tests/random_keys.py 60 1
-	@python3 $(HERE)/tests/round_trip.py $(HERE)
+	@$(MAKE) --no-print-directory -f $(HERE)/Makefile -k -j5 $(TESTS)
+
+$(TESTS):
+	@python3 $(HERE)/tests/$@.py $(ARGS)
 
 # How the engine's project asks Neovim, borrowed as it was at that commit.
 neovim: build

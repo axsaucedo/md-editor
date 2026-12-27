@@ -1,22 +1,24 @@
 # The program in a terminal of its own, for the tests: type into it, read its last line, end it.
-import base64, fcntl, os, pathlib, pty, re, select, shutil, struct, termios, time
+import base64, fcntl, os, pathlib, pty, re, select, shutil, struct, sys, termios, time
 
 here = pathlib.Path(__file__).resolve().parent.parent
 program = os.environ.get("MD_EDITOR", here / "target/release/md-editor")  # another build, to see a test fail there
-opened, state = here / "tmp/opened.txt", here / "tmp/state"
-shutil.rmtree(state, ignore_errors=True)  # what a run before this one left
+# A folder for each script, since they run beside each other. What a run before this one left goes.
+own = here / "tmp/pane" / pathlib.Path(sys.argv[0]).stem
+shutil.rmtree(own, ignore_errors=True)
+(own / "bin").mkdir(parents=True)
+opened, state = own / "opened.txt", own / "state"
 # What a link opens outside is only written down, and words that are not saved are kept in our own folder.
-(here / "tmp/open.sh").write_text(f"#!/bin/sh\necho \"$1\" >> '{opened}'\n")
-(here / "tmp/open.sh").chmod(0o755)
-os.environ["PH_VIEW_OPEN"] = str(here / "tmp/open.sh")
+(own / "open.sh").write_text(f"#!/bin/sh\necho \"$1\" >> '{opened}'\n")
+(own / "open.sh").chmod(0o755)
+os.environ["PH_VIEW_OPEN"] = str(own / "open.sh")
 os.environ["XDG_STATE_HOME"] = str(state)
 # Not the real clipboard either.
-clip = here / "tmp/clip.txt"
-(here / "tmp/bin").mkdir(exist_ok=True)
+clip = own / "clip.txt"
 for name, does in (("pbcopy", "exit 1"), ("pbpaste", f"cat '{clip}'")):
-    (here / "tmp/bin" / name).write_text(f"#!/bin/sh\n{does}\n")
-    (here / "tmp/bin" / name).chmod(0o755)
-os.environ["PATH"] = f"{here / 'tmp/bin'}:{os.environ['PATH']}"
+    (own / "bin" / name).write_text(f"#!/bin/sh\n{does}\n")
+    (own / "bin" / name).chmod(0o755)
+os.environ["PATH"] = f"{own / 'bin'}:{os.environ['PATH']}"
 
 
 class Pane:
