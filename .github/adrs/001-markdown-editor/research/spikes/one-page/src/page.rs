@@ -2,6 +2,7 @@
 // letter on the page is a letter of the file and carries its place in it, so there is nothing to
 // translate back. The way it looks, and how Core Text is asked for it, is borrowed from ph view.
 use crate::code::Lines;
+use crate::lists::fence;
 use objc2_core_foundation::*;
 use objc2_core_graphics::*;
 use objc2_core_text::*;
@@ -17,7 +18,7 @@ const BG: Rgb = (11, 9, 18);
 const INK: Rgb = (220, 217, 230);
 const DIM: Rgb = (143, 138, 163);
 const LINE: Rgb = (42, 35, 64);
-const PICKED: Rgb = (50, 34, 77);
+const PICKED: Rgb = (92, 60, 146);
 const FOUND: Rgb = (10, 72, 110);
 const SIZE: f64 = 15.0;
 /// The room at the left, where the marks of a title or a list appear.
@@ -171,7 +172,8 @@ fn trimmed(s: &str, from: usize, to: usize) -> usize {
     from + s[from..to].trim_end_matches(['\n', '\r']).len()
 }
 
-fn read(s: &str, u: f64) -> Read {
+/// What the parser reads in place of the file is as long, letter for letter.
+fn read(s: &str, parsed: &str, u: f64) -> Read {
     let mut r = Read { bytes: vec![Byte::default(); s.len() + 1], things: vec![], leaves: vec![] };
     let mut st = Style::default();
     let mut lists: Vec<Option<u64>> = vec![];
@@ -236,7 +238,7 @@ fn read(s: &str, u: f64) -> Read {
             }
         };
     }
-    for (e, at) in Parser::new_ext(s, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS).into_offset_iter() {
+    for (e, at) in Parser::new_ext(parsed, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS).into_offset_iter() {
         if skip > 0 {
             match e {
                 Event::Start(_) => skip += 1,
@@ -434,7 +436,14 @@ impl Page {
     /// Lay out the file as it is now. Only what differs from the last time is measured again.
     pub fn show(&mut self, s: &str, eye: Eye) {
         let u = self.u;
-        let r = read(s, u);
+        // A block of code that is being opened has no end yet, and all below it would turn into code.
+        let line = line_start(s, eye.cursor)..line_end(s, eye.cursor);
+        let opening = eye.insert && fence(&s[line.clone()]).is_some() && s.lines().filter(|l| fence(l).is_some()).count() % 2 == 1;
+        let masked = opening.then(|| s[..line.start].to_string() + &"x".repeat(line.len()) + &s[line.end..]);
+        let mut r = read(s, masked.as_deref().unwrap_or(s), u);
+        if opening {
+            r.bytes[line].iter_mut().for_each(|b| b.style = Style { mark: true, ..Style::default() });
+        }
         let mut kept = HashMap::new();
         self.placed.clear();
         self.anew = 0;
@@ -460,12 +469,13 @@ impl Page {
             }
             // A paragraph can change by what is written elsewhere, as the address of a link.
             r.bytes[l.from..l.to].iter().for_each(|b| (b.of > 0, b.style.link, b.style.dim, b.style.bold, b.style.italic).hash(&mut h));
+            (here && eye.insert).hash(&mut h);
             let key = h.finish();
             let laid = match self.cache.get(&key) {
                 Some(l) => l.clone(),
                 None => {
                     self.anew += 1;
-                    Rc::new(self.lay(s, l, &r, here, eye.cursor, blanks, &on))
+                    Rc::new(self.lay(s, l, &r, here, eye.cursor, eye.insert, blanks, &on))
                 }
             };
             kept.insert(key, laid.clone());
@@ -485,7 +495,7 @@ impl Page {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn lay(&mut self, s: &str, l: &Leaf, r: &Read, here: bool, cursor: usize, blanks: usize, on: &dyn Fn(u32) -> bool) -> Laid {
+    fn lay(&mut self, s: &str, l: &Leaf, r: &Read, here: bool, cursor: usize, insert: bool, blanks: usize, on: &dyn Fn(u32) -> bool) -> Laid {
         let u = self.u;
         let right = self.width - 30.0 * u;
         let mut out = Laid { rows: vec![], ground: vec![], bullet: None, task: matches!(l.bullet.as_deref(), Some("☑" | "☐")), height: 0.0 };
@@ -494,7 +504,8 @@ impl Page {
         let in_first = here && cursor <= line_end(s, l.from);
         match l.kind {
             Kind::Blank => {
-                let h = if blanks == 1 { 13.0 } else { 23.0 } * u;
+                // Where one types the line is as high as with a letter in it.
+                let h = if blanks == 1 && !(here && insert) { 13.0 } else { 23.0 } * u;
                 let mut row = Row { y: 0.0, h, x: l.x, from: 0, to: l.to - l.from, pieces: vec![], margin: 0 };
                 if here && l.to > l.from {
                     row.pieces = self.measure(&letters(l.from, l.to, dim), SIZE * 0.8 * u, right - l.x, true, l.x, 0.0, h).into_iter().take(1).collect();
@@ -570,16 +581,35 @@ impl Page {
         if l.first > l.from && !matches!(l.kind, Kind::Blank) && let Some(row) = out.rows.first_mut() {
             let (y, h) = (row.y, row.h);
             if in_first {
-                let p = self.measure(&letters(l.from, l.first, dim), SIZE * u, 1e6, true, 0.0, y, h);
+                // The mark of an item stands where its bullet or number is, and in the same letters.
+                let item = l.bullet.is_some();
+                let st = if item { Style { dim: true, ..Style::default() } } else { dim };
+                let p = self.measure(&letters(l.from, l.first, st), SIZE * u, 1e6, true, 0.0, y, h);
                 for mut p in p {
-                    let wide = *p.xs.last().unwrap_or(&0.0);
-                    let x = (l.x - wide).max(2.0 * u);
+                    let end = s[l.from..l.first].trim_end().chars().count();
+                    let x = if item { l.x - 8.0 * u - p.xs[end.min(p.xs.len() - 1)] } else { l.x - *p.xs.last().unwrap_or(&0.0) };
+                    let x = x.max(2.0 * u);
                     p.x = x;
                     p.xs.iter_mut().for_each(|v| *v += x);
+                    // Behind it is where the words begin, also as long as there are none.
+                    *p.xs.last_mut().expect("an end") = l.x;
                     out.rows[0].pieces.insert(0, p);
                     out.rows[0].margin = 1;
                 }
                 out.rows[0].from = 0;
+            } else if out.task {
+                let done = l.bullet.as_deref() == Some("☑");
+                let r = Rect { x: l.x - 21.0 * u, y: y + (h - 13.0 * u) / 2.0, w: 13.0 * u, h: 13.0 * u };
+                if done {
+                    out.ground.push(Deco::Fill(r, LEAD[0], 3.5 * u));
+                    let text = [('✓', 0, Style { bold: true, ink: Some(BG), ..Style::default() })];
+                    if let Some(mut p) = self.measure(&text, 11.0 * u, 1e6, false, 0.0, y, h).pop() {
+                        p.x = r.x + (r.w - p.xs.last().unwrap_or(&0.0)) / 2.0;
+                        out.bullet = Some(p);
+                    }
+                } else {
+                    out.ground.push(Deco::Frame(r, DIM, 3.5 * u));
+                }
             } else if let Some(b) = &l.bullet {
                 let text: Vec<Letter> = b.chars().map(|c| (c, 0, Style { dim: true, ..Style::default() })).collect();
                 if let Some(mut p) = self.measure(&text, SIZE * u, 1e6, false, 0.0, y, h).pop() {
@@ -765,6 +795,11 @@ impl Page {
                     to = c + m + 1;
                     len = units[to] - at;
                 }
+                // Code goes to the next row at a blank, if there is one not too far back.
+                if hard && to < text.len() && let Some(m) = text[c..to].iter().rposition(|x| x.0 == ' ').filter(|m| *m * 2 > to - c) {
+                    to = c + m + 1;
+                    len = units[to] - at;
+                }
                 let ct = setter.line(CFRange { location: at, length: len });
                 let (mut up, mut down, mut lead) = (0.0, 0.0, 0.0);
                 ct.typographic_bounds(&mut up, &mut down, &mut lead);
@@ -839,6 +874,14 @@ impl Page {
         self.rows().count()
     }
 
+    /// Whole lines of the file, from the margin to the right edge and without gaps.
+    pub fn band(&self, from: usize, to: usize) -> Option<Rect> {
+        let mut rows = self.rows().filter(|(p, r)| p.from + r.to >= from && p.from + r.from <= to).map(|(p, r)| (p.y + r.y, p.y + r.y + r.h));
+        let (y, first) = rows.next()?;
+        let end = rows.next_back().map_or(first, |r| r.1);
+        Some(Rect { x: 14.0 * self.u, y, w: self.width - 32.0 * self.u, h: end - y })
+    }
+
     /// Where a part of the file is shown.
     pub fn rects(&self, from: usize, to: usize) -> Vec<Rect> {
         let mut out = vec![];
@@ -907,9 +950,15 @@ impl Page {
                 }
             }
         }
-        picked.iter().for_each(|r| fill(*r, PICKED, 0.0));
+        CGContext::set_alpha(Some(&ctx), 0.55);
+        picked.iter().for_each(|r| fill(*r, PICKED, 4.0 * self.u));
+        CGContext::set_alpha(Some(&ctx), 1.0);
         found.iter().for_each(|r| fill(Rect { x: r.x - self.u, y: r.y + 1.5 * self.u, w: r.w + 2.0 * self.u, h: r.h - 3.0 * self.u }, FOUND, 3.0 * self.u));
         let at = cursor.map(|(r, block)| (Rect { y: r.y + self.u, h: r.h - 2.0 * self.u, ..r }, block));
+        // Under the block of the cursor is nothing else, so that it has its full colour.
+        if let Some((r, true)) = at {
+            fill(r, BG, 0.0);
+        }
         if let Some((r, false)) = at {
             fill(Rect { x: r.x - self.u, w: 2.0 * self.u, ..r }, LEAD[2], 0.0);
         }

@@ -103,11 +103,13 @@ impl App {
         let mut out = vec![];
         let columns = |p: (usize, usize)| cells(&lines[p.0 - 1]).find(|c| c.0 >= p.1).map_or((p.1, p.1), |c| (c.1, c.1 + c.2 - 1));
         let (ca, cb) = (columns(s.start), columns(s.cursor));
+        if s.mode == 'V' {
+            return self.page.band(self.offset(a.0, 0), self.offset(b.0, lines[b.0 - 1].len())).into_iter().collect();
+        }
         for l in a.0..=b.0 {
             let text = &lines[l - 1];
             let next = |i: usize| i + text[i.min(text.len())..].chars().next().map_or(0, char::len_utf8);
             let (from, to) = match s.mode {
-                'V' => (0, text.len()),
                 'v' => (if l == a.0 { a.1 } else { 0 }, if l == b.0 { next(b.1) } else { text.len() }),
                 _ => {
                     let (left, right) = (ca.0.min(cb.0), if self.ed.wanted_column() == END { END } else { ca.1.max(cb.1) });
