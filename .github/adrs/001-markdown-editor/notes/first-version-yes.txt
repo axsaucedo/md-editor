@@ -1,0 +1,9 @@
+Through the phantom, on 2026-12-27 at 13:06 UTC, the owner's words in quotes. Line 6 of the mandate, noted in its ledger.
+
+On the proposal for the first version: "build now nd use the learnings, unless a decision required for desgn decision."
+
+On what would stop them from using it for a day: "nothing. i just woudl liek to understand the relationship between both ph view, eg whether we cmpletely replace it with the view-only version. e.g. when no insert (ie given we add comments)"
+
+On links: "i like all thelinks and they work quite well. let's also think how links could work if we replace ph vew, i'd like it to be equally as simple. spike as well."
+
+What follows, from the phantom: build the safe first version now, with what the spikes taught. Bring only true design decisions to the owner, through the phantom. No download and no install without their word. The question on ph view goes to the top of the options page. A third spike: links that open as simply as in ph view, with a click and with a key, also to another Markdown file and back.

@@ -1,0 +1,205 @@
+// Comments on parts of the page. They are in a file beside it, in the form that ph view writes, and
+// never in the page itself:
+//
+//     plan.md:12: What he says about it.
+//         Its other lines are set in.
+//         > the text it is about
+//
+// Here each one hangs on its place in the text and goes with it as that changes. The file has the line
+// and the text, and from those it is found again.
+use crate::page::plain;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Default, PartialEq)]
+pub struct Comment {
+    /// The part of the page it is about. Empty when that text is gone.
+    pub from: usize,
+    pub to: usize,
+    pub says: String,
+    pub quote: String,
+}
+
+#[derive(Default)]
+pub struct Comments {
+    pub all: Vec<Comment>,
+    page: PathBuf,
+    pub file: PathBuf,
+    /// The file as we know it. If it is another one now, somebody else wrote, and that is what counts.
+    known: String,
+    /// What is in it about other pages, or is no comment.
+    rest: String,
+    /// The text of the page that the places belong to.
+    text: String,
+}
+
+fn line_of(text: &str, at: usize) -> usize {
+    text.as_bytes()[..at].iter().filter(|b| **b == b'\n').count() + 1
+}
+
+/// Where the words of a quote are on the page, and of several places the one nearest to a line.
+fn locate(text: &str, quote: &str, line: usize) -> Option<(usize, usize)> {
+    // Without blanks, since one program breaks lines where the other does not.
+    let page: Vec<(char, usize)> = plain(text).into_iter().filter(|c| !c.0.is_whitespace()).collect();
+    let words: Vec<char> = quote.chars().filter(|c| !c.is_whitespace()).collect();
+    if words.is_empty() {
+        return None;
+    }
+    let found = page.windows(words.len()).filter(|w| w.iter().map(|c| c.0).eq(words.iter().copied()));
+    found.map(|w| (w[0].1, w[w.len() - 1].1 + w[w.len() - 1].0.len_utf8())).min_by_key(|p| line_of(text, p.0).abs_diff(line))
+}
+
+/// The words in a part of the page, as one reads them.
+fn quote(text: &str, from: usize, to: usize) -> String {
+    let s: String = plain(text).into_iter().filter(|c| (from..to).contains(&c.1)).map(|c| c.0).collect();
+    s.trim().to_string()
+}
+
+impl Comments {
+    pub fn new(page: &Path, file: Option<PathBuf>, text: &str) -> Comments {
+        let page = std::path::absolute(page).unwrap_or(page.into());
+        let mut c = Comments { file: file.unwrap_or(page.with_extension("notes.txt")), page, text: text.into(), ..Comments::default() };
+        c.refresh();
+        c
+    }
+
+    /// Read the file again if somebody else has written it. Says whether that was so.
+    pub fn refresh(&mut self) -> bool {
+        let now = std::fs::read_to_string(&self.file).unwrap_or_default();
+        if now == self.known {
+            return false;
+        }
+        (self.all, self.rest) = (vec![], String::new());
+        let mut lines = now.lines().peekable();
+        while let Some(head) = lines.next() {
+            let mut more = vec![];
+            while let Some(l) = lines.next_if(|l| l.starts_with("    ") || l.trim().is_empty() && !l.is_empty()) {
+                more.push(l.strip_prefix("    ").unwrap_or(""));
+            }
+            match self.head(head) {
+                Some((line, first)) => {
+                    let said = more.iter().rposition(|l| !l.starts_with('>')).map_or(0, |i| i + 1);
+                    let about: Vec<&str> = more[said..].iter().map(|l| l[1..].strip_prefix(' ').unwrap_or(&l[1..])).collect();
+                    let says = std::iter::once(first).chain(more[..said].iter().copied()).collect::<Vec<_>>().join("\n");
+                    let quote = about.join("\n");
+                    let gone = || {
+                        let at = self.text.split_inclusive('\n').take(line.saturating_sub(1)).map(str::len).sum();
+                        (at, at)
+                    };
+                    let (from, to) = locate(&self.text, &quote, line).unwrap_or_else(gone);
+                    self.all.push(Comment { from, to, says, quote });
+                }
+                None => {
+                    self.rest += &format!("{head}\n");
+                    more.iter().for_each(|l| self.rest += &format!("    {l}\n"));
+                }
+            }
+        }
+        self.known = now;
+        self.sort();
+        true
+    }
+
+    /// The line and the first words of a comment, if it is about this page.
+    fn head<'a>(&self, head: &'a str) -> Option<(usize, &'a str)> {
+        let (colon, line, says) = head.match_indices(':').find_map(|(i, _)| {
+            let (n, says) = head[i + 1..].split_once(": ")?;
+            Some((i, n.parse().ok()?, says))
+        })?;
+        self.page.ends_with(&head[..colon]).then_some((line, says))
+    }
+
+    fn sort(&mut self) {
+        self.all.sort_by_key(|c| (c.from, c.to));
+    }
+
+    /// Write them all down, each with the line and the words that it has by now.
+    pub fn write(&mut self) -> Result<(), String> {
+        let name = std::env::current_dir().ok().and_then(|d| self.page.strip_prefix(d).ok()).unwrap_or(&self.page).display().to_string();
+        let mut out = self.rest.clone();
+        for c in &mut self.all {
+            if c.to > c.from {
+                c.quote = quote(&self.text, c.from, c.to);
+            }
+            out += &format!("{name}:{}: {}\n    > {}\n", line_of(&self.text, c.from), c.says.trim().replace('\n', "\n    "), c.quote.replace('\n', "\n    > "));
+        }
+        if out == self.known {
+            return Ok(());
+        }
+        if out.is_empty() { std::fs::remove_file(&self.file) } else { std::fs::write(&self.file, &out) }.map_err(|e| format!("cannot keep the comment: {e}"))?;
+        self.known = out;
+        Ok(())
+    }
+
+    /// Keep a comment in place of another one, or as a new one. Without words it is taken away.
+    pub fn keep(&mut self, was: Option<&Comment>, mut new: Comment) -> Result<(), String> {
+        self.refresh();
+        if let Some(i) = was.and_then(|w| self.all.iter().position(|c| c.says == w.says && c.quote == w.quote)) {
+            self.all.remove(i);
+        }
+        if !new.says.trim().is_empty() {
+            if new.to > new.from {
+                new.quote = quote(&self.text, new.from, new.to);
+            }
+            self.all.push(new);
+            self.sort();
+        }
+        self.write()
+    }
+
+    /// Whether there is something to comment on.
+    pub fn words(&self, from: usize, to: usize) -> String {
+        quote(&self.text, from, to)
+    }
+
+    /// The page has another text now: every place moves with what it stands on.
+    pub fn follow(&mut self, text: &str) {
+        if text == self.text {
+            return;
+        }
+        let (old, new) = (self.text.as_bytes(), text.as_bytes());
+        let same = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+        let most = old.len().min(new.len()) - same;
+        let tail = old.iter().rev().zip(new.iter().rev()).take(most).take_while(|(a, b)| a == b).count();
+        let (mut a, mut end, mut now) = (same, old.len() - tail, new.len() - tail);
+        while !text.is_char_boundary(a) || !self.text.is_char_boundary(a) {
+            a -= 1;
+        }
+        while !self.text.is_char_boundary(end) || !text.is_char_boundary(now) {
+            (end, now) = (end + 1, now + 1);
+        }
+        self.text = text.into();
+        for c in &mut self.all {
+            let gone = c.from == c.to;
+            c.from = if c.from >= end { c.from - end + now } else if c.from <= a { c.from } else { now };
+            c.to = if c.to <= a { c.to } else if c.to >= end { c.to - end + now } else { a };
+            if gone || c.to <= c.from {
+                // Its text went. After an undo, or put in elsewhere, it is there again.
+                c.from = c.from.min(text.len());
+                c.to = c.from;
+                if let Some((from, to)) = locate(text, &c.quote, line_of(text, c.from)) {
+                    (c.from, c.to) = (from, to);
+                }
+            }
+        }
+        self.sort();
+    }
+
+    /// The comment on a place, of several the shortest.
+    pub fn at(&self, at: usize) -> Option<usize> {
+        (0..self.all.len()).filter(|i| (self.all[*i].from..self.all[*i].to).contains(&at)).min_by_key(|i| self.all[*i].to - self.all[*i].from)
+    }
+
+    /// The one after a place, or before it, and round at the end.
+    pub fn next(&self, from: usize, chosen: Option<usize>, on: bool) -> Option<usize> {
+        let n = self.all.len();
+        if n == 0 {
+            return None;
+        }
+        Some(match (chosen, on) {
+            (Some(i), true) => (i + 1) % n,
+            (Some(i), false) => (i + n - 1) % n,
+            (None, true) => self.all.iter().position(|c| c.from > from).unwrap_or(0),
+            (None, false) => self.all.iter().rposition(|c| c.from < from).unwrap_or(n - 1),
+        })
+    }
+}
