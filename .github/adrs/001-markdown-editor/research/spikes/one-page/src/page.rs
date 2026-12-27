@@ -173,6 +173,7 @@ pub struct Page {
     u: f64,
     placed: Vec<Placed>,
     pub height: f64,
+    pub links: Vec<Link>,
     cache: HashMap<u64, Rc<Laid>>,
     /// How many leaves were laid out anew the last time.
     pub anew: usize,
@@ -185,6 +186,15 @@ struct Read {
     bytes: Vec<Byte>,
     things: Vec<(usize, usize)>,
     leaves: Vec<Leaf>,
+    links: Vec<Link>,
+}
+
+/// A link or a picture: the part of the file that it is, and where it leads.
+#[derive(Clone)]
+pub struct Link {
+    pub from: usize,
+    pub to: usize,
+    pub leads: String,
 }
 
 fn line_start(s: &str, at: usize) -> usize {
@@ -202,7 +212,7 @@ fn trimmed(s: &str, from: usize, to: usize) -> usize {
 
 /// What the parser reads in place of the file is as long, letter for letter.
 fn read(s: &str, parsed: &str, u: f64) -> Read {
-    let mut r = Read { bytes: vec![Byte::default(); s.len() + 1], things: vec![], leaves: vec![] };
+    let mut r = Read { bytes: vec![Byte::default(); s.len() + 1], things: vec![], leaves: vec![], links: vec![] };
     let mut st = Style::default();
     let mut lists: Vec<Option<u64>> = vec![];
     let mut quotes: Vec<f64> = vec![];
@@ -290,6 +300,9 @@ fn read(s: &str, parsed: &str, u: f64) -> Read {
                 }
                 Tag::Strong | Tag::Emphasis | Tag::Strikethrough | Tag::Link { .. } | Tag::Image { .. } => {
                     gap!(at);
+                    if let Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. } = &t {
+                        r.links.push(Link { from: at.start, to: at.end, leads: dest_url.to_string() });
+                    }
                     match t {
                         Tag::Strong => st.bold = true,
                         Tag::Emphasis => st.italic = true,
@@ -456,9 +469,60 @@ fn level_of(l: HeadingLevel) -> u8 {
     l as u8
 }
 
+/// The letters one sees when the cursor is elsewhere, each with its place in the file.
+pub fn plain(s: &str) -> Vec<(char, usize)> {
+    let r = read(s, s, 1.0);
+    let mut out: Vec<(char, usize)> = vec![];
+    for l in &r.leaves {
+        let (mut from, mut to) = (l.first, l.to);
+        match l.kind {
+            Kind::Blank | Kind::Rule => continue,
+            Kind::Code { fenced: true, closed } => {
+                from = (line_end(s, l.from) + 1).min(l.to);
+                to = if closed { line_start(s, l.to).max(from + 1) - 1 } else { to };
+            }
+            _ => {}
+        }
+        if from >= to {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(('\n', l.from - 1));
+        }
+        let words = matches!(l.kind, Kind::Text | Kind::Heading(_));
+        out.extend(s[from..to].char_indices().map(|(i, c)| (c, from + i)).filter(|c| !words || r.bytes[c.1].of == 0).map(|(c, i)| (if words && c == '\n' && !r.bytes[i].hard { ' ' } else { c }, i)));
+    }
+    out
+}
+
+/// The title that a link to #name means, by the name that GitHub gives it.
+pub fn title(s: &str, name: &str) -> Option<usize> {
+    let titles = read(s, s, 1.0).leaves.into_iter().filter(|l| matches!(l.kind, Kind::Heading(_)));
+    let letters = plain(s);
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    titles.map(|l| {
+        let words: String = letters.iter().filter(|c| (l.first..l.to).contains(&c.1)).map(|c| c.0).collect();
+        let slug: String = words.trim().to_lowercase().chars().filter_map(|c| if c == ' ' { Some('-') } else { (c.is_alphanumeric() || "-_".contains(c)).then_some(c) }).collect();
+        let n = seen.entry(slug.clone()).or_default();
+        *n += 1;
+        (if *n > 1 { format!("{slug}-{}", *n - 1) } else { slug }, l.first)
+    }).find(|t| t.0 == name).map(|t| t.1)
+}
+
+/// What lies on the page and does not belong to its text.
+#[derive(Default)]
+pub struct Over {
+    pub picked: Vec<Rect>,
+    pub found: Vec<Rect>,
+    /// What has a comment, and whether it is the one the cursor is on.
+    pub notes: Vec<(Rect, bool)>,
+    /// The cursor, as a block or as a line between two letters.
+    pub cursor: Option<(Rect, bool)>,
+}
+
 impl Page {
     pub fn new(width: usize, u: f64) -> Page {
-        Page { width: width as f64, u, placed: vec![], height: 0.0, cache: HashMap::new(), anew: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
+        Page { width: width as f64, u, placed: vec![], height: 0.0, links: vec![], cache: HashMap::new(), anew: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
     }
 
     /// Lay out the file as it is now. Only what differs from the last time is measured again.
@@ -519,6 +583,7 @@ impl Page {
             y += height + after;
         }
         self.cache = kept;
+        self.links = r.links;
         self.height = y + 24.0 * u;
     }
 
@@ -892,6 +957,17 @@ impl Page {
         Some(p.from + if insert { r.to } else { *last.offs.last()? })
     }
 
+    /// Where the link leads that is drawn at a point of the page.
+    pub fn link_at(&self, x: f64, y: f64) -> Option<String> {
+        self.links.iter().rfind(|l| self.rects(l.from, l.to).iter().any(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)).map(|l| l.leads.clone())
+    }
+
+    /// The paragraph, title, item or block of code that a place is in: where it begins, and where the next one does.
+    pub fn block(&self, at: usize) -> (usize, usize) {
+        let i = self.placed.iter().rposition(|p| p.from <= at).unwrap_or(0);
+        (self.placed.get(i).map_or(0, |p| p.from), self.placed.get(i + 1).map_or(usize::MAX, |p| p.from))
+    }
+
     /// Whether a place is in text that Markdown reads, and not in code or what is shown as it is written.
     pub fn prose(&self, at: usize) -> bool {
         self.placed.iter().rev().find(|p| p.from <= at).is_none_or(|p| matches!(p.kind, Kind::Text | Kind::Heading(_) | Kind::Blank))
@@ -945,12 +1021,14 @@ impl Page {
     // ---- drawing ----
 
     /// What a strip shows, as a number: the same number is the same picture.
-    pub fn sign(&self, top: f64, high: f64, picked: &[Rect], found: &[Rect], cursor: Option<(Rect, bool)>) -> u64 {
+    pub fn sign(&self, top: f64, high: f64, over: &Over) -> u64 {
+        let Over { picked, found, notes, cursor } = over;
         let mut h = DefaultHasher::new();
         for p in self.placed.iter().filter(|p| p.y - 4.0 < top + high && p.bars_to.max(p.y + p.laid.height) + 4.0 > top) {
             (p.key, (p.y - top).to_bits(), p.bars_to.to_bits()).hash(&mut h);
         }
         found.iter().filter(|r| r.y < top + high && r.y + r.h > top).for_each(|r| [r.x, r.y - top, r.w].map(f64::to_bits).hash(&mut h));
+        notes.iter().filter(|(r, _)| r.y < top + high && r.y + r.h > top).for_each(|(r, on)| ([r.x, r.y - top, r.w].map(f64::to_bits), on).hash(&mut h));
         for r in picked.iter().copied().chain(cursor.map(|c| c.0)).filter(|r| r.y < top + high && r.y + r.h > top) {
             [r.x, r.y - top, r.w, r.h].map(f64::to_bits).hash(&mut h);
         }
@@ -959,7 +1037,8 @@ impl Page {
     }
 
     /// The page from top on, so high, as red, green, blue and alpha.
-    pub fn strip(&self, top: f64, high: usize, picked: &[Rect], found: &[Rect], cursor: Option<(Rect, bool)>) -> Vec<u8> {
+    pub fn strip(&self, top: f64, high: usize, over: &Over) -> Vec<u8> {
+        let Over { picked, found, notes, cursor } = over;
         let (w, h) = (self.width as usize, high as f64);
         let mut px = vec![0u8; w * high * 4];
         // SAFETY: the context writes into px, which is that large and lives longer.
@@ -987,6 +1066,12 @@ impl Page {
                     }
                 }
             }
+        }
+        for (r, on) in notes {
+            CGContext::set_alpha(Some(&ctx), if *on { 0.34 } else { 0.18 });
+            fill(Rect { x: r.x - self.u, w: r.w + 2.0 * self.u, ..*r }, LEAD[2], 2.0 * self.u);
+            CGContext::set_alpha(Some(&ctx), 1.0);
+            fill(Rect { x: r.x - self.u, y: r.y + r.h - 1.5 * self.u, w: r.w + 2.0 * self.u, h: 1.2 * self.u }, LEAD[2], 0.0);
         }
         CGContext::set_alpha(Some(&ctx), 0.55);
         picked.iter().for_each(|r| fill(*r, PICKED, 4.0 * self.u));
