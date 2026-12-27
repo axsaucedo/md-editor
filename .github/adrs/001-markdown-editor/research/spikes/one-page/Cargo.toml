@@ -1,0 +1,19 @@
+[package]
+name = "one-page"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Spike 1: the finished page, edited with Vim's keys. Thrown away afterwards."
+
+[workspace]
+
+# engine is our own Vim engine, copied by the Makefile. The others are those that ph view uses, in its versions.
+[dependencies]
+engine = { path = "tmp/engine" }
+pulldown-cmark = { version = "0.13", default-features = false }
+libc = "0.2"
+base64 = "0.22"
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFAttributedString", "CFBase", "CFCGTypes", "CFData", "CFDictionary", "CFNumber", "CFString"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGAffineTransform", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGGeometry", "CGGradient", "CGImage", "CGPath"] }
+objc2-core-text = { version = "0.3", default-features = false, features = ["std", "objc2-core-graphics", "CTFont", "CTFontDescriptor", "CTFontTraits", "CTLine", "CTStringAttributes", "CTTypesetter"] }
+objc2-image-io = { version = "0.3", default-features = false, features = ["std", "objc2-core-graphics", "CGImageSource", "CGImageDestination"] }
