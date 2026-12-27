@@ -79,8 +79,6 @@ pub struct App {
     pub chosen: Option<usize>,
     /// The comment that is being typed.
     pub ask: Option<Ask>,
-    /// What was typed into one that Escape left, and where.
-    pub aside: Option<(usize, String)>,
     /// The row under the page, which says where we are, and the cursor in it.
     pub foot: (String, Option<usize>),
     /// Where the mouse went down: the place in the file, on the screen, and the link there.
@@ -112,13 +110,15 @@ fn clipboard() -> String {
     out.map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
+/// Before the words of a comment that is still being typed.
+const UNFINISHED: &str = "(unfinished) ";
 const LOCKED: &str = "nothing is changed while you read: i goes to editing";
 const OTHERS: &str = "somebody else has written this file: :w! writes over it, :e! takes theirs";
 
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), Editor::new(&text).lines().join("\n").as_str());
-        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, word: false, eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, marks: Marks::One, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, ask: None, aside: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, word: false, eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, marks: Marks::One, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, ask: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
@@ -306,8 +306,9 @@ impl App {
             self.says = "there are no words here to comment on".into();
             return;
         }
-        let aside = self.aside.take_if(|a| a.0 == about.from).map(|a| a.1);
-        self.ask = Some(Ask { field: Field::new(aside.unwrap_or_else(|| about.says.clone()), true), about, was });
+        // One that was cut off, as by a closed pane, goes on where it was.
+        let says = about.says.strip_prefix(UNFINISHED).unwrap_or(&about.says).to_string();
+        self.ask = Some(Ask { field: Field::new(says, true), about, was });
     }
 
     /// A key for the comment that is being typed.
@@ -326,14 +327,19 @@ impl App {
         match ask.field.key(k, wide) {
             Did::Edited => {
                 // Whoever waits for the comments has this one too, whatever happens now.
-                let says = format!("(unfinished) {}", ask.field.text.trim());
+                let says = format!("{UNFINISHED}{}", ask.field.text.trim());
                 if let Err(e) = self.comments.draft(Some(Comment { says, ..ask.about.clone() }).filter(|_| !ask.field.text.trim().is_empty())) {
                     self.says = e;
                 }
                 self.ask = Some(ask);
                 return;
             }
-            Did::Enter => {
+            // Escape keeps the words as Enter does: nothing that somebody typed gets lost. Only an empty one is taken away, and only by Enter.
+            did => {
+                if matches!(did, Did::Leave) && ask.field.text.trim().is_empty() {
+                    let _ = self.comments.draft(None);
+                    return self.end_selection();
+                }
                 let empty = ask.field.text.trim().is_empty();
                 let new = Comment { says: ask.field.text.trim().into(), ..ask.about.clone() };
                 self.says = match (self.comments.keep(ask.was.as_ref(), new.clone()), empty, ask.was.is_some()) {
@@ -351,14 +357,11 @@ impl App {
                 }
                 self.chosen = self.comments.all.iter().position(|c| c.from == new.from && c.says == new.says);
             }
-            Did::Leave => {
-                let _ = self.comments.draft(None);
-                if ask.field.text.trim() != ask.about.says.trim() {
-                    self.says = "not kept: Enter on the same place has your words again".into();
-                    self.aside = Some((ask.about.from, ask.field.text));
-                }
-            }
         }
+        self.end_selection();
+    }
+
+    fn end_selection(&mut self) {
         if self.ed.selection().is_some() {
             self.ed.key(Key::Esc);
         }
@@ -1340,8 +1343,8 @@ impl App {
             let link = self.link(self.cursor()).filter(|_| self.ed.mode() == "n" && (!self.locked || self.word));
             let (on, all_of) = (self.comment(), self.comments.all.len());
             let few = match all_of {
-                _ if self.ask.as_ref().is_some_and(|a| a.was.is_some()) => "Enter keeps it   alt+Enter new line   Ctrl-U Enter removes it   Esc leaves   ".into(),
-                _ if self.ask.is_some() => "Enter keeps it   alt+Enter new line   Esc leaves   ".into(),
+                _ if self.ask.as_ref().is_some_and(|a| a.was.is_some()) => "Enter keeps it   alt+Enter new line   Ctrl-U Enter removes it   ".into(),
+                _ if self.ask.is_some() => "Enter keeps it   alt+Enter new line   ".into(),
                 _ if self.ed.selection().is_some() => "Enter comments   ".into(),
                 _ if self.locked && self.page.wide(self.cursor()) => "← → move it   ".into(),
                 _ if link.is_some() => format!("Enter opens {}   ", link.unwrap_or_default().chars().take(self.size.cols / 3).collect::<String>()),

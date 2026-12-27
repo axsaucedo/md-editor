@@ -27,7 +27,11 @@ class Pane:
             time.sleep(0.2)
             os.execv(here / "target/release/md-editor", ["md-editor", *map(str, args)])
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 1600, 24 * 33))
-        self.pump(1.2)
+        # The first start of a new build can take the Mac some seconds.
+        end = time.time() + 15
+        while b"\x1b[?2026l" not in self.seen and time.time() < end:
+            self.pump(0.2)
+        self.pump(0.6)
 
     def pump(self, quiet):
         end = time.time() + quiet

@@ -50,7 +50,7 @@ def notes_are(*lines):
 session("the mouse selects, Enter comments", words, [(drag(104, 200) + "\r", lambda t, b: True), ("hey\r", lambda t, b: re.search(r"hands\.md:1: hey\n    > one t", said())), (":q\r", lambda t, b: t == words)])
 session("v and Enter, also over marks, on two lines", words, [("wve\rshort\x1b\ror more\r", notes_are("p:1: short", "    or more", "    > two")), ("3GwvE\rbold\r", notes_are("p:1: short", "    or more", "    > two", "p:3: bold", "    > six"))])
 session("only marks are selected: the paragraph has the comment", words, [("3Gwviw\rx\r", lambda t, b: t == words and "> five six seven" in said())])
-session("V takes the whole line, and Escape keeps nothing", words, [("V\rno\x1b", lambda t, b: said() == "" and "not kept" in b), ("0V\r\r", notes_are("p:1: no", "    > one two three four"))])
+session("V takes the whole line, and Escape keeps the comment", words, [("V\rno\x1b", notes_are("p:1: no", "    > one two three four"))])
 session("a comment goes with its words, and :w writes the line", words, [("3Gwwviw\rx\r", notes_are("p:3: x", "    > six")), ("ggOnew\x1b:w\r", lambda t, b: ":4: x" in said())])
 session("a comment is changed and removed", words, [("wviw\rfirst\r", notes_are("p:1: first", "    > two")), ("\r more\r", notes_are("p:1: first more", "    > two")), ("\r\x15\r", lambda t, b: not notes.exists())])
 session("words that are gone and come back keep their comment", words, [("wviw\rx\r", lambda t, b: True), ("dd:w\r", notes_are("p:1: x", "    > two")), ("u:w\r", notes_are("p:1: x", "    > two")), ("\r y\r", notes_are("p:1: x y", "    > two"))])

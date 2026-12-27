@@ -20,7 +20,7 @@ Vim's keys, from our own engine [rustvim](https://github.com/axsaucedo/rustvim).
 | Key | What it does |
 |---|---|
 | `j` `k` | go by the rows you see |
-| Enter | writes a comment on the line or on what is selected, or changes the one that is there. An empty comment goes away, and `Ctrl-U` empties it. On a link it opens that |
+| Enter | writes a comment on the line or on what is selected, or changes the one that is there. Escape keeps it too. An empty comment goes away with Enter, and `Ctrl-U` empties it. On a link it opens that |
 | Backspace | goes back to the page that a link came from |
 | `]l` `[l` | the next and the last link, and Down and Up while you read |
 | `]c` `[c` | the next and the last comment |
@@ -43,7 +43,7 @@ Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff
 - A save is whole or not at all, and changes only what you changed.
 - What you typed and did not save is kept in `~/.local/state/md-editor` with every key. After a crash or a closed pane, the next opening asks whether you want it.
 - When somebody else writes the page while it is open, you see their text at once if you have changed nothing. If you have, `:w` stops, `:w!` writes over theirs and `:e!` takes theirs.
-- Comments are in `notes.notes.txt` beside `notes.md`, as plain text with the line and the words they belong to, for an agent to read. The page itself is not touched.
+- Comments are in `notes.notes.txt` beside `notes.md`, as plain text with the line and the words they belong to, for an agent to read. Each letter is on the disk as you type it, and a comment that is cut off stays there as `(unfinished) ...`. The page itself is not touched.
 
 ## What it does not do yet
 
