@@ -6,14 +6,25 @@
 
 Your words are in [the notes of 27 December](../notes/ph-view-and-comments.txt). Nothing here is built.
 
+## The options
+
+| | You see | Cost | Lost |
+|---|---|---|---|
+| **1. Two commands, one program later.** What I would take | `ph view` and `ph edit`, `e` goes from one to the other. Later no jump | About 85 lines now, about 700 when tables come | 35 of those lines, thrown away later |
+| **2. Two programs for good** | The same, and the jump stays | About 85 lines | Each change of the look is made twice, for ever |
+| **3. The editor replaces ph view now** | One page, locked or not | About 700 lines before you can use it for the day | Time, and tables and diagrams until they are built |
+| **4. Two programs on one shared drawer** | As 1, without the jump | More than 3 | Three parts to keep in place of one, for the same look |
+
+Option 1 begins as option 2 and ends as option 3, and you can stop at any step.
+
 ## What you see and press
 
-The keys are the same before and after the change of program. That is the point of keeping the two names.
+The keys are the same before and after the change of program. That is the point of keeping the two names. Only `Enter` for a comment is new to ph view.
 
 | You want | You press |
 |---|---|
 | Read a page | `ph view plan.md`, or an agent opens it for you |
-| Comment | `c` on what you selected |
+| Comment | Select, then `Enter`. While the page is locked `c` does it too, as today. While you edit, `c` is Vim's "change" |
 | Start to edit what you read | `e`. The cursor is where you were reading |
 | Save, and go back to reading | `:w`, then `:q`. The page shows what you saved |
 | Close | `q` |
@@ -85,8 +96,6 @@ The trial copied two files from ph view on 25 December and wrote the rest anew. 
 | Keys and the screen, [main.rs](spikes/one-page/src/main.rs) against [pager.rs](view/src/pager.rs) | 856 | 623 | 121 |
 
 ph view knows for each paragraph the line where it starts. The editor knows for each letter its place in the file. So the reader cannot learn to edit, and the editor can learn to read. Start and memory are alike: 63 ms and 21 MB against 60 ms and 18 MB on 104 lines, 239 ms and 34 MB against 209 ms and 36 MB on 503 lines.
-
-**What I leave out:** one shared drawer for two programs. It brings one look, as one program does, with three parts to keep in place of one.
 
 ## What I ran, what I only read, and what nobody knows
 
