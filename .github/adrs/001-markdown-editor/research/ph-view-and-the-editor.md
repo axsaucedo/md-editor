@@ -25,6 +25,7 @@ One reason holds against changing over this minute: `ph view` also shows code, d
 | 1. Code and diffs, with a comment on any line of them. The colours of your theme | about 90 | next |
 | 2. Pictures and diagrams, with our own diagram engine as it is | about 300 | |
 | 3. A page printed into the terminal, as `cat` does | about 120 | |
+| Beside these: the panel next to the phantom, notes that arrive while the page is open, and the rest of [what ph needs](what-ph-needs-of-the-reader.md) | not estimated yet | before step 4 |
 | 4. `ph view` and `ph edit` start this program, and the old one is deleted | about 50 in ph | needs p8 |
 | 5. The board opens its entries in it, and its own copy is deleted | about 20 here | needs phantom-board |
 
@@ -43,7 +44,7 @@ The same keys everywhere: in `ph view`, in `ph edit` and in an entry of the boar
 | Comment on some words | `v` and Enter, or drag and Enter |
 | Change a comment | Enter on its line, or click it |
 | Remove a comment | Enter, `Ctrl-U`, Enter: an empty one is gone |
-| Next comment, next link | `]c`, `]l` |
+| Next comment, next link | `]c`, `]l`. You asked for Down and Up from link to link in `ph view`: they take the place of `]l` while you read, and this is not built yet |
 | Open a link, and come back | Enter on it or a click, Backspace |
 | Edit, and go back to reading | `i`, then `:w` and Escape |
 | Close | `q`, and `:q` while you edit |
@@ -84,7 +85,7 @@ The board stays a program of its own: the list, yes or no, and sending. An entry
 
 ## What I would like you to say
 
-1. **May step 4 replace `ph view` as soon as steps 1 to 3 are done and its tests pass?** Steps 1 to 3 come first and change only the trial.
+1. **May step 4 replace `ph view` as soon as steps 1 to 3 and the list of what ph needs are done, and its tests pass?** Steps 1 to 3 come first and change only the trial.
 2. **Do the marks of Markdown show only while you type?** That is what I would keep, since then nothing on the page moves until you type. The other two ways go, and `Tab` with them.
 
 ![A table while you edit in it](spikes/pictures/table-as-text.png)
