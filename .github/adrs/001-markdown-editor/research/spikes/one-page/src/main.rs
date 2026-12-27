@@ -279,6 +279,10 @@ impl App {
             self.by_rows(if n.abs() == 1 { n * count } else { n });
             return;
         }
+        if moves && waits.is_empty() && k == "\t" {
+            self.whole = !self.whole;
+            return;
+        }
         if moves && self.screen(k, &waits) {
             return;
         }
@@ -303,6 +307,7 @@ impl App {
             "\r" => vec![Key::Enter],
             "\x7f" => vec![Key::Backspace],
             "\t" => vec![Key::Tab],
+            "\x1b[i" => vec![Key::Ctrl('i')],
             "\x1b[A" => vec![Key::Up],
             "\x1b[B" => vec![Key::Down],
             "\x1b[C" => vec![Key::Right],
@@ -350,7 +355,6 @@ impl App {
                 "w" => {}
                 "noh" | "nohlsearch" => self.lit = false,
                 // Commands of one's own begin with a capital in Vim.
-                "Marks" => self.whole = !self.whole,
                 "Rows" => self.by_row = !self.by_row,
                 _ => (self.says, ok) = (format!("no such command here: {line}"), false),
             }
@@ -400,7 +404,7 @@ impl App {
         } else {
             // How far down the cursor is, as Vim's ruler says it.
             let (n, all) = (self.ed.cursor().0, self.ed.lines().len());
-            format!("{n}/{all}")
+            format!("Tab  marks: {}   {n}/{all}", if self.whole { "whole paragraph" } else { "one at a time" })
         };
         let line = format!(" {name}  {file}{plus}  {}", self.ed.unfinished_command());
         let room = self.size.cols.saturating_sub(line.chars().count() + 1);
@@ -564,10 +568,12 @@ fn typed(s: &str) -> Vec<String> {
                 "BS" => "\x7f".into(),
                 "Tab" => "\t".into(),
                 "S-Tab" => "\x1b[Z".into(),
+                "Del" => "\x1b[3~".into(),
                 "Up" => "\x1b[A".into(),
                 "Down" => "\x1b[B".into(),
                 "Left" => "\x1b[D".into(),
                 "Right" => "\x1b[C".into(),
+                "C-i" => "\x1b[i".into(),
                 n if n.starts_with("C-") && n.len() == 3 => char::from(n.as_bytes()[2] & 31).to_string(),
                 _ => return None,
             };
@@ -583,6 +589,7 @@ fn typed(s: &str) -> Vec<String> {
 fn main() {
     let mut args = std::env::args().skip(1);
     let (mut file, mut keys, mut shot, mut out, mut each, mut whole) = (None, None, None, None, false, false);
+    let (mut trace, mut lines) = (false, false);
     let (mut cols, mut rows) = (100, 40);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -590,6 +597,8 @@ fn main() {
             "--shot" => shot = args.next(),
             "--out" => out = args.next(),
             "--each" => each = true,
+            "--trace" => trace = true,
+            "--lines" => lines = true,
             "--marks" => whole = args.next().is_some_and(|a| a == "paragraph"),
             "--size" => (cols, rows) = args.next().and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).unwrap_or((100, 40)),
             _ => file = Some(PathBuf::from(a)),
@@ -618,6 +627,7 @@ fn main() {
     let size = Size { cols, rows, cell: (16, 33) };
     let mut a = App::new(file, text, size);
     a.whole = whole;
+    a.by_row = !lines;
     let (mut times, mut hidden, mut beside, mut strips) = (vec![], 0, 0, HashMap::new());
     for k in typed(&keys) {
         let t = Instant::now();
@@ -633,6 +643,11 @@ fn main() {
                 std::hint::black_box(a.page.strip((n as usize * high) as f64, high, &picked, &found, cursor));
                 drawn += 1;
             }
+        }
+        if trace {
+            // What Neovim is asked too, one line for each key.
+            let text = a.ed.lines().join("\n").replace('\\', "\\\\").replace('\n', "\\n");
+            println!("=\t{}\t{} {}\t{}\t{:.0}", a.ed.mode().replace('\u{16}', "^V"), a.ed.cursor().0, a.ed.cursor().1, text, a.page.height);
         }
         times.push(t.elapsed().as_secs_f64() * 1000.0);
         let seen = a.page.find(a.cursor()).is_some_and(|c| c.2);
