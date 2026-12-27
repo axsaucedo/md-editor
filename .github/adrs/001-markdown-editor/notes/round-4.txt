@@ -1,0 +1,13 @@
+garden.md:7: test
+    > See the pictures, the diagrams, the table and the other page before you begin.
+garden.md:7: test
+    > See the pictures, the diagrams, the table and the other page before you begin.
+garden.md:7: pressing a link and then clicking c-o doesnt' throw back to where it was before clicking the link
+    > See the pictures, the diagrams, the table and the other page before you begin.
+garden.md:9: test
+    > the first bed
+garden.md:9: i can no longer go to the link for some reason
+    > the first bed
+garden.md:109: Added a few empty bullet points nd ended up quite buggy, i am no onger able to get into them
+    > another item
+    > something to do

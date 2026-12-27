@@ -94,6 +94,10 @@ pub struct App {
     pub foot: (String, Option<usize>),
     /// Where the mouse went down: the place in the file, on the screen, and the link there.
     pub back: Vec<Back>,
+    /// The same the other way, for who has gone back.
+    pub ahead: Vec<Back>,
+    /// Pages with words that are not written yet, as they were when a link led away from them.
+    pub aside: Vec<App>,
     pub press: Option<(usize, f64, f64, Option<Link>)>,
     /// The file for the comments of every page, if one was named.
     pub notes: Option<PathBuf>,
@@ -137,7 +141,7 @@ const OTHERS: &str = "somebody else has written this file: :w! writes over it, :
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), Editor::new(&text).lines().join("\n").as_str());
-        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
@@ -221,12 +225,15 @@ impl App {
         if let (Some(a), Some((from, to))) = (&mut self.ask, self.comments.drafted()) {
             (a.about.from, a.about.to) = (from, to);
         }
+        // Who has moved the view keeps it so, also if the cursor goes on from an empty line.
+        let calm = self.calm == Some(self.cursor());
         self.land(&text);
         let eye = Eye { cursor: self.cursor(), insert: self.insert(), reads: self.locked };
         self.page.show(&text, eye, &self.said(&text));
         self.settle();
+        self.calm = calm.then(|| self.cursor());
         self.foot = self.status();
-        let Some((_, r, _)) = self.page.find(self.cursor()) else { return };
+        let Some((row, r, _)) = self.page.find(self.cursor()) else { return };
         let high = self.size.cell.1 as f64;
         // The comment on it is to be seen too.
         let on = self.on();
@@ -235,7 +242,7 @@ impl App {
         let room = self.shown();
         let last = (self.page.height / high).ceil() as i64 - room;
         // All of it with two rows around. If the view was moved, or if there is no room for all, a row of it.
-        let (least, most) = if self.calm == Some(self.cursor()) { (a + 1 - room, b - 1) } else { (b + 3 - room, a - 2) };
+        let (least, most) = if calm { (a + 1 - room, (self.page.span(row).1 / high) as i64 - 1) } else { (b + 3 - room, a - 2) };
         self.top = self.top.clamp(least.min(most), least.max(most)).min(last).max(0);
     }
 
@@ -546,7 +553,9 @@ impl App {
             self.page.allowed = self.allowed.clone();
             return;
         }
-        let back = Back { file: self.disk.path.clone(), at: self.cursor(), top: self.top };
+        let back = self.here();
+        // Vim's own way back knows it too, as long as one stays on this page.
+        "m'".chars().for_each(|c| self.ed.key(Key::Char(c)));
         if !path.is_empty() {
             // The trial copies what a link leads to.
             let trial = std::env::var_os("TRY").map(PathBuf::from);
@@ -590,6 +599,11 @@ impl App {
             None => {}
         }
         self.back.push(back);
+        self.ahead.clear();
+    }
+
+    fn here(&self) -> Back {
+        Back { file: self.disk.path.clone(), at: self.cursor(), top: self.top }
     }
 
     /// Lay out the page and bring a place of it so many rows below the top.
@@ -602,32 +616,69 @@ impl App {
 
     /// Another file in place of this one, which must have been written.
     pub fn load(&mut self, file: &std::path::Path) -> bool {
-        if self.ed.text() != self.saved {
-            self.says = "not written yet: :w writes, then the link opens".into();
-            return false;
+        let real = |f: &std::path::Path| std::fs::canonicalize(f).unwrap_or(f.into());
+        if real(file) == real(&self.disk.path) {
+            return true;
         }
-        let (disk, text) = match Disk::open(file.into()) {
-            Ok(d) if file.exists() => d,
-            Ok(_) => {
-                self.says = format!("{} is gone", file.display());
-                return false;
+        let guard = if self.ed.text() == self.saved {
+            self.guard.take()
+        } else if self.guard.is_some() {
+            // The words that are not written yet stay with this page, and with what keeps them.
+            match Guard::new() {
+                Ok(g) => Some(g),
+                Err(e) => {
+                    self.says = format!("not opened, the words here are not written yet: {e}");
+                    return false;
+                }
             }
-            Err(e) => {
-                self.says = e;
-                return false;
-            }
+        } else {
+            None
         };
-        let new = App::new(disk, text, self.size, self.notes.clone());
-        let was = std::mem::replace(self, new);
-        (self.by_row, self.back) = (was.by_row, was.back);
-        (self.how, self.layers) = (was.how, was.layers);
-        self.with(was.with);
-        if was.page.code.is_some() {
-            self.open_to(was.how.0, was.how.1);
-        } else if self.page.code.is_none() {
-            (self.locked, self.fixed) = (was.locked, was.fixed);
+        let mut new = match self.aside.iter().position(|a| real(&a.disk.path) == real(file)) {
+            Some(i) => self.aside.remove(i),
+            None => match Disk::open(file.into()) {
+                Ok((disk, text)) if file.exists() => {
+                    let mut new = App::new(disk, text, self.size, self.notes.clone());
+                    new.watch(guard);
+                    new
+                }
+                gone => {
+                    self.says = gone.err().unwrap_or(format!("{} is gone", file.display()));
+                    if self.guard.is_none() {
+                        self.guard = guard;
+                    }
+                    return false;
+                }
+            },
+        };
+        (new.by_row, new.how, new.layers) = (self.by_row, self.how, self.layers);
+        if self.page.code.is_some() {
+            new.open_to(self.how.0, self.how.1);
+        } else if new.page.code.is_none() {
+            (new.locked, new.fixed) = (self.locked, self.fixed);
         }
-        self.watch(was.guard);
+        let mut was = std::mem::replace(self, new);
+        (self.back, self.ahead, self.aside) = (std::mem::take(&mut was.back), std::mem::take(&mut was.ahead), std::mem::take(&mut was.aside));
+        self.resize(was.size);
+        self.with(was.with.clone());
+        if was.ed.text() != was.saved {
+            was.keep();
+            self.aside.push(was);
+        }
+        true
+    }
+
+    /// Whether there are words that are not written yet, here or on a page that a link led away from. Then it says so,
+    /// and goes to that page.
+    fn unsaved(&mut self) -> bool {
+        if self.ed.text() == self.saved {
+            let Some(file) = self.aside.last().map(|a| a.disk.path.clone()) else { return false };
+            let here = self.here();
+            if self.load(&file) {
+                self.back.push(here);
+            }
+        }
+        self.says = UNSAVED.into();
         true
     }
 
@@ -647,6 +698,12 @@ impl App {
         let text = self.ed.text();
         if let Some(g) = &mut self.guard {
             g.keep(&self.disk.path, (text != self.saved && !self.quit).then_some(&text));
+        }
+        if self.quit {
+            self.aside.iter_mut().for_each(|a| {
+                a.quit = true;
+                a.keep();
+            });
         }
     }
 
@@ -722,15 +779,33 @@ impl App {
 
     /// To the page that a link was followed from.
     pub fn return_back(&mut self) {
-        let Some(b) = self.back.pop() else { return };
-        if b.file != self.disk.path && !self.load(&b.file) {
-            self.back.push(b);
+        self.go_back(true);
+    }
+
+    /// To where a link led away from, or forward again.
+    fn go_back(&mut self, back: bool) {
+        let here = self.here();
+        let Some(b) = (if back { &mut self.back } else { &mut self.ahead }).pop() else { return };
+        if !self.load(&b.file) {
+            if back { &mut self.back } else { &mut self.ahead }.push(b);
             return;
         }
+        if back { &mut self.ahead } else { &mut self.back }.push(here);
         let most = self.ed.lines().iter().map(|l| l.len() + 1).sum::<usize>() - 1;
         self.go(b.at.min(most));
         self.show();
         self.top = b.top;
+        self.calm = Some(self.cursor());
+    }
+
+    /// Vim's Ctrl-O and Ctrl-I: through the jumps on this page, and behind the last one to the page before.
+    fn jump(&mut self, back: bool) {
+        let was = self.ed.cursor();
+        self.ed.key(Key::Ctrl(if back { 'o' } else { 'i' }));
+        self.want = None;
+        if self.ed.cursor() == was {
+            self.go_back(back);
+        }
     }
 
     /// Something for another program. If the words of the link do not say where it leads, that is shown first.
@@ -928,6 +1003,10 @@ impl App {
         self.calm = Some(self.cursor());
         let Some((row, r, _)) = self.page.find(self.cursor()) else { return };
         let (from, to) = (self.page.row_at((self.top + 3) as f64 * high), self.page.row_at((self.top + self.shown() - 4) as f64 * high));
+        // Of a row with a comment under it only that may be left in the view: then rather the next one, if one sees it.
+        let (top, end) = (self.top as f64 * high, (self.top + self.shown()) as f64 * high);
+        let (y, next) = self.page.span(from);
+        let from = if y < top && next + 4.0 * high < end && from + 1 < self.page.row_count() && next > top + 3.0 * high { from + 1 } else { from };
         let to = if row < from && self.top > 0 { from } else if row > to && self.top < last { to } else { return };
         let x = self.want.unwrap_or(r.x);
         if let Some(at) = self.page.at_row(to, x, self.insert()) {
@@ -1196,8 +1275,7 @@ impl App {
         }
         match k {
             _ if waits.is_empty() && !(k == "n" && self.lit) && self.with.ends.iter().any(|e| e.0 == k) => {
-                if self.ed.text() != self.saved {
-                    self.says = UNSAVED.into();
+                if self.unsaved() {
                     return true;
                 }
                 self.ended = Some(format!("{k} {}", self.ed.cursor().0));
@@ -1244,7 +1322,7 @@ impl App {
         self.press_key(k, linkward);
         self.stay_in_cell();
         // Who comes back stands on the link that led away.
-        if k == "\x7f" && self.disk.path != page {
+        if matches!(k, "\x7f" | "\x0f") && self.ed.mode() == "n" && (self.disk.path != page || self.cursor() != was.1) {
             self.at_link = self.link(self.cursor()).is_some();
         }
         // Who goes elsewhere is no more on the row of the comment.
@@ -1303,8 +1381,11 @@ impl App {
         // Also with something selected, as after a drag.
         let chosen = self.ed.selection().is_some() && waits.is_empty() && self.ed.recording().is_none();
         if (idle || chosen) && k == "q" && (self.locked || self.fixed) && !self.with.ends.iter().any(|e| e.0 == k) {
-            if self.ed.text() == self.saved { self.quit = true } else { self.says = UNSAVED.into() }
+            self.quit = !self.unsaved();
             return;
+        }
+        if idle && matches!(k, "\x0f" | "\x1b[i") {
+            return self.jump(k == "\x0f");
         }
         // From link to link. Where Tab switches to another program, Down and Up do it.
         if idle && matches!(k, "\t" | "\x1b[Z") {
@@ -1382,7 +1463,8 @@ impl App {
         self.want = None;
         let normal = mode == "n" && waits.chars().all(|c| c.is_ascii_digit()) && self.ed.command_line().is_none();
         let own = match k {
-            "o" | "O" | "C" | "D" | "x" if normal && waits.is_empty() && self.change_table(k) => true,
+            "o" | "O" | "A" | "I" | "C" | "D" | "x" if normal && waits.is_empty() && self.change_table(k) => true,
+            "i" | "a" | "I" | "A" | "s" | "C" | "D" | "x" | "X" | "\x1b[3~" if normal && waits.is_empty() && self.change_empty(k) => true,
             "o" | "O" if normal => self.open(k.chars().next().unwrap_or('o')),
             "\r" if mode == "i" => self.enter(),
             "\x7f" if mode == "i" => self.backspace(),
@@ -1481,7 +1563,7 @@ impl App {
                 }
             }
             match name {
-                "q" if !force && self.ed.text() != self.saved => (self.says, ok) = ("not written yet: :w writes, :q! leaves without".into(), false),
+                "q" | "wq" | "x" if ok && !force && self.unsaved() => ok = false,
                 "q" | "wq" | "x" => self.quit = ok,
                 "w" => {}
                 "e" if !force && self.ed.text() != self.saved => (self.says, ok) = ("not written yet: :e! takes the file and drops what you changed".into(), false),
@@ -1637,15 +1719,19 @@ impl App {
         } else {
             // How far down the cursor is, as Vim's ruler says it.
             let (n, all) = (self.ed.cursor().0, self.ed.lines().len());
-            let link = self.link(self.cursor()).filter(|_| self.ed.mode() == "n" && self.at_link);
+            let link = self.link(self.cursor()).filter(|_| self.ed.mode() == "n");
+            let tab = if self.with.other.is_some() { "Down" } else { "Tab" };
             let (on, all_of) = (self.comment(), self.comments.all.len());
             let few = match all_of {
                 _ if self.ed.selection().is_some() => "Enter comments   ".into(),
                 _ if on.is_some() => format!("comment {} of {all_of}   Enter edits it   dd deletes it   ", on.unwrap_or(0) + 1),
                 _ if self.locked && self.page.wide(self.cursor()) => "← → move it   Enter comments   ".into(),
-                _ if link.is_some() => format!("Enter opens {}   ", link.map_or(String::new(), |l| l.leads).chars().take(self.size.cols / 3).collect::<String>()),
+                _ if let Some(l) = link => {
+                    let leads: String = l.leads.chars().take(self.size.cols / 3).collect();
+                    if self.at_link { format!("Enter opens {leads}   ") } else { format!("Enter comments   {tab}, then Enter opens {leads}   ") }
+                }
                 _ if !self.back.is_empty() => "Backspace goes back   Enter comments   ".into(),
-                0 if !self.page.links.is_empty() => format!("{} next link   Enter comments   ", if self.with.other.is_some() { "Down" } else { "Tab" }),
+                0 if !self.page.links.is_empty() => format!("{tab} next link   Enter comments   "),
                 0 => "Enter comments   ".into(),
                 1 => "]c 1 comment   Enter comments   ".into(),
                 n => format!("]c {n} comments   Enter comments   "),

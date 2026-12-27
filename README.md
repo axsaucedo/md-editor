@@ -25,7 +25,7 @@ Vim's keys, from our own engine [rustvim](https://github.com/axsaucedo/rustvim).
 | Tab, Shift+Tab | the next and the last link or picture, with a frame around it. Then Enter opens it. If its words do not say where it leads outside, it shows that first and the next Enter opens it. `:/ID` of Joplin opens `ID.md` |
 | on the row of a comment | Enter edits it, `dd` deletes it |
 | Escape in a comment | asks, and a second Escape deletes it. Any other key goes on typing |
-| Backspace | goes back to the page that a link came from |
+| Backspace, `Ctrl-O` | goes back to where a link led away from, and `Ctrl-I` there again. `Ctrl-O` takes the jumps on the page first, as in Vim. Words that you have not written yet wait on their page, and `q` takes you to them |
 | `]l` `[l` | the same as Tab and Shift+Tab, and so are Down and Up while you read |
 | `Ctrl-D` `Ctrl-U` | half a window, by height: a tall picture is passed step by step |
 | `]c` `[c` | the next and the last comment |

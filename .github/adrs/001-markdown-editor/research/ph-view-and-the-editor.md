@@ -67,7 +67,7 @@ The same keys everywhere: in `ph view`, in `ph edit` and in an entry of the boar
 | Finish a comment | Enter. It turns blue, and you are on the next line |
 | Remove a comment | `dd` on its row, or Escape twice while you type it |
 | Next comment, next link | `]c`, and Down. While you edit, the next link is `]l` |
-| Open a link or a picture, and come back | Tab to it and Enter, or a click, Backspace |
+| Open a link or a picture, and come back | Tab to it and Enter, or a click, Backspace or `Ctrl-O` |
 | Edit, and go back to reading | `i`, then Escape twice. `:w` saves |
 | Close | `q`, and `:q` while you edit |
 
