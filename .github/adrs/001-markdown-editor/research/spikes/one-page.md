@@ -13,25 +13,26 @@ It needs Ghostty, or ph inside Ghostty. `PAGE=/whole/path/to/a.md` behind it ope
 ## The keys to try
 
 - **`w` and `b` over a line** with a link, code and bold words. The marks come and go with the cursor.
-- **`Tab`** switches to the marks of the whole paragraph, which is how VS Code does it. Which one is calmer?
-- **`j` and `k`** go by the rows you see. **`Shift+Tab`** switches to the lines of the file, as Vim has it.
+- **`Tab`** switches between one mark at a time and the marks of the whole paragraph. The name of the one that is on stands at the bottom.
+- **`o` in a list, then `Tab` or `Shift+Tab`**, and Enter on an empty item. A click ticks the box of a task.
 - **`cw` in a title.** It stays large while you type.
-- **`o`** under a paragraph, in a list and in a code block, and **`dd`**, `u` and `.`. `dd` takes the whole paragraph, because it is one line in the file.
+- **`/` with a word, `n`, `zz`, `V`, `dd`, `u` and `.`**. `j` and `k` go by the rows you see, and `:Rows` gives the lines of the file, as Vim has it.
 
 ## How it works
 
-The page is the text of the file with its marks hidden. Each letter knows its place in the file, so no second text has to be kept in step. The marks of titles, lists and quotes come up in the left margin and those of a code block in room that is kept for them, so nothing moves. The marks inside of a line push its text aside, as they do in VS Code. The keys are those of our own Vim engine, which is copied at a fixed commit and not changed. The drawing is borrowed from `ph view`, for this trial only.
+The page is the text of the file with its marks hidden. Each letter knows its place in the file, so no second text has to be kept in step. The marks of titles, lists and quotes come up in the left margin and those of a code block in room that is kept for them, so nothing moves. The marks inside of a line push its text aside, as they do in VS Code. The keys are those of our own Vim engine, copied at a fixed commit, with the small `engine.patch` for the indent of Markdown and for where a search matches. What goes on by itself in a list is typed into it as keys (`src/lists.rs`), so undo and `.` work on it. The drawing is borrowed from `ph view`, for this trial only.
 
 ## What was run
 
-- **Random keys:** `check.py` typed 120 random commands in each of 540 runs, on six real pages and in three widths. Nothing fell over, the cursor never stood on something that is not shown, and its place on the page led back to the same letter in the file. Earlier rounds found two faults, an empty last line and an indented code block, and both are fixed. In the spaces before an indented code block a click can land one space beside. That is known and left.
-- **Speed:** through a real terminal connection, half of the keys are drawn in under 3 ms, and 95 of 100 in about 6 ms, also on a page of 582 lines. The goal is 16 ms. What Ghostty needs to show the picture is not in that.
-- **Pictures** of each kind of text, and a run in a hidden pane of ph: moving, typing and `:wq`. Nobody has looked at it in a visible Ghostty window yet.
-- **Not checked:** whether each key does what Neovim does on this page. That is spike 3.
+- **Random keys:** `check.py` typed 120 random commands in each of 240 runs, on six real pages and in three widths, with the last version. None was bad: nothing fell over, the cursor never stood on something that is not shown, and its place on the page led back to its place in the file. In the marks and spaces before a line it can be one place beside. That is known and left.
+- **Lists:** `lists.py`, 36 cases with the text before, the keys and the text after.
+- **By hand, through a real terminal connection:** `hands.py` clicks, turns the wheel, pastes and saves, in eight sessions.
+- **Speed:** half of the keys are drawn within 3 ms and 95 of 100 within 5 ms, also on a page of 592 lines. What Ghostty needs to show the picture is not in that.
+- **Against Neovim:** see `neovim.md`.
 
 ## What others do
 
-`how-others-do-it.md` beside this folder has what the source of VS Code's editor, edamame and SilverBullet says. VS Code shows the marks of the whole paragraph, SilverBullet those of the one thing, so `Tab` compares two ways that are in use. edamame waits 120 ms before it shows marks, so that they do not flicker as you pass. Spike 1 does not wait. If it flickers for you, that is the first thing to add.
+`how-others-do-it.md` beside this folder has what the source of VS Code's editor, edamame and SilverBullet says. VS Code shows the marks of the whole paragraph, SilverBullet those of the one thing, so `Tab` compares two ways that are in use. edamame waits 120 ms before it shows marks, so that they do not flicker as you pass. Spike 1 does not wait, and what is below moves in about one step of a hundred with `j`.
 
 ## What it does not do
 
