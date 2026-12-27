@@ -1,8 +1,9 @@
 # The program in a terminal of its own, for the tests: type into it, read its last line, end it.
-import fcntl, os, pathlib, pty, re, select, struct, termios, time
+import fcntl, os, pathlib, pty, re, select, shutil, struct, termios, time
 
 here = pathlib.Path(__file__).resolve().parent.parent
 opened, state = here / "tmp/opened.txt", here / "tmp/state"
+shutil.rmtree(state, ignore_errors=True)  # what a run before this one left
 # What a link opens outside is only written down, and words that are not saved are kept in our own folder.
 (here / "tmp/open.sh").write_text(f"#!/bin/sh\necho \"$1\" >> '{opened}'\n")
 (here / "tmp/open.sh").chmod(0o755)
@@ -19,7 +20,7 @@ os.environ["PATH"] = f"{here / 'tmp/bin'}:{os.environ['PATH']}"
 
 class Pane:
     def __init__(self, *args):
-        self.seen, self.pid = b"", None
+        self.seen, self.pid, self.cell = b"", None, (33, 16)
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             time.sleep(0.2)
@@ -39,7 +40,7 @@ class Pane:
                     return
                 self.seen += d
                 if b"\x1b[16t" in d:
-                    os.write(self.fd, b"\x1b[6;33;16t\x1b_Gi=1;OK\x1b\\\x1b[?62c")
+                    os.write(self.fd, b"\x1b[6;%d;%dt\x1b_Gi=1;OK\x1b\\\x1b[?62c" % self.cell)
 
     def type(self, keys, quiet=0.5):
         os.write(self.fd, keys.encode())

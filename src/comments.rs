@@ -7,7 +7,8 @@
 //
 // Here each one hangs on its place in the text and goes with it as that changes. The file has the line
 // and the text, and from those it is found again.
-use crate::page::plain;
+use crate::code::language;
+use crate::page::letters;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Default, PartialEq)]
@@ -23,6 +24,10 @@ pub struct Comment {
 pub struct Comments {
     pub all: Vec<Comment>,
     page: PathBuf,
+    /// It is no Markdown.
+    code: bool,
+    /// It is a diff, and what is said is about the files in it.
+    diff: bool,
     pub file: PathBuf,
     /// The file as we know it. If it is another one now, somebody else wrote, and that is what counts.
     known: String,
@@ -34,14 +39,46 @@ pub struct Comments {
     draft: Option<Comment>,
 }
 
+/// For each line of a diff the file that it is about, the line of that as it is now, and whether it has that line.
+pub fn places(diff: &str) -> Vec<(String, usize, bool)> {
+    let (mut file, mut line, mut left) = (String::new(), 1, (0, 0));
+    let number = |s: &str| {
+        let (a, n) = s.split_once(',').unwrap_or((s, "1"));
+        (a.trim_start_matches(['-', '+']).parse().unwrap_or(1), n.parse().unwrap_or(0))
+    };
+    diff.split('\n').map(|l| {
+        if left.0 > 0 || left.1 > 0 {
+            let here = (file.clone(), line, l.starts_with([' ', '+']));
+            let (old, new) = (!l.starts_with('+') && !l.starts_with('\\'), !l.starts_with('-') && !l.starts_with('\\'));
+            left = (left.0 - (old && left.0 > 0) as usize, left.1 - (new && left.1 > 0) as usize);
+            line += new as usize;
+            return here;
+        }
+        if let Some(f) = l.strip_prefix("--- a/").or(l.strip_prefix("+++ b/")) {
+            file = f.trim_end().into();
+        } else if let Some(f) = l.strip_prefix("diff --git ") {
+            (file, line) = (f.split_once(" b/").map_or(f, |f| f.1).into(), 1);
+        } else if let Some(h) = l.strip_prefix("@@ ") {
+            let mut parts = h.split(' ').map(number);
+            let (old, new) = (parts.next().unwrap_or((1, 0)), parts.next().unwrap_or((1, 0)));
+            (line, left) = (new.0, (old.1, new.1));
+        }
+        (file.clone(), line, false)
+    }).collect()
+}
+
 fn line_of(text: &str, at: usize) -> usize {
     text.as_bytes()[..at].iter().filter(|b| **b == b'\n').count() + 1
 }
 
 /// Where the words of a quote are on the page, and of several places the one nearest to a line.
-fn locate(text: &str, quote: &str, line: usize) -> Option<(usize, usize)> {
+fn locate(text: &str, code: bool, quote: &str, line: usize) -> Option<(usize, usize)> {
     // Without blanks, since one program breaks lines where the other does not.
-    let page: Vec<(char, usize)> = plain(text).into_iter().filter(|c| !c.0.is_whitespace()).collect();
+    let page: Vec<(char, usize)> = letters(text, code).into_iter().filter(|c| !c.0.is_whitespace()).collect();
+    // A picture has no letters of its own.
+    if quote.starts_with("![") {
+        return text.match_indices(quote).map(|m| (m.0, m.0 + quote.len())).min_by_key(|p| line_of(text, p.0).abs_diff(line));
+    }
     let words: Vec<char> = quote.chars().filter(|c| !c.is_whitespace()).collect();
     if words.is_empty() {
         return None;
@@ -51,15 +88,17 @@ fn locate(text: &str, quote: &str, line: usize) -> Option<(usize, usize)> {
 }
 
 /// The words in a part of the page, as one reads them.
-fn quote(text: &str, from: usize, to: usize) -> String {
-    let s: String = plain(text).into_iter().filter(|c| (from..to).contains(&c.1)).map(|c| c.0).collect();
-    s.trim().to_string()
+fn quote(text: &str, code: bool, from: usize, to: usize) -> String {
+    let s: String = letters(text, code).into_iter().filter(|c| (from..to).contains(&c.1)).map(|c| c.0).collect();
+    let raw = text.get(from..to).unwrap_or("").trim();
+    if s.trim().is_empty() && raw.starts_with("![") { raw } else { s.trim() }.to_string()
 }
 
 impl Comments {
     pub fn new(page: &Path, file: Option<PathBuf>, text: &str) -> Comments {
         let page = std::path::absolute(page).unwrap_or(page.into());
-        let mut c = Comments { file: file.unwrap_or(page.with_extension("notes.txt")), page, text: text.into(), ..Comments::default() };
+        let l = language(&page);
+        let mut c = Comments { code: l.is_some(), diff: matches!(l.as_deref(), Some("diff" | "patch")), file: file.unwrap_or(page.with_extension("notes.txt")), page, text: text.into(), ..Comments::default() };
         c.refresh();
         c
     }
@@ -87,7 +126,7 @@ impl Comments {
                         let at = self.text.split_inclusive('\n').take(line.saturating_sub(1)).map(str::len).sum();
                         (at, at)
                     };
-                    let (from, to) = locate(&self.text, &quote, line).unwrap_or_else(gone);
+                    let (from, to) = locate(&self.text, self.code, &quote, line).unwrap_or_else(gone);
                     self.all.push(Comment { from, to, says, quote });
                 }
                 None => {
@@ -107,6 +146,9 @@ impl Comments {
             let (n, says) = head[i + 1..].split_once(": ")?;
             Some((i, n.parse().ok()?, says))
         })?;
+        if self.diff {
+            return places(&self.text).iter().position(|p| p.0 == head[..colon] && p.1 == line).map(|i| (i + 1, says));
+        }
         self.page.ends_with(&head[..colon]).then_some((line, says))
     }
 
@@ -117,12 +159,15 @@ impl Comments {
     /// Write them all down, each with the line and the words that it has by now.
     pub fn write(&mut self) -> Result<(), String> {
         let name = std::env::current_dir().ok().and_then(|d| self.page.strip_prefix(d).ok()).unwrap_or(&self.page).display().to_string();
+        let places = if self.diff { places(&self.text) } else { vec![] };
         let mut out = self.rest.clone();
         for c in self.all.iter_mut().chain(&mut self.draft) {
             if c.to > c.from {
-                c.quote = quote(&self.text, c.from, c.to);
+                c.quote = quote(&self.text, self.code, c.from, c.to);
             }
-            out += &format!("{name}:{}: {}\n    > {}\n", line_of(&self.text, c.from), c.says.trim().replace('\n', "\n    "), c.quote.replace('\n', "\n    > "));
+            let line = line_of(&self.text, c.from);
+            let (name, line) = places.get(line - 1).map_or((&name, line), |p| (&p.0, p.1));
+            out += &format!("{name}:{line}: {}\n    > {}\n", c.says.trim().replace('\n', "\n    "), c.quote.replace('\n', "\n    > "));
         }
         if out == self.known {
             return Ok(());
@@ -141,6 +186,11 @@ impl Comments {
         self.write()
     }
 
+    /// Where the one is that is being typed.
+    pub fn drafted(&self) -> Option<(usize, usize)> {
+        self.draft.as_ref().map(|d| (d.from, d.to)).filter(|d| d.1 > d.0)
+    }
+
     /// Keep a comment in place of another one, or as a new one. Without words it is taken away.
     pub fn keep(&mut self, was: Option<&Comment>, mut new: Comment) -> Result<(), String> {
         self.draft = None;
@@ -150,7 +200,7 @@ impl Comments {
         }
         if !new.says.trim().is_empty() {
             if new.to > new.from {
-                new.quote = quote(&self.text, new.from, new.to);
+                new.quote = quote(&self.text, self.code, new.from, new.to);
             }
             self.all.push(new);
             self.sort();
@@ -160,7 +210,7 @@ impl Comments {
 
     /// Whether there is something to comment on.
     pub fn words(&self, from: usize, to: usize) -> String {
-        quote(&self.text, from, to)
+        quote(&self.text, self.code, from, to)
     }
 
     /// The page has another text now: every place moves with what it stands on.
@@ -180,7 +230,7 @@ impl Comments {
             (end, now) = (end + 1, now + 1);
         }
         self.text = text.into();
-        for c in &mut self.all {
+        for c in self.all.iter_mut().chain(&mut self.draft) {
             let gone = c.from == c.to;
             c.from = if c.from >= end { c.from - end + now } else if c.from <= a { c.from } else { now };
             c.to = if c.to <= a { c.to } else if c.to >= end { c.to - end + now } else { a };
@@ -188,7 +238,7 @@ impl Comments {
                 // Its text went. After an undo, or put in elsewhere, it is there again.
                 c.from = c.from.min(text.len());
                 c.to = c.from;
-                if let Some((from, to)) = locate(text, &c.quote, line_of(text, c.from)) {
+                if let Some((from, to)) = locate(text, self.code, &c.quote, line_of(text, c.from)) {
                     (c.from, c.to) = (from, to);
                 }
             }

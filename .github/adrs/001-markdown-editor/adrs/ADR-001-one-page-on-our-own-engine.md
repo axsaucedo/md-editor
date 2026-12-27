@@ -15,12 +15,18 @@ Accepted on 2026-12-27: "build now nd use the learnings".
 | `src/main.rs` | the arguments, and going without a terminal for the tests |
 | `src/app.rs` | one open page: cursor, view, comments, links, the row at the bottom |
 | `src/page.rs`, `src/code.rs` | Markdown to a laid out page, and colours for code |
+| `src/picture.rs` | pictures and diagrams, and what is wider than the page |
+| `src/print.rs` | a page printed into the terminal |
 | `src/lists.rs` | what goes on by itself in lists, quotes and code |
 | `src/comments.rs`, `src/field.rs` | comments beside the page, in the form of `ph view` |
 | `src/disk.rs` | whole saves, words that are not saved, changes by others |
 | `src/screen.rs`, `src/term.rs` | the terminal |
 
-**Reading and editing are one program.** A locked page has the same layout, the same comments and the same keys to move. Which keys it lets through is a list in `App::read`, and all else is refused, with the rest of its command. Comments are boxes in the page itself, under their line.
+**Reading and editing are one program, in layers:** reading, Vim's normal mode, insert. Escape goes one back, and what is not saved stays. A locked page has the same layout, the same comments and the same keys to move. Which keys it lets through is a list in `App::read`, and all else is refused, with the rest of its command. Comments are boxes in the page itself, under their line.
+
+**Diagrams come from `micro-mermaid`,** the engine in ph, taken at a commit by the Makefile.
+
+**Other programs open it** with arguments and get files and one printed line back: comments, keys that end a page, comments that are only shown. It knows nothing of ph or the board.
 
 **Safety.** A save goes into a file beside the page, which then takes its place. Words that are not saved are written to `~/.local/state/md-editor` before the key is on the screen, one file for each running program, with a lock that ends with it.
 

@@ -2,6 +2,8 @@
 HERE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 VIM := rustvim
 VIM_AT := f7a7897
+PH := agentic-multiplexer
+PH_AT := bd3c1a37
 BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 TRY := $(HERE)/tmp/try
@@ -12,7 +14,7 @@ help:
 	@echo "make try                 try it on a copy of a sample, PAGE=page.md for a copy of another one"
 	@echo "make try-read            the same, opened to read and comment: i edits, Escape goes back"
 	@echo "make build               target/release/md-editor"
-	@echo "make test                all checks, about three minutes"
+	@echo "make test                all checks, about four minutes"
 	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
 	@echo "make speed               from a key to the finished screen"
 	@echo "make install             put md-editor into ~/.local/bin"
@@ -23,7 +25,12 @@ $(HERE)/tmp/engine/Cargo.toml: $(HERE)/engine.patch $(HERE)/Makefile
 	@git -C $(VIM) archive $(VIM_AT) engine | tar -x -C $(HERE)/tmp
 	@patch -s -p1 -d $(HERE)/tmp/engine < $(HERE)/engine.patch
 
-build: $(HERE)/tmp/engine/Cargo.toml
+# Our engine for diagrams, as it was in ph at this commit.
+$(HERE)/tmp/micro-mermaid/Cargo.toml: $(HERE)/Makefile
+	@rm -rf $(HERE)/tmp/micro-mermaid && mkdir -p $(HERE)/tmp
+	@git -C $(PH) archive $(PH_AT) micro-mermaid | tar -x -m -C $(HERE)/tmp
+
+build: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
 	@cargo build --release --offline --quiet --manifest-path $(HERE)/Cargo.toml
 
 run: build
@@ -46,6 +53,9 @@ test: build
 	@python3 $(HERE)/tests/lists.py
 	@python3 $(HERE)/tests/terminal.py
 	@python3 $(HERE)/tests/locked.py
+	@python3 $(HERE)/tests/reader.py
+	@python3 $(HERE)/tests/in_ph.py
+	@python3 $(HERE)/tests/look.py
 	@python3 $(HERE)/tests/safety.py
 	@python3 $(HERE)/tests/random_keys.py 60 1
 	@python3 $(HERE)/tests/round_trip.py $(HERE)

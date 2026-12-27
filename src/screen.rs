@@ -1,7 +1,6 @@
 // The terminal: the page as pictures of a few rows each, of which only those go out that have changed.
-use crate::app::App;
+use crate::app::{App, With};
 use crate::disk::{Disk, Guard};
-use crate::page::Page;
 use crate::term::{self, In, ROWS, Tty};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -78,10 +77,11 @@ impl Screen {
     }
 }
 
-/// The screen as it was before.
+/// The screen as we need it, and as it was before.
+const OURS: &str = "\x1b[?1049h\x1b[?25l\x1b[?1002h\x1b[?1006h\x1b[?1016h\x1b[?2004h\x1b[>1u";
 const BACK: &str = "\x1b[<u\x1b[?2004l\x1b[?1016l\x1b[?1006l\x1b[?1002l\x1b[?25h\x1b[?1049l";
 
-pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: bool, fixed: bool) -> Result<(), String> {
+pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: bool, fixed: bool, with: With) -> Result<Option<String>, String> {
     let guard = Guard::new().map_err(|e| format!("there is no place to keep words that are not saved: {e}"))?;
     let mut tty = Tty::open().map_err(|e| format!("no terminal: {e}"))?;
     let (size, shows) = tty.ask();
@@ -94,7 +94,7 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
     }
     let tmp = std::env::temp_dir().join(format!("md-editor-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
-    tty.write("\x1b[?1049h\x1b[?25l\x1b[?1002h\x1b[?1006h\x1b[?1016h\x1b[?2004h\x1b[>1u");
+    tty.write(OURS);
     // If it falls over, what it says is to be read on the screen as it was before.
     let say = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |why| {
@@ -103,7 +103,8 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
         eprintln!("What you typed is kept: open the page again, and it asks whether you want it.");
     }));
     let mut a = App::new(disk, text, size, notes);
-    (a.locked, a.reader, a.fixed) = (read, read, fixed);
+    a.open_to(read, fixed);
+    a.with(with);
     a.start(line);
     a.watch(Some(guard));
     a.show();
@@ -112,14 +113,12 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
     while !a.quit && !STOP.load(Relaxed) && s.tty.wait(500) {
         if RESIZED.swap(false, Relaxed) {
             let (size, _) = s.tty.ask();
-            a.size = size;
-            a.page = Page::new(size.cols * size.cell.0, size.unit());
+            a.resize(size);
             let mut after = String::new();
             for (_, (_, id)) in std::mem::take(&mut s.strips) {
                 s.forget(id, &mut after);
             }
             s.tty.write(&after);
-            a.show();
             s.draw(&a);
         }
         let events = s.tty.events();
@@ -143,6 +142,17 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
             }
         }
         a.keep();
+        if let Some(command) = a.lends.take() {
+            s.tty.write(BACK);
+            let done = s.tty.lend(&command);
+            s.tty.write(OURS);
+            if !done.is_ok_and(|d| d.success()) {
+                a.says = format!("this did not work: {command}");
+            }
+            // The window may have another size by now.
+            RESIZED.store(true, Relaxed);
+            continue;
+        }
         s.draw(&a);
     }
     let mut after = String::new();
@@ -151,5 +161,5 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
     }
     s.tty.write(&(after + BACK));
     let _ = std::fs::remove_dir_all(&s.tmp);
-    Ok(())
+    Ok(a.ended)
 }
