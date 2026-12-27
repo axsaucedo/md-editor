@@ -69,6 +69,22 @@ impl Reader {
         self.0.ended.as_deref()
     }
 
+    /// Whether a key of With::ends would count now, so that the program can take it, or another key of its own, itself.
+    pub fn reading(&self, k: &str) -> bool {
+        self.0.free(k)
+    }
+
+    /// The line of the file that one is on, from 1.
+    pub fn line(&self) -> usize {
+        self.0.ed.cursor().0
+    }
+
+    /// To a line of the file. Does nothing while a comment is typed.
+    pub fn go(&mut self, line: usize) {
+        self.0.to_line(line);
+        self.0.show();
+    }
+
     /// How many rows the page has on the screen.
     pub fn rows(&self) -> usize {
         self.0.shown() as usize

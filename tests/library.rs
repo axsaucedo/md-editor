@@ -29,10 +29,24 @@ fn a_page_in_another_program() {
     r.key("\x7f");
     assert!(r.foot().0.contains("one.md"), "{}", r.foot().0);
 
+    // To a line, and whether a key is the board's own.
+    r.go(3);
+    assert_eq!((r.line(), r.reading("y")), (3, true));
+    r.go(1);
+    assert_eq!(r.line(), 1);
+    for (keys, y, n) in [("/sec\r", true, false), ("\x0c", true, true), ("v", false, false), ("\x1b", true, true), ("2", false, false), ("\x1b", true, true), ("gg", true, true)] {
+        keys.chars().for_each(|k| drop(r.key(&k.to_string())));
+        assert_eq!((r.reading("y"), r.reading("n")), (y, n), "{keys:?}");
+    }
+
     // A comment, in which y is a letter. Then y ends it.
-    for k in ["j", "\r", "y", "\r"] {
+    for k in ["j", "\r", "y"] {
         assert!(!r.key(k), "{k:?}");
     }
+    assert!(!r.reading("y"));
+    r.go(1);
+    assert_eq!(r.line(), 3);
+    assert!(!r.key("\r"));
     assert!(std::fs::read_to_string(&notes).unwrap().contains("one.md:3: y"));
     assert!(r.key("y"));
     assert_eq!(r.ended(), Some("y 3"));

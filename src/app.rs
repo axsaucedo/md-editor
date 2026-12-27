@@ -160,9 +160,25 @@ impl App {
     /// Begin at a line, in the middle of the view.
     pub fn start(&mut self, line: usize) {
         if line > 1 {
-            self.go(self.offset(line.min(self.ed.lines().len()), 0));
+            self.to_line(line);
+        }
+    }
+
+    /// To a line, in the middle of the view. Not away from a comment that is being typed.
+    pub fn to_line(&mut self, line: usize) {
+        if self.ask.is_none() {
+            self.end_selection();
+            (self.chosen, self.at_link) = (None, false);
+            self.go(self.offset(line.clamp(1, self.ed.lines().len()), 0));
             self.aim(self.cursor(), self.shown() / 3);
         }
+    }
+
+    /// Whether a key would be a command of the program that opened the page: one reads, and nothing waits for more keys.
+    /// An n is the next match while a search is lit.
+    pub fn free(&self, k: &str) -> bool {
+        let quiet = self.ask.is_none() && self.left.is_none() && !self.doomed && self.eats == 0;
+        self.locked && quiet && self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() && self.ed.recording().is_none() && !(k == "n" && self.lit)
     }
 
     pub fn offset(&self, line: usize, byte: usize) -> usize {
