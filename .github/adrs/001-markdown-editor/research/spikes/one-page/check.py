@@ -8,13 +8,14 @@ runs, seed = int((sys.argv + ["60"])[1]) if len(sys.argv) > 1 else 60, int(sys.a
 pages = sys.argv[3:] or [str(here / "page.md")]
 moves = "h j k l w b e 0 $ ^ gg G { } gj gk 3j 2k 5l fe ta ; , % n * W B E ge <C-d> <C-u> <Tab> <S-Tab> <Down> <Up> /the<CR> 7|".split()
 edits = ["x", "dw", "dd", "cwnew<Esc>", "ihello <Esc>", "a**b**<Esc>", "o- item<Esc>", "Onew<CR><CR>two<Esc>", "A more<Up><Down> x<Esc>", "u", "u", "<C-r>", ".", "p", "P", "yy", "J", "D", "o```sh<CR>ls<CR>```<Esc>",
-         "ciw[a](b)<Esc>", "vlld", "Vjd", "v3jy", "<C-v>jlx", "o# T<Esc>", "o<Esc>", "i<CR><Esc>", "a`c`<BS><BS><Esc>", "r-", "~", "dj", "d}", "I> <Esc>", "I  <Esc>", "xp", "a é日本 <Esc>"]
+         "ciw[a](b)<Esc>", "vlld", "Vjd", "v3jy", "<C-v>jlx", "o# T<Esc>", "o<Esc>", "i<CR><Esc>", "a`c`<BS><BS><Esc>", "r-", "~", "dj", "d}", "I> <Esc>", "I  <Esc>", "xp", "a é日本 <Esc>", "viw<CR>note<CR>", "<CR>more<CR>", "V<CR>all<Esc>", "]c", "[c", "]l"]
 bad = 0
 for n in range(runs):
     r = random.Random(f"{seed}/{n}")
     page = pages[n % len(pages)]
     keys = "".join(r.choice(moves if r.random() < 0.65 else edits) for _ in range(120))
-    p = subprocess.run([here / "target/release/one-page", page, "--keys", keys, "--size", f"{r.choice([60, 100, 140])}x30"], capture_output=True, text=True, timeout=120)
+    (here / "tmp/check.notes.txt").unlink(missing_ok=True)
+    p = subprocess.run([here / "target/release/one-page", page, "--keys", keys, "--marks", r.choice(["one", "paragraph", "typing"]), "--notes", here / "tmp/check.notes.txt", "--size", f"{r.choice([60, 100, 140])}x30"], capture_output=True, text=True, timeout=120)
     last = (p.stdout.strip().splitlines() or [""])[-1]
     hidden = re.search(r"hidden 0 times, beside its place 0 times", last)
     if p.returncode or not hidden:
