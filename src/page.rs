@@ -901,9 +901,9 @@ impl Page {
                 r.h += by;
             }
         }
-        out.ground.push(Deco::Fill(r, if c.sent { (15, 32, 28) } else { (33, 17, 38) }, 7.0 * u));
+        out.ground.push(Deco::Fill(r, if c.sent { (15, 32, 28) } else if c.caret.is_some() { (33, 17, 38) } else { (14, 24, 44) }, 7.0 * u));
         out.ground.push(Deco::Frame(r, if c.on { lead()[0] } else { LINE }, 7.0 * u));
-        out.ground.push(Deco::Fill(Rect { x: r.x + 6.0 * u, y: r.y + 7.0 * u, w: 3.0 * u, h: r.h - 14.0 * u }, if c.sent { (110, 200, 140) } else { lead()[2] }, 1.5 * u));
+        out.ground.push(Deco::Fill(Rect { x: r.x + 6.0 * u, y: r.y + 7.0 * u, w: 3.0 * u, h: r.h - 14.0 * u }, if c.sent { (110, 200, 140) } else { lead()[if c.caret.is_some() { 2 } else { 1 }] }, 1.5 * u));
         out.ground.extend(caret.map(|r| Deco::Fill(r, lead()[2], 0.0)));
         out.words.extend(small);
         out.said.extend(words.into_iter().map(|p| (number, p)));

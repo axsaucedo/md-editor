@@ -28,13 +28,13 @@ Your idea, and it is built. The row at the bottom always says which one it is.
 
 | You are | `i` | Escape |
 |---|---|---|
-| reading | types at once | stays |
+| reading, where all of Vim's keys work too | types at once | stays |
 | in normal mode, with all of Vim | types | goes to reading |
 | typing | is a letter | goes to normal mode |
 
 **What you have not saved stays when you go back to reading.** You read the page as it is now, `[+]` and "not written yet" stand at the bottom, and `:w` saves from there too. `q` does not close before that, and `:q!` closes without saving. Nothing is saved behind your back, and after a crash the next opening offers you the words.
 
-Selecting with `v` is one more layer in Vim, so Escape leaves that first.
+Selecting with `v` is one more layer in Vim, so Escape leaves that first. From reading, a key that goes sideways or changes something takes you to normal mode, and there `j` and `k` go line by line until Escape. The marks of Markdown show only while you type.
 
 ## What is built in which order
 
@@ -58,14 +58,14 @@ The same keys everywhere: in `ph view`, in `ph edit` and in an entry of the boar
 
 | You want | You press |
 |---|---|
-| Move | `j` `k` and Vim's other keys, or the wheel. While you read, one step is a whole paragraph, item or row of a table |
+| Move | `j` `k` and Vim's other keys, or the wheel. While you read, one step is a whole paragraph, item, row of a table or comment |
 | Comment on the line | Enter. Click it twice with the mouse |
-| Comment on some words | `v` and Enter, or drag and Enter |
+| Comment on some words or lines | `v`, or `J` and `K` for lines, then Enter. Or drag and Enter |
 | Move something wide | the left and right arrow keys, or two fingers |
 | Copy | drag, or `y` |
-| Change a comment | Enter on its line, or click it |
-| Finish a comment | Enter or Escape, both keep it |
-| Remove a comment | Enter, `Ctrl-U`, Enter: an empty one is gone |
+| Change a comment | go to its row and press Enter, or click it |
+| Finish a comment | Enter. It turns blue, and you are on the next line |
+| Remove a comment | `dd` on its row, or Escape twice while you type it |
 | Next comment, next link | `]c`, and Down. While you edit, the next link is `]l` |
 | Open a link, and come back | Enter on it or a click, Backspace |
 | Edit, and go back to reading | `i`, then Escape twice. `:w` saves |
@@ -104,12 +104,6 @@ For an agent all stays one command and one file: `ph view` or `ph edit` prints t
 ## The board
 
 The board stays a program of its own: the list, yes or no, and sending. An entry opens in the reader, in the same window, and cannot be edited. Your comments come back to the board as a file. The board's session agrees with this split. The reader can tell it which key ended the page and at which line, and shows comments that were sent in green. The change in the board is not built.
-
-## What I would like you to say
-
-**Do the marks of Markdown show only while you type?** With the three layers I would say yes: reading and normal mode then look the same, and nothing on the page moves until you type. The other two ways go, and `Tab` with them.
-
-![A table while you edit in it](spikes/pictures/table-as-text.png)
 
 ## What I ran, and what nobody knows
 

@@ -22,12 +22,12 @@ Accepted on 2026-12-27: "build now nd use the learnings".
 | `src/disk.rs` | whole saves, words that are not saved, changes by others |
 | `src/screen.rs`, `src/term.rs` | the terminal |
 
-**Reading and editing are one program, in layers:** reading, Vim's normal mode, insert. Escape goes one back, and what is not saved stays. A locked page has the same layout, the same comments and the same keys to move. Which keys it lets through is a list in `App::read`, and all else is refused, with the rest of its command. Comments are boxes in the page itself, under their line.
+**Reading and editing are one program, in layers:** reading, Vim's normal mode, insert. Escape goes one back, and what is not saved stays. Every key of Vim works from reading. What goes up and down, searches, selects or copies stays in reading, a list in `App::read`, and all else leads to normal mode. The marks of Markdown show only in insert. A page that must not change refuses what would change it, with the rest of its command, in `App::refuse`.
+
+**Comments are boxes in the page itself, under their line, and each is a row of its own** when one goes up or down. A comment is known by its words, and by its place or the words that it is about, since the page changes under it. While one is changed, what is typed stands in the file in its place, so there is never a second one.
 
 **Diagrams come from `micro-mermaid`,** our own engine for them, taken at a commit by the Makefile.
 
 **Other programs open it** with arguments and get files and one printed line back: comments, keys that end a page, comments that are only shown. It knows nothing of ph or the board. One that draws a screen of its own takes the library, `Reader` in `src/lib.rs`: keys and the mouse go in, pictures of rows come out.
 
 **Safety.** A save goes into a file beside the page, which then takes its place. Words that are not saved are written to `~/.local/state/md-editor` before the key is on the screen, one file for each running program, with a lock that ends with it.
-
-**Open:** which of the three ways to show the marks stays. `Tab` switches.

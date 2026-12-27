@@ -216,11 +216,14 @@ impl App {
     /// The comments as they stand on the page, in the order of the file, and behind them a new one that is being typed.
     fn said(&self, text: &str) -> Vec<Said> {
         let on = self.on();
+        // In a diff it is the line of the file that has changed.
+        let places = if matches!(self.page.code.as_deref(), Some("diff" | "patch")) { crate::comments::places(text) } else { vec![] };
         let line = |c: &Comment| {
             let whole = self.page.stop(text, c.from);
             let words: String = c.quote.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(40).collect();
             let part = c.from > whole.0 + 4 || c.to < whole.1 || c.to > whole.1;
             let at = text[..c.from.min(text.len())].matches('\n').count() + 1;
+            let at = places.get(at - 1).map_or(at, |p| p.1);
             if c.to <= c.from { "its words are gone from the page".into() } else if part { format!("line {at}, on '{words}'") } else { format!("line {at}") }
         };
         let place = |c: &Comment| if c.to > c.from { App::end(text, c) } else { usize::MAX };
