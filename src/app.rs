@@ -19,6 +19,10 @@ pub struct App {
     pub saved: String,
     /// Where words are kept that are not saved. The tests go without.
     pub guard: Option<Guard>,
+    /// What the clipboard holds as far as we know, once somebody has asked for it.
+    pub clip: Option<String>,
+    /// The key before this one.
+    pub last: Option<Key>,
     /// Words of this page that were never saved, as long as nobody has said what becomes of them.
     pub left: Option<Left>,
     pub page: Page,
@@ -68,6 +72,19 @@ pub struct Ask {
     pub was: Option<Comment>,
 }
 
+/// Put words into the clipboard of the Mac, or take what is there.
+fn clipboard(words: Option<&str>) -> String {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut c = Command::new(if words.is_some() { "pbcopy" } else { "pbpaste" });
+    let run = c.env("LC_ALL", "en_US.UTF-8").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let Ok(mut run) = run else { return String::new() };
+    if let Some(mut to) = run.stdin.take() {
+        let _ = to.write_all(words.unwrap_or("").as_bytes());
+    }
+    run.wait_with_output().map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
 const OTHERS: &str = "somebody else has written this file: :w! writes over it, :e! takes theirs";
 
 /// The rows a comment has at most. In more it scrolls.
@@ -77,7 +94,7 @@ impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), Editor::new(&text).lines().join("\n").as_str());
         let page = Page::new(size.cols * size.cell.0, size.unit());
-        let mut a = App { ed: Editor::new(&text), disk, saved: text, guard: None, left: None, page, size, top: 0, marks: Marks::One, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, ask: None, aside: None, foot: (vec![], None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: Editor::new(&text), disk, saved: text, guard: None, clip: None, last: None, left: None, page, size, top: 0, marks: Marks::One, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, ask: None, aside: None, foot: (vec![], None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         a.show();
         a
     }
@@ -757,7 +774,24 @@ impl App {
             }).collect(),
         };
         for k in keys {
+            // The clipboard may have changed since: "+ and CTRL-R +, and . and @ once it was used.
+            let named = matches!(k, Key::Char('+' | '*')) && (self.ed.unfinished_command().ends_with('"') || self.last == Some(Key::Ctrl('r')));
+            if named || (self.clip.is_some() && matches!(k, Key::Char('.' | '@')) && !self.insert()) {
+                let now = clipboard(None);
+                if self.clip.as_ref() != Some(&now) {
+                    self.ed.set_register('+', &now);
+                    self.clip = Some(now);
+                }
+            }
+            self.last = Some(k);
             self.ed.key(k);
+            if let Some(clip) = &mut self.clip
+                && let now = self.ed.register('+')
+                && now != *clip
+            {
+                clipboard(Some(&now));
+                *clip = now;
+            }
             self.host();
             let goes = matches!(k, Key::Left | Key::Right | Key::Backspace | Key::Char('h' | 'l' | 'w' | 'b' | 'e' | 'W' | 'B' | 'E' | ' '));
             self.along = (goes && moves && waits.chars().all(|c| c.is_ascii_digit())).then_some(k);

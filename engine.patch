@@ -1,6 +1,6 @@
-diff --color -ru a/src/insert.rs engine/src/insert.rs
---- a/src/insert.rs
-+++ engine/src/insert.rs
+diff --color --color=never -ru a/src/insert.rs engine/src/insert.rs
+--- a/src/insert.rs	2026-12-27 10:54:14
++++ engine/src/insert.rs	2026-12-27 13:30:47
 @@ -3,7 +3,7 @@
  use crate::command::{Command, char_of, literal};
  use crate::register::{Paste, RegisterKind};
@@ -42,13 +42,32 @@ diff --color -ru a/src/insert.rs engine/src/insert.rs
          let (mut at, mut here) = (0, 0);
          while here + width(char_at(text, at), here) <= want {
              here += width(char_at(text, at), here);
-diff --color -ru a/src/lib.rs engine/src/lib.rs
---- a/src/lib.rs
-+++ engine/src/lib.rs
-@@ -534,6 +534,27 @@
-         Some(self.macros.recording.as_ref()?.0)
+diff --color --color=never -ru a/src/lib.rs engine/src/lib.rs
+--- a/src/lib.rs	2026-12-27 10:54:14
++++ engine/src/lib.rs	2026-12-27 13:34:08
+@@ -524,6 +524,16 @@
+         self.registers.all()
      }
  
++    /// The text of a register, with its line ends. "+ and "* are one, which the host connects to the clipboard.
++    pub fn register(&self, name: char) -> String {
++        self.registers.text(name)
++    }
++
++    /// Sets a register to what is in the clipboard.
++    pub fn set_register(&mut self, name: char, text: &str) {
++        self.registers.put(name, text);
++    }
++
+     /// The keys of the command that is not finished, such as "2d for a register, a count and an operator. Empty if none is.
+     pub fn unfinished_command(&self) -> String {
+         self.typed.iter().map(|key| insert::name_of(*key)).collect()
+@@ -532,6 +542,27 @@
+     /// The register that a macro is recorded to.
+     pub fn recording(&self) -> Option<char> {
+         Some(self.macros.recording.as_ref()?.0)
++    }
++
 +    /// Where a pattern is found in some lines, each as a line and the bytes from and to. Without a pattern it is that of the last search.
 +    pub fn matches(&self, pattern: Option<&str>, first: usize, last: usize) -> Vec<(usize, usize, usize)> {
 +        let text = pattern.map_or_else(|| self.registers.text('/'), str::to_string);
@@ -68,14 +87,12 @@ diff --color -ru a/src/lib.rs engine/src/lib.rs
 +            }
 +        }
 +        out
-+    }
-+
+     }
+ 
      /// The line that is being typed, with the : / or ? in front of it.
-     pub fn command_line(&self) -> Option<String> {
-         let line = self.cmdline.as_ref()?;
-diff --color -ru a/src/operator.rs engine/src/operator.rs
---- a/src/operator.rs
-+++ engine/src/operator.rs
+diff --color --color=never -ru a/src/operator.rs engine/src/operator.rs
+--- a/src/operator.rs	2026-12-27 10:54:14
++++ engine/src/operator.rs	2026-12-27 13:30:47
 @@ -4,7 +4,7 @@
  use crate::motion::Shape;
  use crate::register::{Register, RegisterKind};
@@ -122,9 +139,56 @@ diff --color -ru a/src/operator.rs engine/src/operator.rs
          };
          self.set_line(line, new);
      }
-diff --color -ru a/src/text.rs engine/src/text.rs
---- a/src/text.rs
-+++ engine/src/text.rs
+diff --color --color=never -ru a/src/register.rs engine/src/register.rs
+--- a/src/register.rs	2026-12-27 10:54:14
++++ engine/src/register.rs	2026-12-27 13:34:08
+@@ -34,7 +34,7 @@
+ 
+ /// A register that can be named behind a double quote.
+ pub(crate) fn is_register(name: char) -> bool {
+-    name.is_ascii_alphanumeric() || "\"-_.:/".contains(name)
++    name.is_ascii_alphanumeric() || "\"-_.:/+*".contains(name)
+ }
+ 
+ impl Registers {
+@@ -64,7 +64,8 @@
+ 
+     pub fn yank(&mut self, name: Option<char>, text: Register) {
+         self.write(
+-            name.filter(|n| n.is_ascii_alphanumeric() || *n == '-')
++            name.filter(|n| n.is_ascii_alphanumeric() || "-+*".contains(*n))
++                .map(|n| if n == '*' { '+' } else { n })
+                 .unwrap_or('0'),
+             text,
+         );
+@@ -94,6 +95,16 @@
+         }
+     }
+ 
++    /// Sets a register from outside. Text with a line end at its end is whole lines.
++    pub fn put(&mut self, name: char, text: &str) {
++        let (kind, text) = match text.strip_suffix('\n') {
++            Some(t) => (RegisterKind::Lines, t),
++            None => (RegisterKind::Chars, text),
++        };
++        let lines = text.split('\n').map(str::to_string).collect();
++        self.named.insert(name, Register { kind, lines });
++    }
++
+     /// Sets a register that nobody can write to by hand.
+     pub fn set(&mut self, name: char, text: String) {
+         self.named.insert(
+@@ -134,6 +145,7 @@
+ 
+     pub fn get(&self, name: Option<char>) -> Option<&Register> {
+         let name = name.filter(|n| *n != '"').or(self.last).unwrap_or('0');
++        let name = if name == '*' { '+' } else { name };
+         self.named.get(&name.to_ascii_lowercase())
+     }
+ 
+diff --color --color=never -ru a/src/text.rs engine/src/text.rs
+--- a/src/text.rs	2026-12-27 10:54:14
++++ engine/src/text.rs	2026-12-27 13:30:47
 @@ -58,10 +58,13 @@
      if i == 0 { 0 } else { head(s, i - 1) }
  }

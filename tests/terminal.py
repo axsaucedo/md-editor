@@ -1,7 +1,7 @@
 # What only a terminal has: the mouse, a paste, the line at the bottom, and saving. Through a real pty.
 #   python3 tests/terminal.py
 import re
-from pane import Pane, here, opened
+from pane import Pane, clip, here, opened
 
 bad = 0
 notes = here / "tmp/hands.notes.txt"
@@ -59,6 +59,10 @@ session("somebody else writes the comments", words, [(lambda f: notes.write_text
 session("a link opens another page and Backspace comes back", "a [there](other.md#part-two) b\n", [("w\r", lambda t, b: "other.md" in b and "5/7" in b), ("\x7f", lambda t, b: "hands.md" in b and "1/1" in b), ("]lgx", lambda t, b: "other.md" in b)])
 session("a click on a link", "[there](other.md) b\n", [("G$", lambda t, b: True), (click(110, 60), lambda t, b: "other.md" in b)])
 session("links that lead outside, or nowhere", "[a](https://x.y/z) [b](no.md)\n", [("\r", lambda t, b: said(opened) == "https://x.y/z\n"), ("]l\r", lambda t, b: "there is no no.md" in b)])
+session("a comment stays with its words when somebody else writes the page", words, [("3Gwwviw\rx\r", notes_are("p:3: x", "    > six")), (lambda f: f.write_text("# new\n\n" + words), lambda t, b: True), ("", lambda t, b: "somebody else" in b), ("]c", lambda t, b: "5/5" in b), (":w\r", notes_are("p:5: x", "    > six"))])
+holds = lambda what: lambda t, b: clip.read_text() == what
+session("the clipboard", "one é two\n\nb\n", [('"+yy', holds("one é two\n")), ('w"+yiw', holds("é")), ('viw"*d', holds("é")), ('G"+yl', holds("b")), ("yy", holds("b"))])
+session("words from elsewhere", "a\n", [(lambda f: clip.write_text("x é"), lambda t, b: True), ('"+p:w\r', lambda t, b: t == "ax é\n"), (lambda f: clip.write_text("line\n"), lambda t, b: True), ('.:w\r', lambda t, b: t == "ax é\nline\n"), ('A\x12+\x1b:w\r', lambda t, b: t.startswith("ax é\nlineline\n"))])
 session("a page that is not written stays", "[a](other.md) b\n", [("A!\x1b]l\r", lambda t, b: "hands.md" in b and "not written" in b)])
 print("in a terminal: all good" if not bad else f"in a terminal: {bad} bad")
 raise SystemExit(bad > 0)

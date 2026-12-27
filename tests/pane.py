@@ -8,6 +8,13 @@ opened, state = here / "tmp/opened.txt", here / "tmp/state"
 (here / "tmp/open.sh").chmod(0o755)
 os.environ["PH_VIEW_OPEN"] = str(here / "tmp/open.sh")
 os.environ["XDG_STATE_HOME"] = str(state)
+# Not the real clipboard either.
+clip = here / "tmp/clip.txt"
+(here / "tmp/bin").mkdir(exist_ok=True)
+for name, does in (("pbcopy", f"cat > '{clip}'"), ("pbpaste", f"cat '{clip}'")):
+    (here / "tmp/bin" / name).write_text(f"#!/bin/sh\n{does}\n")
+    (here / "tmp/bin" / name).chmod(0o755)
+os.environ["PATH"] = f"{here / 'tmp/bin'}:{os.environ['PATH']}"
 
 
 class Pane:
