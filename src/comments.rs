@@ -186,6 +186,11 @@ impl Comments {
         self.write()
     }
 
+    /// Where the one is that is being typed.
+    pub fn drafted(&self) -> Option<(usize, usize)> {
+        self.draft.as_ref().map(|d| (d.from, d.to)).filter(|d| d.1 > d.0)
+    }
+
     /// Keep a comment in place of another one, or as a new one. Without words it is taken away.
     pub fn keep(&mut self, was: Option<&Comment>, mut new: Comment) -> Result<(), String> {
         self.draft = None;
@@ -225,7 +230,7 @@ impl Comments {
             (end, now) = (end + 1, now + 1);
         }
         self.text = text.into();
-        for c in &mut self.all {
+        for c in self.all.iter_mut().chain(&mut self.draft) {
             let gone = c.from == c.to;
             c.from = if c.from >= end { c.from - end + now } else if c.from <= a { c.from } else { now };
             c.to = if c.to <= a { c.to } else if c.to >= end { c.to - end + now } else { a };

@@ -197,6 +197,8 @@ impl Marks {
 
 pub struct Page {
     width: f64,
+    /// The room at the left. In a narrow pane it is less.
+    left: f64,
     u: f64,
     placed: Vec<Placed>,
     pub height: f64,
@@ -246,7 +248,7 @@ fn trimmed(s: &str, from: usize, to: usize) -> usize {
 }
 
 /// What the parser reads in place of the file is as long, letter for letter.
-fn read(s: &str, parsed: &str, u: f64) -> Read {
+fn read(s: &str, parsed: &str, u: f64, left: f64) -> Read {
     let mut r = Read { bytes: vec![Byte::default(); s.len() + 1], things: vec![], leaves: vec![], links: vec![] };
     let mut st = Style::default();
     let mut lists: Vec<Option<u64>> = vec![];
@@ -286,7 +288,7 @@ fn read(s: &str, parsed: &str, u: f64) -> Read {
                 from: line_start(s, $from),
                 to: $to,
                 first: $first,
-                x: LEFT * u + 26.0 * u * lists.len() as f64 + 18.0 * u * quotes.len() as f64,
+                x: left + 26.0 * u * lists.len() as f64 + 18.0 * u * quotes.len() as f64,
                 bars: quotes.clone(),
                 bullet: bullet.take(),
                 language: String::new(),
@@ -365,7 +367,7 @@ fn read(s: &str, parsed: &str, u: f64) -> Read {
                 }
                 Tag::BlockQuote(_) => {
                     close(&mut r, &mut open);
-                    quotes.push(LEFT * u + 26.0 * u * lists.len() as f64 + 18.0 * u * quotes.len() as f64 + 2.0 * u);
+                    quotes.push(left + 26.0 * u * lists.len() as f64 + 18.0 * u * quotes.len() as f64 + 2.0 * u);
                     st.dim = true;
                 }
                 Tag::CodeBlock(kind) => {
@@ -507,7 +509,7 @@ fn read(s: &str, parsed: &str, u: f64) -> Read {
             None => {
                 let to = line_end(s, at);
                 let empty = s[at..to].chars().all(|c| " \t>-*+.)0123456789".contains(c));
-                Leaf { kind: if empty { Kind::Blank } else { Kind::Raw }, from: at, to, first: if empty { to } else { at }, x: LEFT * u, bars: vec![], bullet: None, language: String::new(), align: vec![], cells: vec![], pictures: vec![] }
+                Leaf { kind: if empty { Kind::Blank } else { Kind::Raw }, from: at, to, first: if empty { to } else { at }, x: left, bars: vec![], bullet: None, language: String::new(), align: vec![], cells: vec![], pictures: vec![] }
             }
         };
         at = next.to + 1;
@@ -519,12 +521,12 @@ fn read(s: &str, parsed: &str, u: f64) -> Read {
 }
 
 /// A file that is no Markdown: each line by itself, with its number.
-fn lines(s: &str, starts: &[(bool, String)], u: f64) -> Read {
+fn lines(s: &str, starts: &[(bool, String)], u: f64, left: f64) -> Read {
     let mut r = Read { bytes: vec![Byte::default(); s.len() + 1], things: vec![], leaves: vec![], links: vec![] };
     let mut from = 0;
     for (l, (inside, number)) in s.split('\n').zip(starts) {
         let to = from + l.len();
-        r.leaves.push(Leaf { kind: Kind::Line { inside: *inside }, from, to, first: from, x: 60.0 * u, bars: vec![], bullet: Some(number.clone()), language: String::new(), align: vec![], cells: vec![], pictures: vec![] });
+        r.leaves.push(Leaf { kind: Kind::Line { inside: *inside }, from, to, first: from, x: left.max(44.0 * u) + 8.0 * u, bars: vec![], bullet: Some(number.clone()), language: String::new(), align: vec![], cells: vec![], pictures: vec![] });
         from = to + 1;
     }
     r
@@ -536,7 +538,7 @@ fn level_of(l: HeadingLevel) -> u8 {
 
 /// The letters one sees when the cursor is elsewhere, each with its place in the file.
 pub fn plain(s: &str) -> Vec<(char, usize)> {
-    let r = read(s, s, 1.0);
+    let r = read(s, s, 1.0, LEFT);
     let mut out: Vec<(char, usize)> = vec![];
     for l in &r.leaves {
         let (mut from, mut to) = (l.first, l.to);
@@ -569,7 +571,7 @@ pub fn letters(s: &str, code: bool) -> Vec<(char, usize)> {
 
 /// The title that a link to #name means, by the name that GitHub gives it.
 pub fn title(s: &str, name: &str) -> Option<usize> {
-    let titles = read(s, s, 1.0).leaves.into_iter().filter(|l| matches!(l.kind, Kind::Heading(_)));
+    let titles = read(s, s, 1.0, LEFT).leaves.into_iter().filter(|l| matches!(l.kind, Kind::Heading(_)));
     let letters = plain(s);
     let mut seen: HashMap<String, usize> = HashMap::new();
     titles.map(|l| {
@@ -581,8 +583,6 @@ pub fn title(s: &str, name: &str) -> Option<usize> {
     }).find(|t| t.0 == name).map(|t| t.1)
 }
 
-/// What lies on the page and does not belong to its text.
-#[derive(Default)]
 /// A comment, as a box under the row that has the last of its words.
 #[derive(Hash)]
 pub struct Said {
@@ -592,9 +592,15 @@ pub struct Said {
     pub on: bool,
     /// It is being typed, and here.
     pub caret: Option<usize>,
+    /// It is only shown, and nobody changes it.
+    pub sent: bool,
 }
 
+/// What lies on the page and does not belong to its text.
+#[derive(Default)]
 pub struct Over {
+    /// Without the ground of the page.
+    pub bare: bool,
     /// The line one is at in a page that is locked.
     pub band: Option<Rect>,
     pub picked: Vec<Rect>,
@@ -607,7 +613,11 @@ pub struct Over {
 
 impl Page {
     pub fn new(width: usize, u: f64) -> Page {
-        Page { width: width as f64, u, placed: vec![], height: 0.0, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), slid: (usize::MAX, 0.0), cache: HashMap::new(), anew: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
+        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), slid: (usize::MAX, 0.0), cache: HashMap::new(), anew: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
+    }
+
+    fn right(&self) -> f64 {
+        self.width - if self.left < LEFT * self.u { 16.0 } else { 30.0 } * self.u
     }
 
     /// Lay out the file as it is now. Only what differs from the last time is measured again.
@@ -632,9 +642,9 @@ impl Page {
                     };
                     self.starts = (h.finish(), s.split('\n').enumerate().map(start).collect());
                 }
-                lines(s, &self.starts.1, u)
+                lines(s, &self.starts.1, u, self.left)
             }
-            None => read(s, masked.as_deref().unwrap_or(s), u),
+            None => read(s, masked.as_deref().unwrap_or(s), u, self.left),
         };
         if opening {
             r.bytes[line].iter_mut().for_each(|b| b.style = Style { mark: true, ..Style::default() });
@@ -671,7 +681,7 @@ impl Page {
             // A picture may be another one by now, and a line that has no letter to show its number.
             l.pictures.iter().for_each(|p| (p, picture::file(&self.dir, p).and_then(|f| f.metadata().ok()?.modified().ok())).hash(&mut h));
             let hung: Vec<(usize, &Said)> = said.iter().enumerate().filter(|(_, c)| (l.from..=l.to).contains(&c.at)).collect();
-            hung.iter().for_each(|(i, c)| (i, c.at - l.from, &c.text, c.on, c.caret).hash(&mut h));
+            hung.iter().for_each(|(i, c)| (i, c.at - l.from, &c.text, c.on, c.sent, c.caret).hash(&mut h));
             let key = h.finish();
             let laid = match self.cache.get(&key) {
                 Some(l) => l.clone(),
@@ -704,7 +714,7 @@ impl Page {
     #[allow(clippy::too_many_arguments)]
     fn lay(&mut self, s: &str, l: &Leaf, r: &Read, here: bool, cursor: usize, insert: bool, blanks: usize, on: &dyn Fn(u32) -> bool) -> Laid {
         let u = self.u;
-        let right = self.width - 30.0 * u;
+        let right = self.right();
         let mut out = Laid { rows: vec![], ground: vec![], bullet: None, task: matches!(l.bullet.as_deref(), Some("☑" | "☐")), said: vec![], boxes: vec![], words: vec![], drawn: false, room: 0.0, height: 0.0 };
         let dim = Style { mark: true, ..Style::default() };
         let letters = |from: usize, to: usize, st: Style| -> Vec<Letter> { s[from..to].char_indices().map(|(i, c)| (if c == '\t' { ' ' } else { c }, from + i - l.from, st)).collect() };
@@ -876,7 +886,7 @@ impl Page {
     fn hang(&mut self, out: &mut Laid, number: usize, c: &Said, at: usize) {
         let u = self.u;
         let Some(cut) = out.rows.iter().rfind(|r| r.from <= at).or(out.rows.first()).map(|r| r.y + r.h) else { return };
-        let (left, right, high) = ((LEFT + 13.0) * u, self.width - 42.0 * u, 21.0 * u);
+        let (left, right, high) = (self.left + 13.0 * u, self.right() - 12.0 * u, 21.0 * u);
         let (x, mut y) = (left + 17.0 * u, cut + 12.0 * u);
         let (mut words, mut caret, mut from) = (vec![], None, 0);
         for line in c.text.split('\n') {
@@ -913,9 +923,9 @@ impl Page {
                 r.h += by;
             }
         }
-        out.ground.push(Deco::Fill(r, (33, 17, 38), 7.0 * u));
+        out.ground.push(Deco::Fill(r, if c.sent { (15, 32, 28) } else { (33, 17, 38) }, 7.0 * u));
         out.ground.push(Deco::Frame(r, if c.on { lead()[0] } else { LINE }, 7.0 * u));
-        out.ground.push(Deco::Fill(Rect { x: r.x + 6.0 * u, y: r.y + 7.0 * u, w: 3.0 * u, h: r.h - 14.0 * u }, lead()[2], 1.5 * u));
+        out.ground.push(Deco::Fill(Rect { x: r.x + 6.0 * u, y: r.y + 7.0 * u, w: 3.0 * u, h: r.h - 14.0 * u }, if c.sent { (110, 200, 140) } else { lead()[2] }, 1.5 * u));
         out.ground.extend(caret.map(|r| Deco::Fill(r, lead()[2], 0.0)));
         out.said.extend(words.into_iter().map(|p| (number, p)));
         out.boxes.push((number, r));
@@ -1332,7 +1342,7 @@ impl Page {
         if self.drawn(from) {
             return Some(Rect { x: 14.0 * self.u, y, w: 3.0 * self.u, h: end - y });
         }
-        Some(Rect { x: 14.0 * self.u, y, w: self.width - 32.0 * self.u, h: end - y })
+        Some(Rect { x: 14.0 * self.u, y, w: self.right() - 2.0 * self.u, h: end - y })
     }
 
     /// Where a part of the file is shown.
@@ -1357,11 +1367,22 @@ impl Page {
         out
     }
 
+    /// What the rows of the page say between two heights, for whoever copies what is printed.
+    pub fn words(&self, s: &str, from: f64, to: f64) -> String {
+        let of = |(p, r): (&Placed, &Row)| {
+            let all: Vec<String> = r.pieces.iter().map(|q| q.offs.iter().filter_map(|o| s[p.from + o..].chars().next()).map(|c| if c == '\n' { ' ' } else { c }).collect()).collect();
+            all.join("  ")
+        };
+        let mut out: Vec<String> = self.rows().filter(|(p, r)| (from..to).contains(&(p.y + r.y + r.h / 2.0))).map(of).collect();
+        out.retain(|w| !w.is_empty());
+        out.join(" ")
+    }
+
     // ---- drawing ----
 
     /// What a strip shows, as a number: the same number is the same picture.
     pub fn sign(&self, top: f64, high: f64, over: &Over) -> u64 {
-        let Over { band, picked, found, notes, cursor } = over;
+        let Over { band, picked, found, notes, cursor, .. } = over;
         let mut h = DefaultHasher::new();
         band.filter(|r| r.y < top + high && r.y + r.h > top).map(|r| [r.y - top, r.h].map(f64::to_bits)).hash(&mut h);
         for p in self.placed.iter().filter(|p| p.y - 4.0 < top + high && p.bars_to.max(p.y + p.laid.height) + 4.0 > top) {
@@ -1378,7 +1399,7 @@ impl Page {
 
     /// The page from top on, so high, as red, green, blue and alpha.
     pub fn strip(&self, top: f64, high: usize, over: &Over) -> Vec<u8> {
-        let Over { band, picked, found, notes, cursor } = over;
+        let Over { band, picked, found, notes, cursor, bare } = over;
         let (w, h) = (self.width as usize, high as f64);
         let mut px = vec![0u8; w * high * 4];
         // SAFETY: the context writes into px, which is that large and lives longer.
@@ -1389,7 +1410,9 @@ impl Page {
             self.path(&ctx, r, top, h, round);
             CGContext::fill_path(Some(&ctx));
         };
-        fill(Rect { x: 0.0, y: top, w: self.width, h }, BG, 0.0);
+        if !bare {
+            fill(Rect { x: 0.0, y: top, w: self.width, h }, BG, 0.0);
+        }
         let near: Vec<&Placed> = self.placed.iter().filter(|p| p.y - 4.0 < top + h && p.bars_to.max(p.y + p.laid.height) + 4.0 > top).collect();
         for p in &near {
             for x in &p.bars {

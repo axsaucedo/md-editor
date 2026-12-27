@@ -6,6 +6,7 @@ mod disk;
 mod field;
 mod lists;
 mod page;
+mod print;
 mod screen;
 mod term;
 
@@ -78,10 +79,42 @@ fn typed(s: &str) -> Vec<String> {
     out
 }
 
+fn printed(file: Option<PathBuf>, all: bool) {
+    use std::io::{IsTerminal, Read, Write};
+    let fail = |e: String| -> ! {
+        eprintln!("{e}");
+        std::process::exit(1)
+    };
+    let text = match &file {
+        Some(f) => std::fs::read_to_string(f).unwrap_or_else(|e| fail(format!("{}: {e}", f.display()))),
+        None if std::io::stdin().is_terminal() => fail("which file?".into()),
+        None => {
+            let mut b = vec![];
+            let _ = std::io::stdin().read_to_end(&mut b);
+            String::from_utf8_lossy(&b).into_owned()
+        }
+    };
+    // Into a file or another program: what it was.
+    if !std::io::stdout().is_terminal() {
+        let _ = std::io::stdout().write_all(text.as_bytes());
+        return;
+    }
+    let code = file.as_ref().and_then(|f| code::language(f));
+    let asked = term::Tty::open().map(|mut t| t.ask());
+    let Ok((size, true)) = asked else { return print::text(&text, code.as_deref()) };
+    let mut page = page::Page::new(size.cols.min(100) * size.cell.0, size.unit());
+    page.dir = file.and_then(|f| std::path::absolute(f).ok()?.parent().map(PathBuf::from)).unwrap_or(".".into());
+    page.code = code;
+    if let Err(e) = print::pictures(&mut page, text.strip_suffix('\n').unwrap_or(&text), size, all) {
+        fail(e);
+    }
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let (mut file, mut keys, mut shot, mut out, mut each, mut marks) = (None, None, None, None, false, Marks::One);
     let (mut trace, mut lines, mut notes, mut read, mut fixed) = (false, false, None, false, false);
+    let (mut print, mut all, mut with) = (false, false, app::With::default());
     let (mut cols, mut rows, mut line, mut same) = (100, 40, 1, None);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -104,6 +137,14 @@ fn main() {
                     let _ = page::LEAD.set(l);
                 }
             }
+            // Comments that are only shown.
+            "--sent" => with.sent = args.next().map(PathBuf::from),
+            // Keys that end the page while one reads, as y=yes,o=send. The output has the key and the line one was at.
+            "--ends" => with.ends = args.next().unwrap_or_default().split(',').filter_map(|e| e.split_once('=')).map(|(k, w)| (k.into(), w.into())).collect(),
+            // What Tab runs in place of the page, while one reads.
+            "--tab" => with.other = args.next(),
+            "--print" => print = true,
+            "--all" => all = true,
             "--trace" => trace = true,
             "--lines" => lines = true,
             "--marks" => marks = match args.next().as_deref() {
@@ -116,8 +157,11 @@ fn main() {
             _ => file = Some(PathBuf::from(a)),
         }
     }
+    if print {
+        return printed(file, all);
+    }
     let Some(file) = file else {
-        eprintln!("md-editor [-R | -M] [+LINE] FILE\n\n-R opens it to read and comment, and i goes on to editing. -M opens it only to read and comment.\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --marks one|paragraph|typing --notes FILE");
+        eprintln!("md-editor [-R | -M] [+LINE] FILE\n\n-R opens it to read and comment, and i goes on to editing. -M opens it only to read and comment.\n--print [--all] prints it, also what comes through a pipe.\n--notes FILE is where comments go, --sent FILE has comments that are only shown, --theme A,B,C are colours as rrggbb.\n--ends y=yes,o=send are keys that close the page while one reads, and are printed with the line. --tab COMMAND is what Tab runs.\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --marks one|paragraph|typing --notes FILE");
         std::process::exit(2);
     };
     if !read && code::language(&file).is_some() {
@@ -129,7 +173,7 @@ fn main() {
         std::process::exit(1)
     });
     let Some(keys) = keys else {
-        if let Err(e) = screen::run(disk, text, notes, line, read, fixed) {
+        if let Err(e) = screen::run(disk, text, notes, line, read, fixed, with).map(|ended| ended.iter().for_each(|e| println!("{e}"))) {
             eprintln!("{e}");
             std::process::exit(1);
         }
@@ -140,6 +184,7 @@ fn main() {
     a.marks = marks;
     a.by_row = !lines;
     a.open_to(read, fixed);
+    a.with(with);
     a.show();
     let (mut times, mut hidden, mut beside, mut strips) = (vec![], 0, 0, HashMap::new());
     for k in typed(&keys) {

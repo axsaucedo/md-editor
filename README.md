@@ -22,7 +22,7 @@ Vim's keys, from our own engine [rustvim](https://github.com/axsaucedo/rustvim).
 | `j` `k` | go by the rows you see |
 | Enter | writes a comment on the line or on what is selected, or changes the one that is there. An empty comment goes away, and `Ctrl-U` empties it. On a link it opens that |
 | Backspace | goes back to the page that a link came from |
-| `]l` `[l` | the next and the last link |
+| `]l` `[l` | the next and the last link, and Down and Up while you read |
 | `]c` `[c` | the next and the last comment |
 | `"+y` `"+p` | the clipboard of the Mac |
 | Tab | in normal mode: the three ways to show the marks. In a list while typing: one step in, Shift+Tab one step out |
@@ -32,7 +32,9 @@ A list, a quote or a block of code goes on by itself when you press Enter or `o`
 
 ## Reading
 
-`md-editor -R notes.md` opens a page to read and comment. `j` and `k` go from paragraph to paragraph, two clicks on a line comment on it, and `q` closes. No key changes the page. `i` goes on to editing, and Escape comes back when all is saved. With `-M` in place of `-R` it stays only to read.
+`md-editor -R notes.md` opens a page to read and comment. `j` and `k` go from paragraph to paragraph, Down and Up from link to link, two clicks on a line comment on it, and `q` closes. No key changes the page. `i` goes on to editing, and Escape comes back when all is saved. With `-M` in place of `-R` it stays only to read. What you drag over or copy with `y` is in the clipboard.
+
+`md-editor --print notes.md` prints the page into the terminal, and `md-editor` without a file says what else a program can ask for.
 
 Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff && md-editor -R tmp/a.diff`. A comment in a diff names the file that has changed and its line.
 

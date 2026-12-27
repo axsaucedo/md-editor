@@ -9,7 +9,7 @@ said = lambda: re.sub(r"(?m)^\S*locked\.md:", "p:", notes.read_text()).splitline
 
 # Whole commands of Vim that move, select and change, some behind a count, a register or in visual mode, each from a
 # clean start. Those that go on to editing on purpose are not among them.
-keys = """j k j k j k G gg { } ( ) w b e W ge 0 $ ^ h l fe ; , % * n N /the<CR> ?a<CR> <C-d> <C-u> <C-f> <C-b> <C-e> <C-y> H M L zt zz zb ]c [c ]l [l <BS> <C-o>
+keys = """j k j k j k G gg { } ( ) w b e W ge 0 $ ^ h l fe ; , % * n N /the<CR> ?a<CR> <C-d> <C-u> <C-f> <C-b> <C-e> <C-y> H M L zt zz zb ]c [c <Down> <Up> ]l [l <BS> <C-o>
  yy yiw "ayy ma `a 'a x a A o O I c cw cnw dd dw diw dap D cc ciw C s S u r~ ri R~ p P "ap "bdap J u <C-r> . ~ g~w g~iw guw gUU gUiw gJ gp g& gi >> << >j >ip =ap ! !ip & @a @i <C-a> <C-x> ]p [p zp <Del> d} d2j d2ap dfa "add
  :d<CR> :s/e/x/<CR> :%s/e/x/<CR> :2,5d<CR> :g/a/d<CR> :w<CR> :w!<CR> :x<CR> :wq<CR> :normal<CR> :3<CR> :noh<CR> <CR>note<CR> <CR>more<CR> <CR><Esc> <CR><C-u><CR>""".split()
 in_visual = "ip iw jj e $ d c <CR>note<CR> x r~ s<Esc> u U ~ J > < = p P gu gJ : <CR><Esc> y Y D X <C-a> o I<Esc> A<Esc> R C".split()
@@ -68,7 +68,7 @@ session("some words", page, [("jwve\r", lambda t, b: "Enter keeps" in b), ("hm\r
 session("nothing is changed, and it says how", page, [("jdda", lambda t, b: "while you read" in b), (":s/one/x/\r", lambda t, b: "while you read" in b), (":w\r", lambda t, b: t == page)])
 session("a refused command does not go on as another one", page, [("jdapdiw", lambda t, b: "READING" in b), ("@agUiwrx", lambda t, b: "READING" in b and t == page)])
 session("i edits, Escape comes back", page, [("jinew \x1b", lambda t, b: "NORMAL" in b), ("\x1b", lambda t, b: "not written" in b and "NORMAL" in b), (":w\r", lambda t, b: "new one two" in t and "goes back" in b), ("\x1b", lambda t, b: "READING" in b and "3/" in b), ("x", lambda t, b: "while you read" in b), ("jq", lambda t, b: "new one two" in t)])
-session("a link by key and by click", "a [there](other.md) b\n\nend\n", [("]l", lambda t, b: "Enter opens other.md" in b), ("\r", lambda t, b: "other.md" in b and "READING" in b), ("\x7f", lambda t, b: "locked.md" in b), (click(150, 60), lambda t, b: "other.md" in b)])
+session("a link by key and by click", "a [there](other.md) b\n\nend\n", [("\x1b[B", lambda t, b: "Enter opens other.md" in b), ("\r", lambda t, b: "other.md" in b and "READING" in b), ("\x7f", lambda t, b: "locked.md" in b), (click(150, 60), lambda t, b: "other.md" in b)])
 session("Enter on a line with a link comments", "a [there](other.md) b\n\nend\n", [("\rhey\r", lambda t, b: said() == ["p:1: hey", "    > a there b"])])
 session("two clicks comment, one on the comment changes it", page, [(click(150, 170) * 2 + "hey\r", lambda t, b: said() == ["p:3: hey", "    > one two three"]), (click(200, 265) + "!\r", lambda t, b: said()[0] == "p:3: hey!")])
 diff = "diff --git a/one.py b/one.py\nindex 1..2 100644\n--- a/one.py\n+++ b/one.py\n@@ -4,3 +4,3 @@ def f():\n a\n-b\n+c\n d\ndiff --git a/two.py b/two.py\n--- a/two.py\n+++ b/two.py\n@@ -1 +1,2 @@\n x\n+y\n"

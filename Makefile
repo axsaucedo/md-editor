@@ -53,6 +53,7 @@ test: build
 	@python3 $(HERE)/tests/lists.py
 	@python3 $(HERE)/tests/terminal.py
 	@python3 $(HERE)/tests/locked.py
+	@python3 $(HERE)/tests/reader.py
 	@python3 $(HERE)/tests/look.py
 	@python3 $(HERE)/tests/safety.py
 	@python3 $(HERE)/tests/random_keys.py 60 1
