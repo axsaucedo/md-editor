@@ -2,7 +2,7 @@
 // picture shows goes with it and not in a file. The terminal draws it on its own ground. A multiplexer that keeps
 // text for copying is told what each row says; a terminal ignores that. As ph view has it (view/src/print.rs).
 use crate::code::Lines;
-use crate::page::{Eye, Marks, Over, Page, Rgb, lead};
+use crate::page::{Eye, Over, Page, Rgb, lead};
 use crate::term::{ROWS, Size, b64, place_each};
 use std::io::Write;
 
@@ -15,7 +15,7 @@ const WIDEST: usize = 100;
 pub fn pictures(page: &mut Page, text: &str, size: Size, all: bool) -> Result<(), String> {
     let size = Size { cols: size.cols.min(WIDEST), ..size };
     let (wide, high) = (size.cols * size.cell.0, ROWS * size.cell.1);
-    page.show(text, Eye { cursor: 0, insert: false, marks: Marks::Typing }, &[]);
+    page.show(text, Eye { cursor: 0, insert: false }, &[]);
     let rows = (page.height / size.cell.1 as f64).ceil() as usize;
     let shown = if all || rows <= MOST + ROWS { rows } else { MOST };
     // Not the numbers of the page printed before, which is still in view. Never 80 as the first byte, or what ph takes for its own.

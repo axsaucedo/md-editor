@@ -2,6 +2,7 @@
 import base64, fcntl, os, pathlib, pty, re, select, shutil, struct, termios, time
 
 here = pathlib.Path(__file__).resolve().parent.parent
+program = os.environ.get("MD_EDITOR", here / "target/release/md-editor")  # another build, to see a test fail there
 opened, state = here / "tmp/opened.txt", here / "tmp/state"
 shutil.rmtree(state, ignore_errors=True)  # what a run before this one left
 # What a link opens outside is only written down, and words that are not saved are kept in our own folder.
@@ -25,7 +26,7 @@ class Pane:
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             time.sleep(0.2)
-            os.execv(here / "target/release/md-editor", ["md-editor", *map(str, args)])
+            os.execv(program, ["md-editor", *map(str, args)])
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 1600, 24 * 33))
         # The first start of a new build can take the Mac some seconds.
         end = time.time() + 15

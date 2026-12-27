@@ -164,36 +164,6 @@ pub struct Eye {
     pub cursor: usize,
     /// The cursor stands between letters, so the end of a thing still belongs to it.
     pub insert: bool,
-    pub marks: Marks,
-}
-
-/// Which marks of Markdown are shown. Tab goes from one way to the next.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Marks {
-    /// Those of the thing under the cursor.
-    One,
-    /// Those of the whole paragraph, as VS Code has it.
-    Paragraph,
-    /// Those of the thing under the cursor, and only while one types.
-    Typing,
-}
-
-impl Marks {
-    pub fn name(self) -> &'static str {
-        match self {
-            Marks::One => "one at a time",
-            Marks::Paragraph => "whole paragraph",
-            Marks::Typing => "only while typing",
-        }
-    }
-
-    pub fn next(self) -> Marks {
-        match self {
-            Marks::One => Marks::Paragraph,
-            Marks::Paragraph => Marks::Typing,
-            Marks::Typing => Marks::One,
-        }
-    }
 }
 
 pub struct Page {
@@ -589,7 +559,9 @@ pub fn title(s: &str, name: &str) -> Option<usize> {
 pub struct Said {
     pub at: usize,
     pub text: String,
-    /// The cursor is on what it is about.
+    /// The small line under its words: where it is, or what the keys do.
+    pub under: String,
+    /// One is on its row.
     pub on: bool,
     /// It is being typed, and here.
     pub caret: Option<usize>,
@@ -657,10 +629,10 @@ impl Page {
         let mut blanks = 0;
         for (i, l) in r.leaves.iter().enumerate() {
             blanks = if l.kind == Kind::Blank { blanks + 1 } else { 0 };
-            let here = eye.cursor >= l.from && eye.cursor <= l.to && (eye.insert || eye.marks != Marks::Typing);
+            let here = eye.cursor >= l.from && eye.cursor <= l.to && eye.insert;
             let on = |of: u32| {
                 let (a, b) = r.things[of as usize - 1];
-                if eye.marks == Marks::Paragraph || !here { here } else { eye.cursor >= a && (eye.cursor < b || eye.insert && eye.cursor == b) }
+                here && eye.cursor >= a && eye.cursor <= b
             };
             // All that the look of a leaf depends on.
             let mut h = DefaultHasher::new();
@@ -682,7 +654,7 @@ impl Page {
             // A picture may be another one by now, and a line that has no letter to show its number.
             l.pictures.iter().for_each(|p| (p, picture::file(&self.dir, p).and_then(|f| f.metadata().ok()?.modified().ok())).hash(&mut h));
             let hung: Vec<(usize, &Said)> = said.iter().enumerate().filter(|(_, c)| (l.from..=l.to).contains(&c.at)).collect();
-            hung.iter().for_each(|(i, c)| (i, c.at - l.from, &c.text, c.on, c.sent, c.caret).hash(&mut h));
+            hung.iter().for_each(|(i, c)| (i, c.at - l.from, &c.text, &c.under, c.on, c.sent, c.caret).hash(&mut h));
             let key = h.finish();
             let laid = match self.cache.get(&key) {
                 Some(l) => l.clone(),
@@ -889,7 +861,7 @@ impl Page {
         let Some(cut) = out.rows.iter().rfind(|r| r.from <= at).or(out.rows.first()).map(|r| r.y + r.h) else { return };
         let (left, right, high) = (self.left + 13.0 * u, self.right() - 12.0 * u, 21.0 * u);
         let (x, mut y) = (left + 17.0 * u, cut + 12.0 * u);
-        let (mut words, mut caret, mut from) = (vec![], None, 0);
+        let (mut words, mut small, mut caret, mut from) = (vec![], vec![], None, 0);
         for line in c.text.split('\n') {
             let text: Vec<Letter> = line.char_indices().map(|(i, k)| (k, from + i, Style::default())).collect();
             let mut pieces = self.measure(&text, 14.5 * u, right - x - 14.0 * u, false, x, y, high);
@@ -904,6 +876,11 @@ impl Page {
             y += pieces.len().max(1) as f64 * high;
             words.extend(pieces);
             from += line.len() + 1;
+        }
+        for (i, mut p) in self.measure(&picture::words(&c.under, micro_mermaid::Face::Plain, Some((143, 138, 163))), 12.0 * u, right - x - 14.0 * u, false, x, y, 17.0 * u).into_iter().enumerate() {
+            p.base += i as f64 * 17.0 * u;
+            y += 17.0 * u;
+            small.push(p);
         }
         let r = Rect { x: left, y: cut + 5.0 * u, w: right - left, h: y - cut + 2.0 * u };
         let by = r.h + 11.0 * u;
@@ -928,6 +905,7 @@ impl Page {
         out.ground.push(Deco::Frame(r, if c.on { lead()[0] } else { LINE }, 7.0 * u));
         out.ground.push(Deco::Fill(Rect { x: r.x + 6.0 * u, y: r.y + 7.0 * u, w: 3.0 * u, h: r.h - 14.0 * u }, if c.sent { (110, 200, 140) } else { lead()[2] }, 1.5 * u));
         out.ground.extend(caret.map(|r| Deco::Fill(r, lead()[2], 0.0)));
+        out.words.extend(small);
         out.said.extend(words.into_iter().map(|p| (number, p)));
         out.boxes.push((number, r));
         out.height += by;
@@ -1352,6 +1330,17 @@ impl Page {
         let ground = p.laid.ground.iter().find_map(|d| if let Deco::Fill(g, ..) = d { Some(*g) } else { None }).filter(|_| one);
         let (y, h) = ground.map_or((r.y, r.h), |g| (p.y + g.y, g.h));
         Some(Rect { x: r.x, y, w: 3.0 * self.u, h })
+    }
+
+    /// The boxes of all comments, down the page.
+    pub fn said_boxes(&self) -> Vec<(usize, Rect)> {
+        self.placed.iter().flat_map(|p| p.laid.boxes.iter().map(move |(i, r)| (*i, Rect { y: r.y + p.y, ..*r }))).collect()
+    }
+
+    /// The mark at the far left beside the box of a comment.
+    pub fn beside(&self, number: usize) -> Option<Rect> {
+        let r = self.box_of(|i, _| i == number)?.1;
+        Some(Rect { x: 14.0 * self.u, w: 3.0 * self.u, ..r })
     }
 
     /// Whether what is at a place is wider than the page.

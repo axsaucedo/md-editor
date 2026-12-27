@@ -20,6 +20,13 @@ pub struct Comment {
     pub quote: String,
 }
 
+impl Comment {
+    /// Whether it is this one. Its words on the page may have changed since, or its place.
+    pub fn is(&self, other: &Comment) -> bool {
+        self.says == other.says && (self.quote == other.quote || (self.from, self.to) == (other.from, other.to))
+    }
+}
+
 #[derive(Default)]
 pub struct Comments {
     pub all: Vec<Comment>,
@@ -37,8 +44,9 @@ pub struct Comments {
     rest: String,
     /// The text of the page that the places belong to.
     text: String,
-    /// The one that is being typed.
+    /// The one that is being typed, and the one it takes the place of.
     draft: Option<Comment>,
+    was: Option<Comment>,
 }
 
 /// For each line of a diff the file that it is about, the line of that as it is now, and whether it has that line.
@@ -138,6 +146,11 @@ impl Comments {
             }
         }
         self.known = now;
+        // The file has the one that is being typed too, where the one stood that it changes.
+        if let Some(i) = self.draft.as_ref().and_then(|d| self.all.iter().position(|c| c.is(d))) {
+            self.all.remove(i);
+            self.all.extend(self.was.clone());
+        }
         self.sort();
         true
     }
@@ -163,7 +176,9 @@ impl Comments {
         let name = std::env::current_dir().ok().and_then(|d| self.page.strip_prefix(d).ok()).unwrap_or(&self.page).display().to_string();
         let places = if self.diff { places(&self.text) } else { vec![] };
         let mut out = self.rest.clone();
-        for c in self.all.iter_mut().chain(&mut self.draft) {
+        let was = self.was.as_ref().filter(|_| self.draft.is_some());
+        let gives_way = was.and_then(|w| self.all.iter().position(|c| c.is(w)));
+        for (_, c) in self.all.iter_mut().chain(&mut self.draft).enumerate().filter(|(i, _)| Some(*i) != gives_way) {
             if c.to > c.from {
                 c.quote = quote(&self.text, self.code, c.from, c.to);
             }
@@ -179,14 +194,14 @@ impl Comments {
         Ok(())
     }
 
-    /// Write down what is being typed, or that nothing is.
-    pub fn draft(&mut self, draft: Option<Comment>) -> Result<(), String> {
+    /// Write down what is being typed, in place of the one that it changes, or that nothing is.
+    pub fn draft(&mut self, draft: Option<Comment>, was: Option<&Comment>) -> Result<(), String> {
         if draft.is_none() && self.draft.is_none() {
             return Ok(());
         }
         // Somebody else may have written since.
         self.refresh();
-        self.draft = draft;
+        (self.draft, self.was) = (draft, was.cloned());
         self.write()
     }
 
@@ -197,9 +212,9 @@ impl Comments {
 
     /// Keep a comment in place of another one, or as a new one. Without words it is taken away.
     pub fn keep(&mut self, was: Option<&Comment>, mut new: Comment) -> Result<(), String> {
-        self.draft = None;
         self.refresh();
-        if let Some(i) = was.and_then(|w| self.all.iter().position(|c| c.says == w.says && c.quote == w.quote)) {
+        (self.draft, self.was) = (None, None);
+        if let Some(i) = was.and_then(|w| self.all.iter().position(|c| c.is(w))) {
             self.all.remove(i);
         }
         if !new.says.trim().is_empty() {
