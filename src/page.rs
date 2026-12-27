@@ -6,7 +6,7 @@ use crate::lists::fence;
 use objc2_core_foundation::*;
 use objc2_core_graphics::*;
 use objc2_core_text::*;
-use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{LinkType, Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ptr;
@@ -314,7 +314,8 @@ fn read(s: &str, parsed: &str, u: f64, left: f64) -> Read {
                 Tag::Strong | Tag::Emphasis | Tag::Strikethrough | Tag::Link { .. } | Tag::Image { .. } => {
                     gap!(at);
                     if let Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. } = &t {
-                        r.links.push(Link { from: at.start, to: at.end, leads: dest_url.to_string() });
+                        let mail = if matches!(t, Tag::Link { link_type: LinkType::Email, .. }) { "mailto:" } else { "" };
+                        r.links.push(Link { from: at.start, to: at.end, leads: format!("{mail}{dest_url}") });
                     }
                     match t {
                         Tag::Strong => st.bold = true,

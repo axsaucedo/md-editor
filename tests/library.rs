@@ -35,7 +35,7 @@ fn a_page_in_another_program() {
     r.go(1);
     assert_eq!(r.line(), 1);
     for (keys, y, n) in [("/sec\r", true, false), ("\x0c", true, true), ("v", false, false), ("\x1b", true, true), ("2", false, false), ("\x1b", true, true), ("gg", true, true)] {
-        keys.chars().for_each(|k| drop(r.key(&k.to_string())));
+        keys.chars().for_each(|k| assert!(!r.key(&k.to_string())));
         assert_eq!((r.reading("y"), r.reading("n")), (y, n), "{keys:?}");
     }
 

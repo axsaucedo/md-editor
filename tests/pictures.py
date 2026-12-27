@@ -25,7 +25,7 @@ def high(leads, keys=""):
 for leads, keys, shown in (("in/a.png", "", True), ("in/a.txt", "", False), ("in/huge.png", "", False), ("in/endless.png", "", False), ("../pictures-far.png", "", False), ("in/link.png", "", False),
                            (str(here / "tests/looks/square.png"), "", False), ("../pictures-far.png", "<Down><CR>", True), (str(here / "tests/looks/square.png"), "<Down><CR>", True)):
     h = high(leads, keys)
-    if (h > 140) != shown:
+    if (h > 190) != shown:
         bad += 1
         print(f"{leads} {keys}: the page is {h} high")
 print("pictures:", f"{bad} bad" if bad else "all good")
