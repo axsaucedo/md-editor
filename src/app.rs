@@ -111,6 +111,11 @@ pub struct Ask {
     pub sure: bool,
 }
 
+/// Whether a name is an ID and no word that somebody chose.
+fn hex(name: &str) -> bool {
+    name.len() == 32 && name.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// What the clipboard of the Mac holds.
 fn clipboard() -> String {
     let out = std::process::Command::new("pbpaste").env("LC_ALL", "en_US.UTF-8").stderr(std::process::Stdio::null()).output();
@@ -509,6 +514,9 @@ impl App {
     pub fn follow(&mut self, link: &Link) {
         let leads = &*link.leads;
         let (path, name) = leads.split_once('#').unwrap_or((leads, ""));
+        // Joplin's way to name another note.
+        let note = path.strip_prefix(":/").filter(|id| hex(id)).map(|id| format!("{id}.md"));
+        let path = note.as_deref().unwrap_or(path);
         let scheme = path.split_once(':').map(|s| s.0.to_lowercase()).filter(|s| !s.is_empty() && !s.contains(['/', '.']));
         if let Some(s) = scheme {
             if !matches!(&*s, "http" | "https" | "mailto") {
@@ -1542,7 +1550,13 @@ impl App {
             Some('\u{16}') => "V-BLOCK",
             _ => "NORMAL",
         };
-        let file = self.disk.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
+        let mut file = self.disk.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
+        // An ID says nothing to a person, and the title of the page does.
+        if file.strip_suffix(".md").is_some_and(hex) && let Some(at) = self.page.first_title() {
+            let (from, to) = self.page.stop(&self.ed.lines().join("\n"), at);
+            file = self.comments.words(from, to).chars().take(40).collect();
+        }
+        file.retain(|c| !c.is_control());
         let plus = if self.ed.text() == self.saved { "" } else { " [+]" };
         let says = if !self.says.is_empty() {
             self.says.clone()

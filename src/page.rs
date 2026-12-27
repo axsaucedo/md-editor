@@ -1260,6 +1260,11 @@ impl Page {
         self.links.iter().rfind(|l| self.rects(l.from, l.to).iter().any(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)).cloned()
     }
 
+    /// Where the first title of the page begins.
+    pub fn first_title(&self) -> Option<usize> {
+        self.placed.iter().find(|p| matches!(p.kind, Kind::Heading(_))).map(|p| p.from)
+    }
+
     /// What one is at, comments on and steps over as one: a paragraph, a title or an item, and in code and
     /// tables a line. From its first place to behind its last.
     pub fn stop(&self, s: &str, at: usize) -> (usize, usize) {

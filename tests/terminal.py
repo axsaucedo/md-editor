@@ -72,5 +72,8 @@ holds = lambda what: lambda t, b: clip.read_text() == what
 session("the clipboard", "one é two\n\nb\n", [('"+yy', holds("one é two\n")), ('w"+yiw', holds("é")), ('viw"*d', holds("é")), ('G"+yl', holds("b")), ("yy", holds("b"))])
 session("words from elsewhere", "a\n", [(lambda f: clip.write_text("x é"), lambda t, b: True), ('"+p:w\r', lambda t, b: t == "ax é\n"), (lambda f: clip.write_text("line\n"), lambda t, b: True), ('.:w\r', lambda t, b: t == "ax é\nline\n"), ('A\x12+\x1b:w\r', lambda t, b: t.startswith("ax é\nlineline\n"))])
 session("a page that is not written stays", "[a](other.md) b\n", [("A!\x1b]l\r", lambda t, b: "hands.md" in b and "not written" in b)])
+note = "0123456789abcdef" * 2
+(here / f"tmp/{note}.md").write_text("words\n\n# My **first** note\n")
+session("a link of Joplin's form opens the note, which is called by its title", f"[a](:/{note}) [b](:/{'f' * 32})\n", [("\r", lambda t, b: "My first note" in b and note not in b), ("\x7f", lambda t, b: "hands.md" in b), ("]l\r", lambda t, b: f"there is no {'f' * 32}.md" in b)])
 print("in a terminal: all good" if not bad else f"in a terminal: {bad} bad")
 raise SystemExit(bad > 0)
