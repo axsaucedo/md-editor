@@ -37,14 +37,15 @@ run: build
 	@$(BIN) "$(FILE)"
 
 # Copies stand under tmp/try with their whole path, so that links between pages lead where they do in truth.
-# What was tried before is kept, with its comments.
+# What was tried before is kept, and its comments come along.
 try: build
 	@[ ! -d $(TRY) ] || mv $(TRY) $(HERE)/tmp/tried-$$(date +%m%d-%H%M%S)
 	@mkdir -p $(dir $(TRY)$(abspath $(PAGE))) && cp $(abspath $(PAGE)) $(TRY)$(abspath $(PAGE))
 	@[ ! -f $(basename $(abspath $(PAGE))).notes.txt ] || cp $(basename $(abspath $(PAGE))).notes.txt $(TRY)$(basename $(abspath $(PAGE))).notes.txt
+	@old=$$(ls -d $(HERE)/tmp/tried-* 2>/dev/null | tail -1); n="$$old$(basename $(abspath $(PAGE))).notes.txt"; [ ! -f "$$n" ] || cp "$$n" $(TRY)$(basename $(abspath $(PAGE))).notes.txt
 	@TRY=$(TRY) $(BIN) $(HOW) $(TRY)$(abspath $(PAGE))
 	@echo "Your copy is $(TRY)$(abspath $(PAGE))"
-	@echo "Your comments are beside it, in $(notdir $(basename $(PAGE))).notes.txt"
+	@n=$(TRY)$(basename $(abspath $(PAGE))).notes.txt; [ -f $$n ] && echo "Your comments are $$n" || echo "You left no comments on it"
 
 try-read:
 	@$(MAKE) --no-print-directory -f $(HERE)/Makefile try HOW=-R PAGE=$(if $(filter file,$(origin PAGE)),$(HERE)/.github/adrs/001-markdown-editor/research/ph-view-and-the-editor.md,$(PAGE))

@@ -64,6 +64,7 @@ The same keys everywhere: in `ph view`, in `ph edit` and in an entry of the boar
 | Move something wide | the left and right arrow keys, or two fingers |
 | Copy | drag, or `y` |
 | Change a comment | Enter on its line, or click it |
+| Finish a comment | Enter or Escape, both keep it |
 | Remove a comment | Enter, `Ctrl-U`, Enter: an empty one is gone |
 | Next comment, next link | `]c`, and Down. While you edit, the next link is `]l` |
 | Open a link, and come back | Enter on it or a click, Backspace |

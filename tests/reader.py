@@ -1,5 +1,5 @@
 # What the programs that open a page need of it: ph, its panel beside the phantom, and the board.
-import fcntl, os, pty, select, signal, struct, subprocess, termios, time
+import fcntl, os, pty, re, select, signal, struct, subprocess, termios, time
 from pane import Pane, here
 
 program, f, notes, sent, bad = here / "target/release/md-editor", here / "tmp/reader.md", here / "tmp/reader.notes.txt", here / "tmp/reader.sent.txt", 0
@@ -77,7 +77,7 @@ p.close()
 # A file of comments that was named stays, also empty: the name is how ph keeps two pages of one document apart.
 notes.write_text("")
 p = Pane("-M", "--notes", notes, f)
-for name, keys in (("left", "\rhalf\x1b"), ("emptied", "\rx\r\r\x15\r")):
+for name, keys in (("left empty", "\rhalf\x15\x1b"), ("emptied", "\rx\r\r\x15\r")):
     p.type(keys)
     check(f"the file stays when a comment is {name}", notes.exists() and notes.read_text() == "", notes.exists() and notes.read_text())
 # What is selected has the colour that ph searches for, in the cells of its rows and of no others.
@@ -94,6 +94,32 @@ for sig in (signal.SIGTERM, signal.SIGHUP):
     p = Pane("-M", f)
     status = p.kill(sig)
     check(f"closed from outside by {sig.name}", status > 0, status)
+
+# No comment gets lost, however the page is closed: finished, left with Escape, or cut off while it is typed.
+said = lambda: notes.read_text() if notes.exists() else ""
+for name, keys, end, holds in (
+    ("Escape and q", "jj\rmy words\x1b", "q", ":5: my words\n"),
+    ("q as a letter, and the pane closed", "jj\rmy words q", signal.SIGHUP, ":5: (unfinished) my words q\n"),
+    ("ended", "jj\rmy words", signal.SIGTERM, ":5: (unfinished) my words\n"),
+    ("killed", "jj\rmy words", signal.SIGKILL, ":5: (unfinished) my words\n"),
+    ("changed, Escape and q", "jj\rmy\r\r words\x1b", "q", ":5: my words\n"),
+    ("emptied and left with Escape", "jj\rmy words\r\r\x15\x1b", "q", ":5: my words\n"),
+    ("a change cut off", "jj\rmy words\r\r, more", signal.SIGHUP, ":5: (unfinished) my words, more\n"),
+):
+    p = start()
+    for k in re.findall(r"\x1b|[^\x1b]+", keys):
+        p.type(k)
+    if isinstance(end, str):
+        p.type(end)
+        p.kill()
+    else:
+        p.kill(end)
+    check(f"a comment stays: {name}", holds in said(), said())
+    if "unfinished" in holds and "change" not in name:
+        p = Pane("-M", f)
+        p.type("jj\r!\r")
+        check(f"and goes on where it was: {name}", holds.replace("(unfinished) ", "").rstrip() + "!" in said() and "unfinished" not in said(), said())
+        p.close()
 
 # The same with a page that a link led to.
 other = here / "tmp/reader2.md"
