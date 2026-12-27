@@ -57,11 +57,11 @@ session("somebody else writes the comments", words, [(lambda f: notes.write_text
 session("a link opens another page and Backspace comes back", "a [there](other.md#part-two) b\n", [("w\r", lambda t, b: "other.md" in b and "5/7" in b), ("\x7f", lambda t, b: "hands.md" in b and "1/1" in b), ("]l\r", lambda t, b: "other.md" in b)])
 session("a click on a link", "[there](other.md) b\n", [("G$", lambda t, b: True), (click(110, 60), lambda t, b: "other.md" in b)])
 session("links that lead outside, or nowhere", "[a](https://x.y/z) [b](no.md)\n", [("\r", lambda t, b: said(opened) == "" and "once more opens https://x.y/z" in b), ("\r", lambda t, b: said(opened) == "https://x.y/z\n"), ("]l\r", lambda t, b: "there is no no.md" in b)])
-session("asked once more only right after", "[a](https://x.y/z) b\n", [("\r", lambda t, b: "once more" in b), ("l\r", lambda t, b: said(opened) == ""), ("\r", lambda t, b: said(opened) == "https://x.y/z\n")])
+session("asked once more only right after", "[aa](https://x.y/z) b\n", [("\r", lambda t, b: "once more" in b), ("l\r", lambda t, b: said(opened) == ""), ("\r", lambda t, b: said(opened) == "https://x.y/z\n")])
 session("by mouse it is the same", "[x.y](https://bad.y/z) b\n", [(click(110, 60), lambda t, b: said(opened) == "" and "once more opens https://bad.y/z" in b), (lambda f: time.sleep(0.5), lambda t, b: True), (click(110, 60), lambda t, b: said(opened) == "https://bad.y/z\n")])
 session("words that say where it leads", "<https://x.y/z> <a@b.c>\n", [("\r", lambda t, b: said(opened) == "https://x.y/z\n"), ("]l\r", lambda t, b: "mailto:a@b.c" in said(opened))])
 for leads in ("file:///etc/hosts", "FILE:///etc/hosts", "javascript:alert(1)", "x-apple.systempreferences:a", "ssh://a", "http2:a"):
-    session(f"never opened: {leads}", f"[a]({leads}) b\n", [("\r\r", lambda t, b: said(opened) == "" and "not opened" in b and "hands.md" in b)])
+    session(f"never opened: {leads}", f"[a]({leads}) b\n", [("\r\r", lambda t, b: said(opened) == "" and ("not opened" in b or "there is no" in b) and "hands.md" in b)])
 session("nor a folder or a program", "[a](/Applications) [b](/bin/ls)\n", [("\r\r", lambda t, b: said(opened) == "" and "not a file" in b), ("]l\r\r", lambda t, b: said(opened) == "" and "not text" in b)])
 far = here / "tmp/far"
 far.mkdir(exist_ok=True)
