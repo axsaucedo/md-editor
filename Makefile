@@ -59,6 +59,7 @@ test: build
 	@python3 $(HERE)/tests/reader.py
 	@python3 $(HERE)/tests/in_ph.py
 	@python3 $(HERE)/tests/look.py
+	@python3 $(HERE)/tests/pictures.py
 	@python3 $(HERE)/tests/safety.py
 	@python3 $(HERE)/tests/random_keys.py 60 1
 	@python3 $(HERE)/tests/round_trip.py $(HERE)

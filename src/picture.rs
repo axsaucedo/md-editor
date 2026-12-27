@@ -40,18 +40,32 @@ fn colours(role: Role, look: Look) -> (Option<Rgb>, Rgb, Rgb) {
     (if role == Role::Edge { Some(line) } else { look.fill.or(own.0) }, line, look.words.unwrap_or(own.2))
 }
 
-/// The file of a picture, if it is one here.
-pub fn file(dir: &std::path::Path, leads: &str) -> Option<PathBuf> {
-    let f = dir.join(leads.replace("%20", " "));
-    f.is_file().then_some(f)
-}
+/// The most that is read of a picture, in bytes.
+const MOST: u64 = 20 << 20;
 
 impl Page {
+    /// The file of a picture that a page may have: a plain one of a known kind, and not too large.
+    fn image(&self, leads: &str) -> Option<PathBuf> {
+        let f = self.dir.join(leads.replace("%20", " ")).canonicalize().ok()?;
+        let known = f.extension().is_some_and(|e| ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"].iter().any(|k| e.eq_ignore_ascii_case(k)));
+        (known && f.metadata().is_ok_and(|m| m.is_file() && m.len() <= MOST)).then_some(f)
+    }
+
+    /// Whether a picture is not in the folder of the page or below it, and nobody has asked for it yet.
+    pub fn elsewhere(&self, leads: &str) -> bool {
+        let home = self.dir.canonicalize().unwrap_or_default();
+        self.image(leads).is_some_and(|f| !f.starts_with(home)) && !self.allowed.iter().any(|a| a == leads)
+    }
+
+    pub(super) fn file(&self, leads: &str) -> Option<PathBuf> {
+        self.image(leads).filter(|_| !self.elsewhere(leads))
+    }
+
     /// The pictures of a paragraph that has nothing else, one under the other. Not if one of them is not there.
     pub(super) fn lay_pictures(&self, l: &Leaf, right: f64, out: &mut Laid) -> bool {
         let mut y = 0.0;
         for leads in &l.pictures {
-            let data = file(&self.dir, leads).and_then(|f| std::fs::read(f).ok());
+            let data = self.file(leads).and_then(|f| std::fs::read(f).ok());
             // SAFETY: the data is copied, and there are no options.
             let image = data.and_then(|b| unsafe { objc2_image_io::CGImageSource::with_data(&CFData::from_bytes(&b), None)?.image_at_index(0, None) });
             let Some(image) = image else {

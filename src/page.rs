@@ -180,6 +180,8 @@ pub struct Page {
     starts: (u64, Vec<(bool, String)>),
     /// The folder that pictures are named from.
     pub dir: std::path::PathBuf,
+    /// Pictures that are not in it or below, and that somebody wants to see.
+    pub allowed: Vec<String>,
     /// The wide diagram that was moved, and how far.
     slid: (usize, f64),
     cache: HashMap<u64, Rc<Laid>>,
@@ -586,7 +588,7 @@ pub struct Over {
 
 impl Page {
     pub fn new(width: usize, u: f64) -> Page {
-        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), slid: (usize::MAX, 0.0), cache: HashMap::new(), anew: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
+        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], slid: (usize::MAX, 0.0), cache: HashMap::new(), anew: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
     }
 
     fn right(&self) -> f64 {
@@ -652,7 +654,7 @@ impl Page {
                 self.slid.1.to_bits().hash(&mut h);
             }
             // A picture may be another one by now, and a line that has no letter to show its number.
-            l.pictures.iter().for_each(|p| (p, picture::file(&self.dir, p).and_then(|f| f.metadata().ok()?.modified().ok())).hash(&mut h));
+            l.pictures.iter().for_each(|p| (p, self.file(p).and_then(|f| f.metadata().ok()?.modified().ok())).hash(&mut h));
             let hung: Vec<(usize, &Said)> = said.iter().enumerate().filter(|(_, c)| (l.from..=l.to).contains(&c.at)).collect();
             hung.iter().for_each(|(i, c)| (i, c.at - l.from, &c.text, &c.under, c.on, c.sent, c.caret).hash(&mut h));
             let key = h.finish();
@@ -698,6 +700,7 @@ impl Page {
         if !here && matches!(l.kind, Kind::Code { .. }) && l.language.split_whitespace().next() == Some("mermaid") && self.lay_diagram(s, l, right, &mut out) {
             return out;
         }
+        let above = if !here && l.pictures.iter().any(|p| self.elsewhere(p)) { self.small("a picture from another folder, shown when you open it like a link", (255, 190, 120), l.x, right, 0.0, &mut out) } else { 0.0 };
         match l.kind {
             Kind::Blank => {
                 // Where one types the line is as high as with a letter in it.
@@ -766,7 +769,7 @@ impl Page {
                     Kind::Heading(_) => (SIZE, 12.0, SIZE * 1.35),
                     _ => (SIZE, 0.0, 23.0),
                 };
-                let (height, mut y) = (height * u, before * u);
+                let (height, mut y) = (height * u, before * u + above);
                 // The lines of the file, one after the other while the cursor is in them, or as one text.
                 let mut lines: Vec<(usize, Vec<Letter>, usize)> = vec![(l.first, vec![], l.first)];
                 for (i, c) in s[l.first..l.to].char_indices() {
@@ -1253,8 +1256,8 @@ impl Page {
     }
 
     /// Where the link leads that is drawn at a point of the page.
-    pub fn link_at(&self, x: f64, y: f64) -> Option<String> {
-        self.links.iter().rfind(|l| self.rects(l.from, l.to).iter().any(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)).map(|l| l.leads.clone())
+    pub fn link_at(&self, x: f64, y: f64) -> Option<Link> {
+        self.links.iter().rfind(|l| self.rects(l.from, l.to).iter().any(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)).cloned()
     }
 
     /// What one is at, comments on and steps over as one: a paragraph, a title or an item, and in code and
