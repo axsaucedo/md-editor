@@ -96,6 +96,8 @@ pub struct App {
     pub back: Vec<Back>,
     /// The same the other way, for who has gone back.
     pub ahead: Vec<Back>,
+    /// A Z was typed, and a second one closes.
+    zed: bool,
     /// Pages with words that are not written yet, as they were when a link led away from them.
     pub aside: Vec<App>,
     pub press: Option<(usize, f64, f64, Option<Link>)>,
@@ -138,10 +140,15 @@ const FIXED: &str = "this page is only to read";
 const UNSAVED: &str = "not written yet: :w writes, :q! closes without";
 const OTHERS: &str = "somebody else has written this file: :w! writes over it, :e! takes theirs";
 
+/// What closes the page, after a colon.
+fn closes(what: &str) -> bool {
+    matches!(what.strip_suffix('!').unwrap_or(what), "q" | "quit" | "qa" | "qall" | "wq" | "wqa" | "wqall" | "x" | "xa" | "xall" | "exit")
+}
+
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), Editor::new(&text).lines().join("\n").as_str());
-        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
@@ -845,7 +852,7 @@ impl App {
     }
 
     fn only_to_read(&self) -> String {
-        self.with.edit.as_ref().map_or(FIXED.into(), |e| format!("only to read here: {e} changes it"))
+        self.with.edit.as_ref().map_or(FIXED.into(), |e| format!("only to read here: {e} changes it")) + "   q closes"
     }
 
     /// Whether the cursor is on a letter that is on the page, or on a line that has none.
@@ -1184,7 +1191,7 @@ impl App {
         self.eats = 0;
         if let Some(c) = self.ed.command_line() {
             let what = c.trim_start_matches(':').trim();
-            let fine = what.chars().all(|c| c.is_ascii_digit() || c == '$') || matches!(what, "q" | "q!" | "e" | "e!" | "noh" | "nohlsearch");
+            let fine = what.chars().all(|c| c.is_ascii_digit() || c == '$') || closes(what) || matches!(what, "e" | "e!" | "noh" | "nohlsearch");
             if k == "\r" && c.starts_with(':') && !fine {
                 self.ed.key(Key::Esc);
                 self.says = self.only_to_read();
@@ -1360,6 +1367,28 @@ impl App {
         if let Some(rest) = k.strip_prefix('\x1b').filter(|r| r.chars().count() == 1) {
             self.key("\x1b");
             return self.key(rest);
+        }
+        // Where one only reads, q closes whatever was begun before it.
+        if self.fixed && k == "q" && self.ed.command_line().is_none() {
+            (self.eats, self.zed) = (0, false);
+            if !self.ed.unfinished_command().is_empty() {
+                self.ed.key(Key::Esc);
+            }
+        }
+        let free = self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() && self.ed.recording().is_none();
+        if std::mem::take(&mut self.zed) && matches!(k, "Z" | "Q") {
+            // Vim's own keys to close.
+            let line = if k == "Q" { ":q!\r" } else { ":x\r" };
+            return line.chars().for_each(|c| self.press_key(&c.to_string(), false));
+        }
+        if free && self.eats == 0 && k == "Z" {
+            self.zed = true;
+            return;
+        }
+        if free && k == "\x03" {
+            self.eats = 0;
+            self.says = if self.locked || self.fixed { "q closes" } else { ":q closes" }.into();
+            return;
         }
         if self.on_comment(k) || self.fixed && self.refuse(k) {
             return;
@@ -1545,10 +1574,16 @@ impl App {
     pub fn host(&mut self) {
         while let Some(line) = self.ed.host_line().map(str::to_string) {
             let (name, force) = line.trim().strip_suffix('!').map_or((line.trim(), false), |n| (n, true));
+            // The ways to say it that the hands know. Where one only reads there is nothing to write.
+            let name = match name {
+                _ if closes(name) && (self.fixed || name.starts_with('q')) => "q",
+                _ if closes(name) => "wq",
+                _ => name,
+            };
             let mut ok = true;
-            if matches!(name, "w" | "wq" | "x") && !force && self.disk.changed() {
+            if matches!(name, "w" | "wq") && !force && self.disk.changed() {
                 (self.says, ok) = (OTHERS.into(), false);
-            } else if matches!(name, "w" | "wq" | "x") {
+            } else if matches!(name, "w" | "wq") {
                 let text = self.ed.text();
                 match self.disk.save(&text) {
                     Ok(()) => {
@@ -1563,8 +1598,8 @@ impl App {
                 }
             }
             match name {
-                "q" | "wq" | "x" if ok && !force && self.unsaved() => ok = false,
-                "q" | "wq" | "x" => self.quit = ok,
+                "q" | "wq" if ok && !force && self.unsaved() => ok = false,
+                "q" | "wq" => self.quit = ok,
                 "w" => {}
                 "e" if !force && self.ed.text() != self.saved => (self.says, ok) = ("not written yet: :e! takes the file and drops what you changed".into(), false),
                 "e" => match self.disk.read() {
