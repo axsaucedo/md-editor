@@ -18,7 +18,13 @@ $(HERE)/tmp/engine/Cargo.toml: $(HERE)/engine.patch
 build: $(HERE)/tmp/engine/Cargo.toml
 	@cargo build --release --offline --quiet --manifest-path $(HERE)/Cargo.toml
 
+# Copies stand under tmp/try with their whole path, so that links between pages lead where they do in truth.
+# What was tried before is kept, with its comments.
+TRY := $(HERE)/tmp/try
 try: build
-	@cp $(PAGE) $(HERE)/tmp/try.md
-	@$(HERE)/target/release/one-page $(HERE)/tmp/try.md
-	@echo "Your copy is $(HERE)/tmp/try.md"
+	@[ ! -d $(TRY) ] || mv $(TRY) $(HERE)/tmp/tried-$(date +%m%d-%H%M%S)
+	@mkdir -p $(dir $(TRY)$(abspath $(PAGE))) && cp $(abspath $(PAGE)) $(TRY)$(abspath $(PAGE))
+	@[ ! -f $(basename $(abspath $(PAGE))).notes.txt ] || cp $(basename $(abspath $(PAGE))).notes.txt $(TRY)$(basename $(abspath $(PAGE))).notes.txt
+	@TRY=$(TRY) $(HERE)/target/release/one-page $(TRY)$(abspath $(PAGE))
+	@echo "Your copy is $(TRY)$(abspath $(PAGE))"
+	@echo "Your comments are beside it, in $(notdir $(basename $(PAGE))).notes.txt"

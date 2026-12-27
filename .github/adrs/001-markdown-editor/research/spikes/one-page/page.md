@@ -27,7 +27,11 @@ The build is offline and takes its parts from `tmp/`, where the approved downloa
 
 ## More to try
 
+Select a few words with the mouse, or with `v` and `V`, and press **Enter** to comment on them. A click or Enter on a link opens it: [the second page](second.md) is one, and Backspace comes back.
+
 A paragraph that is *one long line in the file*, although you see several rows of it. It has **bold words**, `code` and [a link](https://example.com/a/longer/address) in it, so that you can walk over each of them with `w` and see its marks come and go. Go on past the end of the row and see whether the text jumps more than you like.
+
+### Lists that go on
 
 1. A list with numbers
 2. and a second item with **bold** in it
