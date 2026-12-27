@@ -8,7 +8,7 @@ mod term;
 use engine::{Editor, Key, cells};
 use objc2_core_foundation::*;
 use objc2_core_graphics::*;
-use page::{Eye, Page, Rect};
+use page::{Eye, Marks, Page, Rect};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -26,8 +26,9 @@ struct App {
     size: Size,
     /// The first row of the terminal that the page shows.
     top: i64,
-    /// Marks for the whole paragraph, as VS Code has it, and not for the one thing.
-    whole: bool,
+    marks: Marks,
+    /// The key that came last, if it is one that goes along a line and nothing waits for more.
+    along: Option<Key>,
     /// j and k go by the rows one sees.
     by_row: bool,
     /// Where j and k aim for, in pixels.
@@ -41,7 +42,7 @@ struct App {
 impl App {
     fn new(file: PathBuf, text: String, size: Size) -> App {
         let page = Page::new(size.cols * size.cell.0, size.unit());
-        let mut a = App { ed: Editor::new(&text), file, saved: text, page, size, top: 0, whole: false, by_row: true, want: None, says: String::new(), quit: false, lit: false };
+        let mut a = App { ed: Editor::new(&text), file, saved: text, page, size, top: 0, marks: Marks::One, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false };
         a.show();
         a
     }
@@ -67,15 +68,54 @@ impl App {
     fn show(&mut self) {
         // The lines and not the text, which cannot say whether an empty line at its end is one.
         let text = self.ed.lines().join("\n");
-        let eye = Eye { cursor: self.cursor(), insert: self.insert(), whole: self.whole };
+        let eye = Eye { cursor: self.cursor(), insert: self.insert(), marks: self.marks };
         self.page.show(&text, eye);
-        let Some((_, r, _)) = self.page.find(eye.cursor) else { return };
+        self.settle();
+        let Some((_, r, _)) = self.page.find(self.cursor()) else { return };
         let high = self.size.cell.1 as f64;
         let (a, b) = ((r.y / high) as i64, ((r.y + r.h) / high) as i64);
         let last = (self.page.height / high).ceil() as i64 - self.shown();
         self.top = self.top.max(b + 3 - self.shown()).min(a - 2).min(last.max(self.top.min(last))).max(0);
         if a < self.top || b >= self.top + self.shown() {
             self.top = (a - 2).max(0);
+        }
+    }
+
+    /// Whether the cursor is on a letter that is on the page, or on a line that has none.
+    fn seen(&self) -> bool {
+        let (line, byte) = self.ed.cursor();
+        let from = self.offset(line, 0);
+        self.page.near(from + byte, from, from + self.ed.lines()[line - 1].len()).is_none_or(|n| n == from + byte)
+    }
+
+    /// Where the marks are hidden also under the cursor, it does not stay on one: the same key goes on
+    /// until it is on something that is seen, and after any other key the next letter has it.
+    fn settle(&mut self) {
+        let along = self.along.take();
+        if self.marks != Marks::Typing || self.insert() || self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty() || self.ed.recording().is_some() {
+            return;
+        }
+        for _ in 0..200 {
+            let (Some(k), was) = (along, self.ed.cursor()) else { break };
+            let text = &self.ed.lines()[was.0 - 1];
+            let from = self.offset(was.0, 0);
+            if text.is_empty() || self.page.near(from + was.1, from, from + text.len()) == Some(from + was.1) {
+                return;
+            }
+            self.ed.key(k);
+            if self.ed.cursor() == was {
+                break;
+            }
+        }
+        let (line, byte) = self.ed.cursor();
+        let from = self.offset(line, 0);
+        let to = self.page.near(from + byte, from, from + self.ed.lines()[line - 1].len());
+        if let Some(to) = to.filter(|to| *to != from + byte) {
+            // Behind a $ the next j still goes to the end of its row.
+            if self.ed.wanted_column() == END {
+                self.want = Some(f64::MAX);
+            }
+            self.go(to);
         }
     }
 
@@ -280,7 +320,7 @@ impl App {
             return;
         }
         if moves && waits.is_empty() && k == "\t" {
-            self.whole = !self.whole;
+            self.marks = self.marks.next();
             return;
         }
         if moves && self.screen(k, &waits) {
@@ -328,6 +368,8 @@ impl App {
         for k in keys {
             self.ed.key(k);
             self.host();
+            let goes = matches!(k, Key::Left | Key::Right | Key::Backspace | Key::Char('h' | 'l' | 'w' | 'b' | 'e' | 'W' | 'B' | 'E' | ' '));
+            self.along = (goes && moves && waits.chars().all(|c| c.is_ascii_digit())).then_some(k);
         }
     }
 
@@ -404,7 +446,7 @@ impl App {
         } else {
             // How far down the cursor is, as Vim's ruler says it.
             let (n, all) = (self.ed.cursor().0, self.ed.lines().len());
-            format!("Tab  marks: {}   {n}/{all}", if self.whole { "whole paragraph" } else { "one at a time" })
+            format!("Tab  marks: {}   {n}/{all}", self.marks.name())
         };
         let line = format!(" {name}  {file}{plus}  {}", self.ed.unfinished_command());
         let room = self.size.cols.saturating_sub(line.chars().count() + 1);
@@ -588,7 +630,7 @@ fn typed(s: &str) -> Vec<String> {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let (mut file, mut keys, mut shot, mut out, mut each, mut whole) = (None, None, None, None, false, false);
+    let (mut file, mut keys, mut shot, mut out, mut each, mut marks) = (None, None, None, None, false, Marks::One);
     let (mut trace, mut lines) = (false, false);
     let (mut cols, mut rows) = (100, 40);
     while let Some(a) = args.next() {
@@ -599,7 +641,11 @@ fn main() {
             "--each" => each = true,
             "--trace" => trace = true,
             "--lines" => lines = true,
-            "--marks" => whole = args.next().is_some_and(|a| a == "paragraph"),
+            "--marks" => marks = match args.next().as_deref() {
+                Some("paragraph") => Marks::Paragraph,
+                Some("typing") => Marks::Typing,
+                _ => Marks::One,
+            },
             "--size" => (cols, rows) = args.next().and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).unwrap_or((100, 40)),
             _ => file = Some(PathBuf::from(a)),
         }
@@ -626,7 +672,7 @@ fn main() {
     };
     let size = Size { cols, rows, cell: (16, 33) };
     let mut a = App::new(file, text, size);
-    a.whole = whole;
+    a.marks = marks;
     a.by_row = !lines;
     let (mut times, mut hidden, mut beside, mut strips) = (vec![], 0, 0, HashMap::new());
     for k in typed(&keys) {
@@ -650,7 +696,7 @@ fn main() {
             println!("=\t{}\t{} {}\t{}\t{:.0}", a.ed.mode().replace('\u{16}', "^V"), a.ed.cursor().0, a.ed.cursor().1, text, a.page.height);
         }
         times.push(t.elapsed().as_secs_f64() * 1000.0);
-        let seen = a.page.find(a.cursor()).is_some_and(|c| c.2);
+        let seen = if marks == Marks::Typing && !a.insert() { a.seen() } else { a.page.find(a.cursor()).is_some_and(|c| c.2) };
         hidden += !seen as usize;
         // From the place in the file to the page and back is the same place. Marks in the margin are passed over,
         // and so are the place behind a line and the spaces before it.

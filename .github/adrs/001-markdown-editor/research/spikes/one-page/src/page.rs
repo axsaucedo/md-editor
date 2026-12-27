@@ -136,8 +136,36 @@ pub struct Eye {
     pub cursor: usize,
     /// The cursor stands between letters, so the end of a thing still belongs to it.
     pub insert: bool,
-    /// Marks appear for the whole paragraph and not only for the thing under the cursor.
-    pub whole: bool,
+    pub marks: Marks,
+}
+
+/// Which marks of Markdown are shown. Tab goes from one way to the next.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Marks {
+    /// Those of the thing under the cursor.
+    One,
+    /// Those of the whole paragraph, as VS Code has it.
+    Paragraph,
+    /// Those of the thing under the cursor, and only while one types.
+    Typing,
+}
+
+impl Marks {
+    pub fn name(self) -> &'static str {
+        match self {
+            Marks::One => "one at a time",
+            Marks::Paragraph => "whole paragraph",
+            Marks::Typing => "only while typing",
+        }
+    }
+
+    pub fn next(self) -> Marks {
+        match self {
+            Marks::One => Marks::Paragraph,
+            Marks::Paragraph => Marks::Typing,
+            Marks::Typing => Marks::One,
+        }
+    }
 }
 
 pub struct Page {
@@ -451,10 +479,10 @@ impl Page {
         let mut blanks = 0;
         for (i, l) in r.leaves.iter().enumerate() {
             blanks = if l.kind == Kind::Blank { blanks + 1 } else { 0 };
-            let here = eye.cursor >= l.from && eye.cursor <= l.to;
+            let here = eye.cursor >= l.from && eye.cursor <= l.to && (eye.insert || eye.marks != Marks::Typing);
             let on = |of: u32| {
                 let (a, b) = r.things[of as usize - 1];
-                if eye.whole { here } else { eye.cursor >= a && (eye.cursor < b || eye.insert && eye.cursor == b) }
+                if eye.marks == Marks::Paragraph || !here { here } else { eye.cursor >= a && (eye.cursor < b || eye.insert && eye.cursor == b) }
             };
             // All that the look of a leaf depends on.
             let mut h = DefaultHasher::new();
@@ -839,6 +867,16 @@ impl Page {
             }
         }
         behind
+    }
+
+    /// The first place from here on in a part of the file that is a letter on the page, or else the last before it.
+    pub fn near(&self, at: usize, from: usize, to: usize) -> Option<usize> {
+        let shown = self.rows().flat_map(|(p, r)| r.pieces.iter().flat_map(move |q| q.offs.iter().map(move |o| p.from + o))).filter(|o| (from..to).contains(o));
+        let (mut before, mut behind) = (None, None);
+        for o in shown {
+            if o < at { before = before.max(Some(o)) } else if behind.is_none_or(|b| o < b) { behind = Some(o) }
+        }
+        behind.or(before)
     }
 
     /// The place in the file that is nearest to x in a row, and the row there is if that one is not.
