@@ -1,4 +1,18 @@
 // Copied from ph view (view/src/code.rs), which is ours.
+use std::path::Path;
+
+/// The language of a file, by its name. None for Markdown.
+pub fn language(file: &Path) -> Option<String> {
+    let name = |s: Option<&std::ffi::OsStr>| s.map(|e| e.to_string_lossy().to_lowercase());
+    let l = name(file.extension()).or(name(file.file_name())).unwrap_or_default();
+    (!matches!(l.as_str(), "md" | "markdown")).then_some(l)
+}
+
+/// What a browser or another program shows better.
+pub fn foreign(file: &Path) -> bool {
+    file.extension().is_some_and(|e| ["html", "htm", "pdf", "png", "jpg", "jpeg", "gif", "webp", "svg", "heic"].iter().any(|k| e.eq_ignore_ascii_case(k)))
+}
+
 // Colours for code, by a few rules that hold for most languages: comments,
 // strings, numbers, words that a language keeps for itself. No grammar, so it is
 // wrong now and then; a crate that has them (syntect) would
@@ -16,28 +30,33 @@ const HEAD: Rgb = (110, 190, 255);
 pub struct Lines {
     line: &'static str,
     block: bool,
-    diff: bool,
+    pub diff: bool,
     none: bool,
     keyword: Rgb,
-    /// Inside `/* */`, which can go over lines.
-    inside: bool,
+    /// Inside `/* */`, which can go over lines, or in a diff above the first change of a file.
+    pub inside: bool,
 }
 
 impl Lines {
     pub fn new(language: &str, keyword: Rgb) -> Lines {
         let l = language.split([',', ' ', '{']).next().unwrap_or("").to_lowercase();
         let line = match l.as_str() {
-            "sh" | "bash" | "zsh" | "shell" | "console" | "python" | "py" | "ruby" | "rb" | "toml" | "yaml" | "yml" | "make" | "makefile" | "perl" | "r" | "conf" | "ini" | "dockerfile" => "#",
+            "sh" | "bash" | "zsh" | "shell" | "console" | "python" | "py" | "ruby" | "rb" | "toml" | "yaml" | "yml" | "make" | "makefile" | "perl" | "r" | "conf" | "ini" | "dockerfile" | "mk" | "env" | "tf" | "gitignore" | ".gitignore" | "wf" | "lock" => "#",
             "sql" | "lua" | "haskell" | "hs" => "--",
+            // They have none, and a // in them is part of an address.
+            "json" | "jsonl" | "css" | "html" | "xml" | "csv" => "\n",
             _ => "//",
         };
-        Lines { line, block: line == "//", diff: matches!(l.as_str(), "diff" | "patch"), none: matches!(l.as_str(), "" | "text" | "txt" | "mermaid" | "output"), keyword, inside: false }
+        Lines { line, block: line == "//" || l == "css", diff: matches!(l.as_str(), "diff" | "patch"), none: matches!(l.as_str(), "" | "text" | "txt" | "log" | "csv" | "mermaid" | "output"), keyword, inside: false }
     }
 
     /// The pieces of the next line, those with no colour of their own with none.
     pub fn next(&mut self, l: &str) -> Vec<(String, Option<Rgb>)> {
         if self.diff {
+            self.inside = l.starts_with("diff ") || self.inside && !l.starts_with("@@");
             let c = match l.as_bytes() {
+                [b'd', b'i', b'f', b'f', b' ', ..] => Some(HEAD),
+                _ if self.inside => Some(COMMENT),
                 [b'+', ..] => Some(STRING),
                 [b'-', ..] => Some(MINUS),
                 [b'@', b'@', ..] => Some(HEAD),

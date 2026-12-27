@@ -1,7 +1,6 @@
 // The terminal: the page as pictures of a few rows each, of which only those go out that have changed.
 use crate::app::App;
 use crate::disk::{Disk, Guard};
-use crate::page::Page;
 use crate::term::{self, In, ROWS, Tty};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -103,7 +102,7 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
         eprintln!("What you typed is kept: open the page again, and it asks whether you want it.");
     }));
     let mut a = App::new(disk, text, size, notes);
-    (a.locked, a.reader, a.fixed) = (read, read, fixed);
+    a.open_to(read, fixed);
     a.start(line);
     a.watch(Some(guard));
     a.show();
@@ -112,14 +111,12 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
     while !a.quit && !STOP.load(Relaxed) && s.tty.wait(500) {
         if RESIZED.swap(false, Relaxed) {
             let (size, _) = s.tty.ask();
-            a.size = size;
-            a.page = Page::new(size.cols * size.cell.0, size.unit());
+            a.resize(size);
             let mut after = String::new();
             for (_, (_, id)) in std::mem::take(&mut s.strips) {
                 s.forget(id, &mut after);
             }
             s.tty.write(&after);
-            a.show();
             s.draw(&a);
         }
         let events = s.tty.events();

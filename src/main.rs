@@ -78,6 +78,14 @@ fn main() {
             "-R" => read = true,
             // As vim -M: and i does not go on to editing.
             "-M" => (read, fixed) = (true, true),
+            // The three colours that lead, as rrggbb,rrggbb,rrggbb.
+            "--theme" => {
+                let one = |h: &str| u32::from_str_radix(h, 16).ok().map(|v| ((v >> 16) as u8, (v >> 8) as u8, v as u8));
+                let all: Option<Vec<page::Rgb>> = args.next().and_then(|t| t.split(',').map(one).collect());
+                if let Some(Ok(l)) = all.map(<[page::Rgb; 3]>::try_from) {
+                    let _ = page::LEAD.set(l);
+                }
+            }
             "--trace" => trace = true,
             "--lines" => lines = true,
             "--marks" => marks = match args.next().as_deref() {
@@ -94,6 +102,10 @@ fn main() {
         eprintln!("md-editor [-R | -M] [+LINE] FILE\n\n-R opens it to read and comment, and i goes on to editing. -M opens it only to read and comment.\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --marks one|paragraph|typing --notes FILE");
         std::process::exit(2);
     };
+    if !read && code::language(&file).is_some() {
+        eprintln!("{} is no Markdown, and only that is edited here. With -R it opens to read and comment.", file.display());
+        std::process::exit(2);
+    }
     let (disk, text) = disk::Disk::open(file).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(1)
@@ -109,7 +121,7 @@ fn main() {
     let mut a = App::new(disk, text, size, notes);
     a.marks = marks;
     a.by_row = !lines;
-    (a.locked, a.reader, a.fixed) = (read, read, fixed);
+    a.open_to(read, fixed);
     a.show();
     let (mut times, mut hidden, mut beside, mut strips) = (vec![], 0, 0, HashMap::new());
     for k in typed(&keys) {

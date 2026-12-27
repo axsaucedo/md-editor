@@ -1,5 +1,6 @@
 // One page that is open: the engine holds its text and does the keys, page.rs lays it out, and here is
 // what is between the two: the cursor on the page, the view, comments, links, and the row at the bottom.
+use crate::code::{foreign, language};
 use crate::comments::{Comment, Comments};
 use crate::disk::{Disk, Guard, Left};
 use crate::field::{Did, Field, fit};
@@ -23,6 +24,8 @@ pub struct App {
     pub reader: bool,
     /// Only to read, and i does not change that.
     pub fixed: bool,
+    /// How one asked for it, for the next page that is no code.
+    pub how: (bool, bool),
     /// In a locked page: the cursor is on a word, and not on the line as a whole.
     pub word: bool,
     /// How the command goes on that was refused: 2 for a motion, 1 for one more key. They are not commands of their own.
@@ -101,10 +104,27 @@ const OTHERS: &str = "somebody else has written this file: :w! writes over it, :
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), Editor::new(&text).lines().join("\n").as_str());
-        let page = Page::new(size.cols * size.cell.0, size.unit());
-        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, reader: false, fixed: false, word: false, eats: 0, guard: None, clip: None, last: None, left: None, page, size, top: 0, marks: Marks::One, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, ask: None, aside: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
-        a.show();
+        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, reader: false, fixed: false, word: false, eats: 0, guard: None, clip: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), top: 0, marks: Marks::One, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, ask: None, aside: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        // Code and diffs are only to read.
+        let code = language(&a.disk.path).is_some();
+        (a.locked, a.reader, a.fixed) = (code, code, code);
+        a.resize(size);
         a
+    }
+
+    /// How one asked for it: to read, and whether i goes on to editing.
+    pub fn open_to(&mut self, read: bool, fixed: bool) {
+        self.how = (read, fixed);
+        if self.page.code.is_none() {
+            (self.locked, self.reader, self.fixed) = (read, read, fixed);
+        }
+    }
+
+    pub fn resize(&mut self, size: Size) {
+        self.size = size;
+        self.page = Page::new(size.cols * size.cell.0, size.unit());
+        self.page.code = language(&self.disk.path);
+        self.show();
     }
 
     /// Begin at a line, in the middle of the view.
@@ -348,7 +368,7 @@ impl App {
                 self.says = format!("there is no {path}");
                 return;
             };
-            if !to.extension().is_some_and(|e| ["md", "markdown"].iter().any(|x| e == *x)) {
+            if foreign(&to) || to.is_dir() {
                 return self.outside(&to.to_string_lossy());
             }
             let mut file = to.clone();
@@ -367,7 +387,10 @@ impl App {
             }
         }
         let text = self.ed.lines().join("\n");
-        match page::title(&text, name).filter(|_| !name.is_empty()) {
+        // In code #L12 is a line.
+        let line = || name.strip_prefix('L')?.split('-').next()?.parse::<usize>().ok().map(|n| self.offset(n.clamp(1, self.ed.lines().len()), 0));
+        let place = if self.page.code.is_some() { line() } else { page::title(&text, name) };
+        match place.filter(|_| !name.is_empty()) {
             Some(at) => {
                 self.go(at);
                 self.aim(at, 1);
@@ -406,7 +429,12 @@ impl App {
         let new = App::new(disk, text, self.size, self.notes.clone());
         let was = std::mem::replace(self, new);
         (self.marks, self.by_row, self.back) = (was.marks, was.by_row, was.back);
-        (self.locked, self.reader, self.fixed) = (was.locked, was.reader, was.fixed);
+        self.how = was.how;
+        if was.page.code.is_some() {
+            self.open_to(was.how.0, was.how.1);
+        } else if self.page.code.is_none() {
+            (self.locked, self.reader, self.fixed) = (was.locked, was.reader, was.fixed);
+        }
         self.watch(was.guard);
         true
     }
@@ -1216,9 +1244,10 @@ impl App {
                 format!("{few}Tab  marks: {}   {n}/{all}", self.marks.name())
             }
         };
+        let lead = page::lead()[0];
         let line = format!(" {name}  {file}{plus}  {}", self.ed.unfinished_command());
         let room = self.size.cols.saturating_sub(line.chars().count() + 1);
         let says: String = says.chars().take(room).collect();
-        (format!("\x1b[1;38;2;176;112;255m {name}\x1b[0;38;2;143;138;163m{}{:>room$}", &line[1 + name.len()..], says), None)
+        (format!("\x1b[1;38;2;{};{};{}m {name}\x1b[0;38;2;143;138;163m{}{:>room$}", lead.0, lead.1, lead.2, &line[1 + name.len()..], says), None)
     }
 }

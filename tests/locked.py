@@ -22,17 +22,18 @@ def command(r):
 
 
 opened.write_text("")
-pages = [here / "sample/page.md", here / "README.md", here / "RUN.md"]
+pages = [here / "sample/page.md", here / "README.md", here / "RUN.md", here / "src/code.rs", here / "engine.patch"]
 for n in range(runs):
     r = random.Random(f"{seed}/{n}")
     page = pages[n % len(pages)]
+    f = here / f"tmp/locked{page.suffix}"
     f.write_bytes(page.read_bytes())
     notes.unlink(missing_ok=True)
     typed = "".join(command(r) for _ in range(150))
     p = subprocess.run([here / "target/release/md-editor", "-R", f, "--keys", typed, "--out", here / "tmp/locked.out", "--size", f"{r.choice([60, 100, 140])}x30"], capture_output=True, text=True, timeout=120)
     now = (here / "tmp/locked.out").read_bytes() if p.returncode == 0 else b""
     # A link may have led to another page.
-    whole = {q.read_bytes() for q in here.rglob("*.md") if "tmp" not in q.parts and "target" not in q.parts}
+    whole = {q.read_bytes() for q in [page, *here.rglob("*.md")] if "tmp" not in q.parts and "target" not in q.parts}
     if p.returncode or f.read_bytes() != page.read_bytes() or now not in whole or "unlocked" in p.stdout or "beside its place 0 times" not in p.stdout or "hidden 0 times" not in p.stdout:
         bad += 1
         import difflib
@@ -41,8 +42,9 @@ for n in range(runs):
 print(f"{runs} runs over a locked page, {bad} bad")
 
 
-def session(name, text, steps):
+def session(name, text, steps, kind=".md"):
     global bad
+    f = here / f"tmp/locked{kind}"
     f.write_text(text)
     notes.unlink(missing_ok=True)
     p = Pane("-R", f)
@@ -69,6 +71,9 @@ session("i edits, Escape comes back", page, [("jinew \x1b", lambda t, b: "NORMAL
 session("a link by key and by click", "a [there](other.md) b\n\nend\n", [("]l", lambda t, b: "Enter opens other.md" in b), ("\r", lambda t, b: "other.md" in b and "READING" in b), ("\x7f", lambda t, b: "locked.md" in b), (click(150, 60), lambda t, b: "other.md" in b)])
 session("Enter on a line with a link comments", "a [there](other.md) b\n\nend\n", [("\rhey\r", lambda t, b: said() == ["p:1: hey", "    > a there b"])])
 session("two clicks comment, one on the comment changes it", page, [(click(150, 170) * 2 + "hey\r", lambda t, b: said() == ["p:3: hey", "    > one two three"]), (click(200, 265) + "!\r", lambda t, b: said()[0] == "p:3: hey!")])
+diff = "diff --git a/one.py b/one.py\nindex 1..2 100644\n--- a/one.py\n+++ b/one.py\n@@ -4,3 +4,3 @@ def f():\n a\n-b\n+c\n d\ndiff --git a/two.py b/two.py\n--- a/two.py\n+++ b/two.py\n@@ -1 +1,2 @@\n x\n+y\n"
+session("a comment in a diff is about the file", diff, [("/^+y\r\x1b", lambda t, b: "READING" in b), ("\rgood\r", lambda t, b: said()[0] == "two.py:2: good"), ("/^+c\r\rno\r", lambda t, b: said()[0] == "one.py:5: no"), ("i", lambda t, b: "only to read" in b)], ".diff")
+f = here / "tmp/locked.md"
 f.write_text(page)
 p = Pane("-M", f)
 foot = p.type("ji")

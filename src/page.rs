@@ -11,9 +11,14 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ptr;
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 pub type Rgb = (u8, u8, u8);
-const LEAD: [Rgb; 3] = [(176, 112, 255), (0, 176, 255), (255, 94, 135)];
+/// The three colours that lead, which ph names by its theme.
+pub static LEAD: OnceLock<[Rgb; 3]> = OnceLock::new();
+pub fn lead() -> [Rgb; 3] {
+    *LEAD.get_or_init(|| [(176, 112, 255), (0, 176, 255), (255, 94, 135)])
+}
 const BG: Rgb = (11, 9, 18);
 const INK: Rgb = (220, 217, 230);
 const DIM: Rgb = (143, 138, 163);
@@ -55,6 +60,8 @@ enum Kind {
     Table,
     /// Shown as it is written, as HTML is.
     Raw,
+    /// A line of a file that is code or a diff, and whether a comment over lines goes on in it.
+    Line { inside: bool },
     Blank,
 }
 
@@ -182,6 +189,10 @@ pub struct Page {
     placed: Vec<Placed>,
     pub height: f64,
     pub links: Vec<Link>,
+    /// The language of a file that is no Markdown.
+    pub code: Option<String>,
+    /// For the text with this number: which of its lines begin inside of a comment, and the number each has.
+    starts: (u64, Vec<(bool, String)>),
     cache: HashMap<u64, Rc<Laid>>,
     /// How many leaves were laid out anew the last time.
     pub anew: usize,
@@ -482,6 +493,18 @@ fn read(s: &str, parsed: &str, u: f64) -> Read {
     r
 }
 
+/// A file that is no Markdown: each line by itself, with its number.
+fn lines(s: &str, starts: &[(bool, String)], u: f64) -> Read {
+    let mut r = Read { bytes: vec![Byte::default(); s.len() + 1], things: vec![], leaves: vec![], links: vec![] };
+    let mut from = 0;
+    for (l, (inside, number)) in s.split('\n').zip(starts) {
+        let to = from + l.len();
+        r.leaves.push(Leaf { kind: Kind::Line { inside: *inside }, from, to, first: from, x: 60.0 * u, bars: vec![], bullet: Some(number.clone()), language: String::new(), align: vec![], cells: vec![] });
+        from = to + 1;
+    }
+    r
+}
+
 fn level_of(l: HeadingLevel) -> u8 {
     l as u8
 }
@@ -512,6 +535,11 @@ pub fn plain(s: &str) -> Vec<(char, usize)> {
         out.extend(s[from..to].char_indices().map(|(i, c)| (c, from + i)).filter(|c| !words || r.bytes[c.1].of == 0 || bar(c)).map(|(c, i)| (if bar(&(c, i)) || words && c == '\n' && !r.bytes[i].hard { ' ' } else { c }, i)));
     }
     out
+}
+
+/// The same, for a file that may be code.
+pub fn letters(s: &str, code: bool) -> Vec<(char, usize)> {
+    if code { s.char_indices().map(|(i, c)| (c, i)).collect() } else { plain(s) }
 }
 
 /// The title that a link to #name means, by the name that GitHub gives it.
@@ -554,7 +582,7 @@ pub struct Over {
 
 impl Page {
     pub fn new(width: usize, u: f64) -> Page {
-        Page { width: width as f64, u, placed: vec![], height: 0.0, links: vec![], cache: HashMap::new(), anew: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
+        Page { width: width as f64, u, placed: vec![], height: 0.0, links: vec![], code: None, starts: (0, vec![]), cache: HashMap::new(), anew: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
     }
 
     /// Lay out the file as it is now. Only what differs from the last time is measured again.
@@ -562,9 +590,27 @@ impl Page {
         let u = self.u;
         // A block of code that is being opened has no end yet, and all below it would turn into code.
         let line = line_start(s, eye.cursor)..line_end(s, eye.cursor);
-        let opening = eye.insert && fence(&s[line.clone()]).is_some() && s.lines().filter(|l| fence(l).is_some()).count() % 2 == 1;
+        let opening = self.code.is_none() && eye.insert && fence(&s[line.clone()]).is_some() && s.lines().filter(|l| fence(l).is_some()).count() % 2 == 1;
         let masked = opening.then(|| s[..line.start].to_string() + &"x".repeat(line.len()) + &s[line.end..]);
-        let mut r = read(s, masked.as_deref().unwrap_or(s), u);
+        let mut r = match &self.code {
+            Some(language) => {
+                let mut h = DefaultHasher::new();
+                s.hash(&mut h);
+                if self.starts.0 != h.finish() {
+                    let mut colours = Lines::new(language, INK);
+                    // In a diff the numbers are those of the file that has changed.
+                    let diff = if colours.diff { crate::comments::places(s) } else { vec![] };
+                    let start = |(n, l): (usize, &str)| {
+                        let was = colours.inside;
+                        colours.next(l);
+                        (was, diff.get(n).map_or((n + 1).to_string(), |p| if p.2 { p.1.to_string() } else { String::new() }))
+                    };
+                    self.starts = (h.finish(), s.split('\n').enumerate().map(start).collect());
+                }
+                lines(s, &self.starts.1, u)
+            }
+            None => read(s, masked.as_deref().unwrap_or(s), u),
+        };
         if opening {
             r.bytes[line].iter_mut().for_each(|b| b.style = Style { mark: true, ..Style::default() });
         }
@@ -612,6 +658,7 @@ impl Page {
             let after = match (l.kind, next.map(|n| n.kind)) {
                 (Kind::Blank, _) | (_, Some(Kind::Blank) | None) => if l.kind == Kind::Heading(1) { 5.0 } else { 0.0 },
                 (Kind::Heading(n), _) => [18.0, 13.0, 8.0, 5.0, 5.0, 5.0][n as usize - 1],
+                (Kind::Line { .. }, _) => 0.0,
                 _ => 4.5,
             } * u;
             let bars_to = y + laid.height + if next.is_some_and(|n| n.bars.len() >= l.bars.len()) { after } else { 0.0 };
@@ -652,6 +699,40 @@ impl Page {
                 }
                 out.rows.push(row);
                 out.height = 20.0 * u;
+            }
+            Kind::Line { inside } => {
+                let language = self.code.clone().unwrap_or_default();
+                let mut colours = Lines::new(&language, lead()[0]);
+                colours.inside = inside;
+                let (h, mut y, mut at, mut text) = (19.0 * u, 0.0, 0, vec![]);
+                for (t, ink) in colours.next(&s[l.from..l.to]) {
+                    for c in t.chars() {
+                        text.push((if c == '\t' { ' ' } else { c }, at, Style { code: true, ink, ..Style::default() }));
+                        at += c.len_utf8();
+                    }
+                }
+                let sign = text.first().filter(|t| colours.diff && t.2.ink.is_some()).map(|t| t.0);
+                let pieces = self.measure(&text, SIZE * u, right - l.x, true, l.x, 0.0, h);
+                let n = pieces.len();
+                if n == 0 {
+                    out.rows.push(Row { y, h, x: l.x, from: 0, to: at, pieces: vec![], margin: 0 });
+                    y = h;
+                }
+                for (i, mut p) in pieces.into_iter().enumerate() {
+                    p.base += y;
+                    let (a, b) = (p.offs[0], if i + 1 == n { at } else { *p.offs.last().expect("a letter") + 1 });
+                    out.rows.push(Row { y, h, x: l.x, from: a, to: b, pieces: vec![p], margin: 0 });
+                    y += h;
+                }
+                if let Some(ground) = [('+', (15, 32, 28)), ('-', (44, 18, 30))].iter().find(|g| Some(g.0) == sign && !inside).map(|g| g.1) {
+                    out.ground.push(Deco::Fill(Rect { x: l.x - 6.0 * u, y: 0.0, w: right - l.x + 12.0 * u, h: y }, ground, 0.0));
+                }
+                let number: Vec<Letter> = l.bullet.iter().flat_map(|b| b.chars()).map(|c| (c, 0, Style { mark: true, ..Style::default() })).collect();
+                if let Some(mut p) = self.measure(&number, 13.0 * u, 1e6, true, 0.0, 0.0, h).pop() {
+                    p.x = l.x - 14.0 * u - p.xs.last().unwrap_or(&0.0);
+                    out.bullet = Some(p);
+                }
+                out.height = y;
             }
             Kind::Table if !here => {
                 self.lay_table(s, l, r, right, &mut out);
@@ -735,7 +816,7 @@ impl Page {
                 let done = l.bullet.as_deref() == Some("☑");
                 let r = Rect { x: l.x - 21.0 * u, y: y + (h - 13.0 * u) / 2.0, w: 13.0 * u, h: 13.0 * u };
                 if done {
-                    out.ground.push(Deco::Fill(r, LEAD[0], 3.5 * u));
+                    out.ground.push(Deco::Fill(r, lead()[0], 3.5 * u));
                     let text = [('✓', 0, Style { bold: true, ink: Some(BG), ..Style::default() })];
                     if let Some(mut p) = self.measure(&text, 11.0 * u, 1e6, false, 0.0, y, h).pop() {
                         p.x = r.x + (r.w - p.xs.last().unwrap_or(&0.0)) / 2.0;
@@ -794,9 +875,9 @@ impl Page {
             }
         }
         out.ground.push(Deco::Fill(r, (33, 17, 38), 7.0 * u));
-        out.ground.push(Deco::Frame(r, if c.on { LEAD[0] } else { LINE }, 7.0 * u));
-        out.ground.push(Deco::Fill(Rect { x: r.x + 6.0 * u, y: r.y + 7.0 * u, w: 3.0 * u, h: r.h - 14.0 * u }, LEAD[2], 1.5 * u));
-        out.ground.extend(caret.map(|r| Deco::Fill(r, LEAD[2], 0.0)));
+        out.ground.push(Deco::Frame(r, if c.on { lead()[0] } else { LINE }, 7.0 * u));
+        out.ground.push(Deco::Fill(Rect { x: r.x + 6.0 * u, y: r.y + 7.0 * u, w: 3.0 * u, h: r.h - 14.0 * u }, lead()[2], 1.5 * u));
+        out.ground.extend(caret.map(|r| Deco::Fill(r, lead()[2], 0.0)));
         out.said.extend(words.into_iter().map(|p| (number, p)));
         out.boxes.push((number, r));
         out.height += by;
@@ -900,7 +981,7 @@ impl Page {
         let u = self.u;
         let raw = matches!(l.kind, Kind::Raw | Kind::Table);
         let (fenced, closed) = if let Kind::Code { fenced, closed } = l.kind { (fenced, closed) } else { (false, false) };
-        let mut colours = Lines::new(if raw { "" } else { &l.language }, LEAD[0]);
+        let mut colours = Lines::new(if raw { "" } else { &l.language }, lead()[0]);
         let pad = 13.0 * u;
         let x = if raw { l.x } else { l.x + pad };
         // In a list the block is indented, and that is not part of the code.
@@ -972,7 +1053,7 @@ impl Page {
                         ground.push(Deco::Frame(r, LINE, 5.0 * u));
                     }
                     if one.link && !one.mark {
-                        ground.push(Deco::Fill(Rect { y: p.base + 3.0 * u, h: u.max(1.0) / 2.0, ..r }, LEAD[1], 0.0));
+                        ground.push(Deco::Fill(Rect { y: p.base + 3.0 * u, h: u.max(1.0) / 2.0, ..r }, lead()[1], 0.0));
                     }
                     if one.strike && !one.mark {
                         ground.push(Deco::Fill(Rect { y: p.base - 5.0 * u, h: u, ..r }, DIM, 0.0));
@@ -1035,7 +1116,7 @@ impl Page {
                 let ink = match st {
                     Style { mark: true, .. } => DIM,
                     Style { ink: Some(c), .. } => c,
-                    Style { link: true, .. } => LEAD[1],
+                    Style { link: true, .. } => lead()[1],
                     Style { code: true, dim: false, .. } if !hard => (217, 184, 255),
                     Style { dim: true, .. } => DIM,
                     Style { bold: true, .. } => (255, 255, 255),
@@ -1149,7 +1230,7 @@ impl Page {
     pub fn stop(&self, s: &str, at: usize) -> (usize, usize) {
         let Some(p) = self.placed.iter().rfind(|p| p.from <= at) else { return (0, s.len()) };
         match p.kind {
-            Kind::Code { .. } | Kind::Raw | Kind::Table => (line_start(s, at), line_end(s, at)),
+            Kind::Code { .. } | Kind::Raw | Kind::Table | Kind::Line { .. } => (line_start(s, at), line_end(s, at)),
             _ => (p.from, p.from + p.laid.rows.last().map_or(0, |r| r.to)),
         }
     }
@@ -1266,7 +1347,7 @@ impl Page {
         let near: Vec<&Placed> = self.placed.iter().filter(|p| p.y - 4.0 < top + h && p.bars_to.max(p.y + p.laid.height) + 4.0 > top).collect();
         for p in &near {
             for x in &p.bars {
-                fill(Rect { x: *x, y: p.y, w: 3.0 * self.u, h: p.bars_to - p.y }, LEAD[0], 0.0);
+                fill(Rect { x: *x, y: p.y, w: 3.0 * self.u, h: p.bars_to - p.y }, lead()[0], 0.0);
             }
             for d in &p.laid.ground {
                 match d {
@@ -1284,13 +1365,13 @@ impl Page {
             CGContext::set_alpha(Some(&ctx), 0.5);
             fill(*r, PICKED, 0.0);
             CGContext::set_alpha(Some(&ctx), 1.0);
-            fill(Rect { w: 3.0 * self.u, ..*r }, LEAD[0], 0.0);
+            fill(Rect { w: 3.0 * self.u, ..*r }, lead()[0], 0.0);
         }
         for (r, on) in notes {
             CGContext::set_alpha(Some(&ctx), if *on { 0.34 } else { 0.18 });
-            fill(Rect { x: r.x - self.u, w: r.w + 2.0 * self.u, ..*r }, LEAD[2], 2.0 * self.u);
+            fill(Rect { x: r.x - self.u, w: r.w + 2.0 * self.u, ..*r }, lead()[2], 2.0 * self.u);
             CGContext::set_alpha(Some(&ctx), 1.0);
-            fill(Rect { x: r.x - self.u, y: r.y + r.h - 1.5 * self.u, w: r.w + 2.0 * self.u, h: 1.2 * self.u }, LEAD[2], 0.0);
+            fill(Rect { x: r.x - self.u, y: r.y + r.h - 1.5 * self.u, w: r.w + 2.0 * self.u, h: 1.2 * self.u }, lead()[2], 0.0);
         }
         CGContext::set_alpha(Some(&ctx), 0.55);
         picked.iter().for_each(|r| fill(*r, PICKED, 4.0 * self.u));
@@ -1302,7 +1383,7 @@ impl Page {
             fill(r, BG, 0.0);
         }
         if let Some((r, false)) = at {
-            fill(Rect { x: r.x - self.u, w: 2.0 * self.u, ..r }, LEAD[2], 0.0);
+            fill(Rect { x: r.x - self.u, w: 2.0 * self.u, ..r }, lead()[2], 0.0);
         }
         for p in &near {
             for q in p.laid.rows.iter().flat_map(|r| &r.pieces).chain(&p.laid.bullet).chain(p.laid.said.iter().map(|q| &q.1)) {
@@ -1316,7 +1397,7 @@ impl Page {
             for y in clip(r.y - top, high)..clip(r.y + r.h - top, high) {
                 for p in px[(y * w + clip(r.x, w)) * 4..(y * w + clip(r.x + r.w, w)) * 4].chunks_exact_mut(4) {
                     let ink = ((p[0].max(p[1]).max(p[2]) as f64 - 60.0) / 140.0).clamp(0.0, 1.0);
-                    for (v, (on, off)) in p.iter_mut().zip([(BG.0, LEAD[2].0), (BG.1, LEAD[2].1), (BG.2, LEAD[2].2)]) {
+                    for (v, (on, off)) in p.iter_mut().zip([(BG.0, lead()[2].0), (BG.1, lead()[2].1), (BG.2, lead()[2].2)]) {
                         *v = (on as f64 * ink + off as f64 * (1.0 - ink)) as u8;
                     }
                 }
@@ -1335,7 +1416,7 @@ impl Page {
         // SAFETY: a line and a context, both alive.
         unsafe { q.ct.draw(ctx) };
         if q.rainbow {
-            let k: Vec<f64> = LEAD.iter().flat_map(|c| [c.0 as f64 / 255.0, c.1 as f64 / 255.0, c.2 as f64 / 255.0, 1.0]).collect();
+            let k: Vec<f64> = lead().iter().flat_map(|c| [c.0 as f64 / 255.0, c.1 as f64 / 255.0, c.2 as f64 / 255.0, 1.0]).collect();
             let at = [0.0, 0.4, 0.8];
             // SAFETY: three colours of four numbers, and three places.
             let g = unsafe { CGGradient::with_color_components(Some(&self.space), k.as_ptr(), at.as_ptr(), 3) };

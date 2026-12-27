@@ -34,6 +34,8 @@ A list, a quote or a block of code goes on by itself when you press Enter or `o`
 
 `md-editor -R notes.md` opens a page to read and comment. `j` and `k` go from paragraph to paragraph, two clicks on a line comment on it, and `q` closes. No key changes the page. `i` goes on to editing, and Escape comes back when all is saved. With `-M` in place of `-R` it stays only to read.
 
+Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff && md-editor -R tmp/a.diff`. A comment in a diff names the file that has changed and its line.
+
 ## Your files are safe
 
 - A save is whole or not at all, and changes only what you changed.
