@@ -10,13 +10,13 @@ The trial copied two files from ph view on 25 December and wrote the rest anew. 
 
 | | ph view | The editor trial | Still the same |
 |---|---|---|---|
-| All code | 2385 lines in 10 files | 2092 lines in 5 files | about 350 |
+| All code | 2385 lines in 10 files | 2092 lines in 5 files | 599 |
 | Colours for code, [code.rs](spikes/one-page/src/code.rs) | 77 | 77 | all |
-| Talking to the terminal, [term.rs](spikes/one-page/src/term.rs) | 246 | 230 | 153 |
-| Laying out and drawing the page | 721, in [md.rs](view/src/md.rs) and [page.rs](view/src/page.rs) | 902, in [page.rs](spikes/one-page/src/page.rs) | 78 |
-| Keys and the screen | 768, in [pager.rs](view/src/pager.rs) | 623, in [main.rs](spikes/one-page/src/main.rs) | 33 |
+| Talking to the terminal, [term.rs](spikes/one-page/src/term.rs) | 246 | 230 | 227 |
+| Laying out and drawing the page | 721, in [md.rs](view/src/md.rs) and [page.rs](view/src/page.rs) | 902, in [page.rs](spikes/one-page/src/page.rs) | 174 |
+| Keys and the screen | 856, in [pager.rs](view/src/pager.rs) and [main.rs](view/src/main.rs) | 623, in [main.rs](spikes/one-page/src/main.rs) | 121 |
 
-So the roots are the same and the trunk is not. The part that matters most, the one that lays out the page, shares one line in ten. The reason is not neglect. ph view knows for each paragraph the line of the file where it starts. The editor knows for each letter its exact place in the file, and it can show and hide the marks. That is another way to hold a page, not a variant of the first.
+So the roots are the same and the trunk is not. The two copied files are still almost as they were: 304 of their 307 lines. All else was written anew: of the editor's 1785 other lines, 295 are the same, about one in six. Most of those are short lines, such as a closing brace, that any two programs share. Only 50 of them have 12 letters or more. The reason is not neglect. ph view knows for each paragraph the line of the file where it starts. The editor knows for each letter its exact place in the file, and it can show and hide the marks. That is another way to hold a page, not a variant of the first.
 
 They also move apart further each day: ph view changed by 339 new lines today alone.
 
@@ -39,7 +39,7 @@ They also move apart further each day: ph view changed by 339 new lines today al
 
 **To build:** about 25 lines in ph view, about 25 in ph, a test and five lines in the skill for agents. In the editor: start at a line, about 10 lines. ph view can already hand its window to another program and take it back: that is in its code since today for `Tab`, in [term.rs](view/src/term.rs), and not in your build yet. ph view learns no more of the editor than "a command to run", so it still knows nothing of ph.
 
-**To keep:** two drawers. A change of the look is made twice, and the 350 same lines stay copied.
+**To keep:** two drawers. A change of the look is made twice, and the 600 same lines stay copied.
 
 **Lost:** the page jumps a little when you press `e`. A table turns into its plain text, a diagram into its source. Your comments in the editor look like those in the reader only if we keep them so by hand.
 
@@ -96,7 +96,7 @@ Option 1, and the editor gets a switch `--read`, about 20 lines: nothing can be 
 
 ## What I ran, what I only read, and what nobody knows
 
-- **Ran:** the count, with [count.py](spikes/ph-view-and-the-editor/count.py). "The same" is a line of 12 letters or more that stands word for word in the other program, so it is a little low for lines that were only renamed. And start and memory, with [measure.py](spikes/ph-view-and-the-editor/measure.py): each program 7 times through a stand-in for Ghostty, the middle value. The time is until the last piece of the first page is sent. The Mac was very busy, so the times are too high for both. ph view was your installed build of 26 December, the editor the trial of today.
+- **Ran:** the count, with [count.py](spikes/ph-view-and-the-editor/count.py). It leaves out empty lines and comments, and puts each pair of files through `diff`: "the same" is what `diff` does not mark as changed. A first count took only lines of 12 letters or more, and gave 350 in place of 599. That was too low for the copied files. And start and memory, with [measure.py](spikes/ph-view-and-the-editor/measure.py): each program 7 times through a stand-in for Ghostty, the middle value. The time is until the last piece of the first page is sent. The Mac was very busy, so the times are too high for both. ph view was your installed build of 26 December, the editor the trial of today.
 - **Asked:** the session that owns ph view. Nothing planned there collides with an `e` that hands the window to an editor: no move of its drawer into a part of its own, and no cursor in the page. `Tab` is taken. A change to how a selection is copied is in work there this hour, so the `e` is built after that lands.
 - **Read only:** ph view's code and decisions, how ph opens it and waits, the trial and its proposal. All numbers of lines to build are worked out from that, not measured.
 - **Nobody knows:** how the jump on `e` feels. Whether you can read all day with Vim's keys. Whether `e` is free in your hands: it is free in ph view's code.
