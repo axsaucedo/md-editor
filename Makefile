@@ -6,13 +6,14 @@ BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 TRY := $(HERE)/tmp/try
 
-.PHONY: help build run try test neovim install clean
+.PHONY: help build run try test neovim speed install clean
 help:
 	@echo "make run FILE=page.md    edit a file"
 	@echo "make try                 try it on a copy of a sample, PAGE=page.md for a copy of another one"
 	@echo "make build               target/release/md-editor"
-	@echo "make test                all checks, about two minutes"
+	@echo "make test                all checks, about three minutes"
 	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
+	@echo "make speed               from a key to the finished screen"
 	@echo "make install             put md-editor into ~/.local/bin"
 
 # Our Vim engine as it was at this commit, with what Markdown needs, until it has that itself.
@@ -42,11 +43,15 @@ test: build
 	@python3 $(HERE)/tests/terminal.py
 	@python3 $(HERE)/tests/safety.py
 	@python3 $(HERE)/tests/random_keys.py 60 1
+	@python3 $(HERE)/tests/round_trip.py $(HERE)
 
 # How the engine's project asks Neovim, borrowed as it was at that commit.
 neovim: build
 	@git -C $(VIM) archive $(VIM_AT) check/nvim.py check/options.vim | tar -x -C $(HERE)/tmp
 	@python3 $(HERE)/tests/neovim.py $(A)
+
+speed: build
+	@python3 $(HERE)/tests/speed.py
 
 install: build
 	@mkdir -p $(HOME)/.local/bin && install $(BIN) $(HOME)/.local/bin/md-editor
