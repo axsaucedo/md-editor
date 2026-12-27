@@ -20,6 +20,8 @@ Accepted on 2026-12-27: "build now nd use the learnings".
 | `src/disk.rs` | whole saves, words that are not saved, changes by others |
 | `src/screen.rs`, `src/term.rs` | the terminal |
 
+**Reading and editing are one program.** A locked page has the same layout, the same comments and the same keys to move. Which keys it lets through is a list in `App::read`, and all else is refused, with the rest of its command. Comments are boxes in the page itself, under their line.
+
 **Safety.** A save goes into a file beside the page, which then takes its place. Words that are not saved are written to `~/.local/state/md-editor` before the key is on the screen, one file for each running program, with a lock that ends with it.
 
 **Open:** which of the three ways to show the marks stays. `Tab` switches.

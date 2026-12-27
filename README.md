@@ -2,11 +2,12 @@
 
 A Markdown editor for the terminal. The page looks finished while you edit it, and the keys are Vim's. The name is a working name.
 
-![A page with a comment and a link](.github/adrs/001-markdown-editor/research/spikes/pictures/comment-and-link.png)
+![A page with a comment and a link](.github/adrs/001-markdown-editor/research/spikes/pictures/reading.png)
 
 ```sh
 make run FILE=notes.md    # build it and open a file
 make try                  # try it on a copy of a sample page
+make try-read             # the same, opened to read and comment
 make install              # put md-editor into ~/.local/bin, then: md-editor notes.md
 ```
 
@@ -18,16 +19,20 @@ Vim's keys, from our own engine [rustvim](https://github.com/axsaucedo/rustvim).
 
 | Key | What it does |
 |---|---|
-| `j` `k` | go by the rows you see. `:Rows` switches to whole lines, as in Vim |
-| Enter | on a link opens it, on a selection writes a comment, on a comment changes it. An empty comment goes away |
+| `j` `k` | go by the rows you see |
+| Enter | writes a comment on the line or on what is selected, or changes the one that is there. An empty comment goes away, and `Ctrl-U` empties it. On a link it opens that |
 | Backspace | goes back to the page that a link came from |
-| `]l` `[l` | the next and the last link. `gx` opens one too |
+| `]l` `[l` | the next and the last link |
 | `]c` `[c` | the next and the last comment |
 | `"+y` `"+p` | the clipboard of the Mac |
 | Tab | in normal mode: the three ways to show the marks. In a list while typing: one step in, Shift+Tab one step out |
-| Mouse | click on a link or a box of a task, drag to select, two clicks for a word, three for a line |
+| Mouse | click on a link, a comment or the box of a task, drag to select, two clicks for a word, three for a line |
 
 A list, a quote or a block of code goes on by itself when you press Enter or `o`, and an empty item ends it.
+
+## Reading
+
+`md-editor -R notes.md` opens a page to read and comment. `j` and `k` go from paragraph to paragraph, two clicks on a line comment on it, and `q` closes. No key changes the page. `i` goes on to editing, and Escape comes back when all is saved. With `-M` in place of `-R` it stays only to read.
 
 ## Your files are safe
 
@@ -38,7 +43,7 @@ A list, a quote or a block of code goes on by itself when you press Enter or `o`
 
 ## What it does not do yet
 
-- Tables, diagrams and pictures show as their plain text. You can edit them.
+- Diagrams and pictures show as their plain text. A table is drawn, and turns into its text while the cursor is in it.
 - `:d`, `:g`, `Ctrl-A` and `Ctrl-X` are missing, and `Ctrl-O` sometimes lands beside the place where Vim goes. They are being added to rustvim.
 - One page at a time, and no settings.
 

@@ -6,10 +6,11 @@ BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 TRY := $(HERE)/tmp/try
 
-.PHONY: help build run try test neovim speed install clean
+.PHONY: help build run try try-read test neovim speed install clean
 help:
 	@echo "make run FILE=page.md    edit a file"
 	@echo "make try                 try it on a copy of a sample, PAGE=page.md for a copy of another one"
+	@echo "make try-read            the same, opened to read and comment: i edits, Escape goes back"
 	@echo "make build               target/release/md-editor"
 	@echo "make test                all checks, about three minutes"
 	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
@@ -34,13 +35,17 @@ try: build
 	@[ ! -d $(TRY) ] || mv $(TRY) $(HERE)/tmp/tried-$$(date +%m%d-%H%M%S)
 	@mkdir -p $(dir $(TRY)$(abspath $(PAGE))) && cp $(abspath $(PAGE)) $(TRY)$(abspath $(PAGE))
 	@[ ! -f $(basename $(abspath $(PAGE))).notes.txt ] || cp $(basename $(abspath $(PAGE))).notes.txt $(TRY)$(basename $(abspath $(PAGE))).notes.txt
-	@TRY=$(TRY) $(BIN) $(TRY)$(abspath $(PAGE))
+	@TRY=$(TRY) $(BIN) $(HOW) $(TRY)$(abspath $(PAGE))
 	@echo "Your copy is $(TRY)$(abspath $(PAGE))"
 	@echo "Your comments are beside it, in $(notdir $(basename $(PAGE))).notes.txt"
+
+try-read:
+	@$(MAKE) --no-print-directory -f $(HERE)/Makefile try HOW=-R PAGE=$(if $(filter file,$(origin PAGE)),$(HERE)/.github/adrs/001-markdown-editor/research/ph-view-and-the-editor.md,$(PAGE))
 
 test: build
 	@python3 $(HERE)/tests/lists.py
 	@python3 $(HERE)/tests/terminal.py
+	@python3 $(HERE)/tests/locked.py
 	@python3 $(HERE)/tests/safety.py
 	@python3 $(HERE)/tests/random_keys.py 60 1
 	@python3 $(HERE)/tests/round_trip.py $(HERE)

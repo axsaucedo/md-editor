@@ -64,7 +64,7 @@ fn typed(s: &str) -> Vec<String> {
 fn main() {
     let mut args = std::env::args().skip(1);
     let (mut file, mut keys, mut shot, mut out, mut each, mut marks) = (None, None, None, None, false, Marks::One);
-    let (mut trace, mut lines, mut notes) = (false, false, None);
+    let (mut trace, mut lines, mut notes, mut read, mut fixed) = (false, false, None, false, false);
     let (mut cols, mut rows, mut line) = (100, 40, 1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -74,6 +74,10 @@ fn main() {
             "--each" => each = true,
             // The file for the comments, as ph view has it.
             "--notes" => notes = args.next().map(PathBuf::from),
+            // As vim -R: only to read, until one types.
+            "-R" => read = true,
+            // As vim -M: and i does not go on to editing.
+            "-M" => (read, fixed) = (true, true),
             "--trace" => trace = true,
             "--lines" => lines = true,
             "--marks" => marks = match args.next().as_deref() {
@@ -87,7 +91,7 @@ fn main() {
         }
     }
     let Some(file) = file else {
-        eprintln!("md-editor [+LINE] FILE\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --marks one|paragraph|typing --notes FILE");
+        eprintln!("md-editor [-R | -M] [+LINE] FILE\n\n-R opens it to read and comment, and i goes on to editing. -M opens it only to read and comment.\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --marks one|paragraph|typing --notes FILE");
         std::process::exit(2);
     };
     let (disk, text) = disk::Disk::open(file).unwrap_or_else(|e| {
@@ -95,7 +99,7 @@ fn main() {
         std::process::exit(1)
     });
     let Some(keys) = keys else {
-        if let Err(e) = screen::run(disk, text, notes, line) {
+        if let Err(e) = screen::run(disk, text, notes, line, read, fixed) {
             eprintln!("{e}");
             std::process::exit(1);
         }
@@ -105,6 +109,7 @@ fn main() {
     let mut a = App::new(disk, text, size, notes);
     a.marks = marks;
     a.by_row = !lines;
+    (a.locked, a.reader, a.fixed) = (read, read, fixed);
     a.show();
     let (mut times, mut hidden, mut beside, mut strips) = (vec![], 0, 0, HashMap::new());
     for k in typed(&keys) {
@@ -128,9 +133,11 @@ fn main() {
             println!("=\t{}\t{} {}\t{}\t{:.0}", a.ed.mode().replace('\u{16}', "^V"), a.ed.cursor().0, a.ed.cursor().1, text, a.page.height);
         }
         times.push(t.elapsed().as_secs_f64() * 1000.0);
-        let bare = a.marks == Marks::Typing && !a.insert();
+        let bare = a.way() == Marks::Typing && !a.insert();
         // While a command waits for more the cursor is where it was, and in a line without letters anywhere.
         let seen = if bare { a.seen() || a.ed.recording().is_some() } else { a.page.find(a.cursor()).is_some_and(|c| c.2) };
+        // On a line as a whole the cursor is not shown.
+        let seen = seen || over.cursor.is_none();
         hidden += !seen as usize;
         // From the place in the file to the page and back is the same place. Marks in the margin are passed over,
         // and so are the place behind a line and the spaces before it.
@@ -140,13 +147,21 @@ fn main() {
         let (line, byte) = a.ed.cursor();
         let text = &a.ed.lines()[line - 1];
         let behind = byte >= text.len() || text[..byte].trim_matches([' ', '>']).is_empty() || lists::lead(text).is_some_and(|l| byte < l.words);
-        let off = seen && !margin && !behind && !(bare && a.page.near(a.cursor(), a.cursor() - byte, a.cursor() - byte + text.len()).is_none()) && back != Some(a.cursor());
+        let off = seen && over.cursor.is_some() && !margin && !behind && !(bare && a.page.near(a.cursor(), a.cursor() - byte, a.cursor() - byte + text.len()).is_none()) && back != Some(a.cursor());
         beside += off as usize;
         if off {
             println!("{k:?} {} {:?} at {} comes back as {back:?} in {:?}", a.ed.mode(), a.ed.cursor(), a.cursor(), a.ed.lines()[line - 1]);
         }
         if each || !seen {
             println!("{k:?} {} {:?} {} laid {} in {:.1} ms, {drawn} strips, {:.1} ms{}", a.ed.mode(), a.ed.cursor(), a.ed.unfinished_command(), a.page.anew, laid.as_secs_f64() * 1000.0, times[times.len() - 1], if seen { String::new() } else { format!("  HIDDEN {:?}", &a.ed.lines()[a.ed.cursor().0.saturating_sub(3)..(a.ed.cursor().0 + 2).min(a.ed.lines().len())]) });
+        }
+        if read && a.ed.text() != a.saved && a.locked {
+            println!("changed by key {} {k:?}", times.len());
+            read = false;
+        }
+        if read && !a.locked {
+            println!("unlocked by key {} {k:?}", times.len());
+            read = false;
         }
         if a.quit {
             break;

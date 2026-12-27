@@ -1,105 +1,96 @@
-# ph view and the editor: how they belong together
+# One reader for ph view, ph edit and the board
 
-**Two commands, and the names stay whatever program is behind them: `ph view FILE` is a page that cannot be changed, `ph edit FILE` is one that can.** Today ph view is behind the first and the editor behind the second. When the editor has tables, it can be behind both, and you and the agents notice nothing but one look. That answers your three wishes at once: ph view and ph edit, the locked editor in place of ph view, and links that work alike in both.
+**One program, now.** `ph view` opens a page to read and comment, `ph edit` opens the same page to change it, and the board is a list in front of it. You move and comment alike in all three. The trial of it is ready: it is the Markdown editor with a lock.
 
-**Can the locked editor replace ph view completely?** Yes. Not today: about 700 lines are missing, and tables are the first that count.
+```sh
+make -C md-editor try-read
+```
 
-Your words are in [the notes of 27 December](../notes/ph-view-and-comments.txt). Nothing here is built.
+![Reading: the line you are at, and a comment under its line](spikes/pictures/reading.png)
 
-## The options
+It opens a copy of this page. `j` and `k` move, Enter comments, `i` edits, and Escape goes back to reading once you have saved with `:w`. A copy, so nothing you do there changes this page.
 
-| | You see | Cost | Lost |
-|---|---|---|---|
-| **1. Two commands, one program later.** What I would take | `ph view` and `ph edit`, `e` goes from one to the other. Later no jump | About 85 lines now, about 700 when tables come | 35 of those lines, thrown away later |
-| **2. Two programs for good** | The same, and the jump stays | About 85 lines | Each change of the look is made twice, for ever |
-| **3. The editor replaces ph view now** | One page, locked or not | About 700 lines before you can use it for the day | Time, and tables and diagrams until they are built |
-| **4. Two programs on one shared drawer** | As 1, without the jump | More than 3 | Three parts to keep in place of one, for the same look |
+## Why not faster
 
-Option 1 begins as option 2 and ends as option 3, and you can stop at any step.
+**It can be faster, and I take that way.** The step in between is gone: no `e` in the old `ph view`, and no 35 lines that are thrown away later.
 
-## What you see and press
+One reason holds against changing over this minute: `ph view` also shows code, diffs, pictures and diagrams, and the new one does not yet. Agents show you such pages every day, and they would be worse from one hour to the next.
 
-The keys are the same before and after the change of program. That is the point of keeping the two names. Only `Enter` for a comment is new to ph view.
+## What is built in which order
+
+| Step | Lines | State |
+|---|---|---|
+| Reading, comments under their line, links, following a file that changes | about 450 | **in the trial** |
+| Tables. One turns into its text while you edit in it | about 150 | **in the trial** |
+| 1. Code and diffs, with a comment on any line of them. The colours of your theme | about 90 | next |
+| 2. Pictures and diagrams, with our own diagram engine as it is | about 300 | |
+| 3. A page printed into the terminal, as `cat` does | about 120 | |
+| 4. `ph view` and `ph edit` start this program, and the old one is deleted | about 50 in ph | needs p8 |
+| 5. The board opens its entries in it, and its own copy is deleted | about 20 here | needs phantom-board |
+
+The lines for what is not built are estimates from reading `ph view`. Each step can be used when it is there.
+
+**What is thrown away:** all of `ph view` as it is today, 2887 lines, and the copy of it in the board, about 1460 lines. There is no setting that brings the old one back.
+
+## One way for each thing
+
+The same keys everywhere: in `ph view`, in `ph edit` and in an entry of the board.
 
 | You want | You press |
 |---|---|
-| Read a page | `ph view plan.md`, or an agent opens it for you |
-| Comment | Select, then `Enter`. While the page is locked `c` does it too, as today. While you edit, `c` is Vim's "change" |
-| Start to edit what you read | `e`. The cursor is where you were reading |
-| Save, and go back to reading | `:w`, then `:q`. The page shows what you saved |
-| Close | `q` |
-| Edit from the start | `ph edit plan.md`. `:q` closes |
-| Follow a link, and come back | Enter or a click on it, Backspace. To another Markdown page too. The same in both |
+| Move | `j` `k` and Vim's other keys, or the wheel. While you read, one step is a whole paragraph, item or row of a table |
+| Comment on the line | Enter. Click it twice with the mouse |
+| Comment on some words | `v` and Enter, or drag and Enter |
+| Change a comment | Enter on its line, or click it |
+| Remove a comment | Enter, `Ctrl-U`, Enter: an empty one is gone |
+| Next comment, next link | `]c`, `]l` |
+| Open a link, and come back | Enter on it or a click, Backspace |
+| Edit, and go back to reading | `i`, then `:w` and Escape |
+| Close | `q`, and `:q` while you edit |
 
-**Behind it, now:** `e` hands the window to the editor, and `:q` gives it back to ph view. ph view can do that since today, for `Tab`. You see a small jump: a table turns into its text.
+**Enter and not `c` for a comment,** although you liked `c` on the board: while you edit, `c` is Vim's "change", so it cannot mean the same everywhere. Enter can. **`i` and not `e` to edit,** since `e` is Vim's "end of the word", and `i` is what you press to type anyway.
 
-**Behind it, later:** it is one program. `e` unlocks the page and `:q` locks it again. No jump.
+## Which files, and which may be edited
 
-**When locked,** the reader's keys are free, since nothing can be changed: `c` comments, `q` closes, `space`, `d` and `u` page. Only `b` stays Vim's "a word back", with `Ctrl-B` for a page back.
+| | `ph view FILE` | `ph edit MARKDOWN_FILE` |
+|---|---|---|
+| Markdown | the page | the page, open to edit |
+| Code and other text | with its colours, comments too | says that it is for Markdown, and opens nothing |
+| A diff | `ph view --diff REF`, comments too | no |
+| HTML, pictures alone | open outside of ph, as today | no |
 
-## What an agent does
+**`i` does nothing** in code, in diffs, in entries of the board, and in a file that you may not write. For any other page an agent can say so with `ph view --fixed`, for example when it goes on writing the page itself. **All other Markdown can be edited with `i`,** because you asked to go from reading to editing.
 
-```sh
-ph edit docs/plan.md --json     # prints {"pane":"p7","notes":"/path/notes/plan-1.txt"}
-ph wait p7 --state closed
-```
+For an agent all stays one command and one file: `ph view` or `ph edit` prints the pane and the file for the notes, and that file appears when you close. It has your comments, and a line that says if you changed the page.
 
-The same two lines as for `ph view` today, so an agent learns nothing new. When you close, the notes file appears:
+## The 2D engine, and what a text engine is
 
-```
-docs/plan.md:14: too long, cut this in two
-    > The daemon owns every pane, and so
-edited: /path/notes/plan-1-before.md
-```
+**Pages of text do not need the 2D engine, and I would take it out of all three.** It draws scenes: shapes, light and movement. For text it lacks what a page is made of: a text with several styles in it, italics, tables, and to know which letter you point at. It can be taught that, and I tried it for one paragraph. It was as fast after two changed lines, but took 120 MB in place of 14.
 
-Your comments are in ph view's form, which the trial writes already. The last line is new: it says that you changed the page, and where a copy from before is. The agent compares the two. Without it the agent has only git, and not every file is in git. `no notes` and `closed early` stay as they are. The same line appears after `ph view` if you pressed `e` there.
+**A text engine** breaks words into lines, knows for each letter where it stands and which letter of the file it is, and draws only the lines that changed. **We have one already: it is in the editor,** about 1300 lines.
 
-**An agent rewrites the file while you have it open.** A page you only read follows the file. One you changed refuses to save over it, and `:e!` takes the new one. The skill tells agents not to write a page they opened for editing.
+| | What it is for | |
+|---|---|---|
+| The drawer of the editor | Markdown and code, to read and to edit | **stays, for all three** |
+| The drawer of `ph view`, and its copy in the board | The same, to read only: it knows from which line of the file a word is, and not from which letter, so it cannot edit | goes |
+| `page-engine` | Web pages: it lays out HTML and CSS. It draws nothing yet, and knows no Markdown | goes on by itself, for HTML |
+| `engine-2d` | The map of agents, the timeline, anything that moves | goes on by itself, for scenes |
 
-## What it costs, and the order
+**What we give up without it:** scrolling by pixels. A page moves by rows of the terminal.
 
-Worked out from reading the code, not measured.
+## The board
 
-1. **The first version, with comments and links.** Approved, being built.
-2. **`ph edit`.** About 50 lines in ph, with the copy from before, a test and six lines in the skill. ph learns of the editor what it knows of ph view: a program, a file, a line, where the notes go.
-3. **`e` in ph view.** About 35 lines. This is the only part that is thrown away later. It is what you asked for first, "move from a viewer to an editable", so I would build it.
-4. **The editor learns what only ph view can:**
+The board stays a program of its own: the list, yes or no, and sending. An entry opens in the reader, in the same window, and cannot be edited. Your comments come back to the board as a file. The board's session agrees with this split. How `y`, `n` and sending work from inside an entry is still to be settled with it, and nothing of this step is built.
 
-| | Lines |
-|---|---|
-| The lock, and the reader's keys in it | about 40 |
-| Follow a file as it changes | about 60 |
-| The colours of your ph theme | about 20 |
-| Tables | about 150 |
-| Pictures | about 35 |
-| Mermaid diagrams, with our own small diagram engine as it is | about 260 |
-| Print a page as `cat` does | about 120 |
-| The phantom's panel, and the look of a selection in ph | about 50 |
-| ph view's tests: 14 pictures, 974 lines, 23 workflows of ph | not counted |
+## What I would like you to say
 
-5. **The change of program,** when tables and pictures are there. `ph view` starts the editor locked. ph view stays installed, and one setting brings it back. Diagrams and print can come before or after, as you miss them.
-6. **You read in it for a week.** Then ph view's 2869 lines go.
+1. **May step 4 replace `ph view` as soon as steps 1 to 3 are done and its tests pass?** Steps 1 to 3 I go on with now, since they change only the trial.
+2. **Do the marks of Markdown show only while you type?** That is what I would keep, since then nothing on the page moves until you type. The other two ways go, and `Tab` with them.
 
-**A table in a page you edit** is the open question. The simplest rule: it is drawn as a table, and turns into its text while the cursor is in it, as the marks do. Nobody has tried it.
+![A table while you edit in it](spikes/pictures/table-as-text.png)
 
-**ph is about to be public.** Until step 5 it ships ph view as today, so nothing gets worse. After it, ph depends on the editor and on our Vim engine, which must be published first.
+## What I ran, and what nobody knows
 
-## Why the one that stays is the editor
-
-The trial copied two files from ph view on 25 December and wrote the rest anew. Counted with `diff`, without empty lines and comments:
-
-| | ph view | The trial | The same |
-|---|---|---|---|
-| All code | 2385 | 2092 | 599 |
-| The two copied files, [code.rs](../../../../src/code.rs) and [term.rs](../../../../src/term.rs) | 323 | 307 | 304 |
-| The page, [page.rs](../../../../src/page.rs) against [md.rs](view/src/md.rs) | 721 | 902 | 174 |
-| Keys and the screen, [main.rs](../../../../src/main.rs) against [pager.rs](view/src/pager.rs) | 856 | 623 | 121 |
-
-ph view knows for each paragraph the line where it starts. The editor knows for each letter its place in the file. So the reader cannot learn to edit, and the editor can learn to read. Start and memory are alike: 63 ms and 21 MB against 60 ms and 18 MB on 104 lines, 239 ms and 34 MB against 209 ms and 36 MB on 503 lines.
-
-## What I ran, what I only read, and what nobody knows
-
-- **Ran:** the count, with [count.py](spikes/ph-view-and-the-editor/count.py). Start and memory, with [measure.py](spikes/ph-view-and-the-editor/measure.py): 7 starts each through a stand-in for Ghostty, the middle value, on a very busy Mac, so both times are too high. ph view was your installed build of 26 December, the editor the trial before comments.
-- **Asked:** the session that owns ph view. Nothing planned there collides with `e`. `Tab` is taken.
-- **Read only:** ph view's code and decisions, how ph opens it and waits, and the trial with comments, which is not committed yet. I have not seen the links of the trial.
-- **Nobody knows:** whether you can read all day with a cursor in the page. How a table feels that opens into its text. What the tests cost to carry over. Whether `ph edit` is a name that is free: I found no such command in ph.
+- **Ran:** 200 runs of 150 commands of Vim each on pages that are only read. Nothing in them changed. The first runs found four ways around the lock, and they are closed. Moving, commenting, links, going to edit and back, all through a real terminal line. The numbers of the 2D engine are from [the second spike](spikes/engine-2d.md).
+- **Only read, not run:** what `ph view` can do that this cannot, and the state of `page-engine`.
+- **Nobody knows:** how it feels to read in it for a day, and how your real window shows it. I have seen its pictures and not your screen.

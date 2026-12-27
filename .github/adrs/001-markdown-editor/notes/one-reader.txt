@@ -1,0 +1,18 @@
+From ~/.ph/phantom/briefs/one-reader.md, 27 December 2026. The words in quotes are the owner's, the rest is from the phantom.
+
+## What the owner said, after trying the board made from ph view (look-terminal)
+
+> "this was quite buggy, but i really liek the format. So i really like that you can have a diff navigation and you can comment like that. Maybe that's he answer. SO maybe when markdown editor isopened in view only mode, this is what it looks like. i.e. ph view. and when it is opened in read mode it has similar interface. and hten ph edit would open on edit mode. But maybe combination of both, howevre i dont know if we're overcompicating because i guess that means we'd have to have 2d engine for one and then open editor for the othr. run a spike. I mean this one is quite buggy but the vim bindings to navigate jk and add commends and edit comments is so nice."
+
+On which look: "i like the editor and navigation of the latter. one thing that we may still cosnider is ones where they are clear yes/no decisions like approvals right? That could be a full yes/no from the overall click. or such."
+
+On a real day with it: "yes, but keen to address this point abot the ph view and the markdown. as here i am starting ot see that there's sucha n overlap of those two. the ph view and the markdown editor. So i want us ot also have a clear decision here. propose."
+
+## Added at 13:58 UTC: the owner's comments on the options page
+
+- **No 2D engine in it is not decided:** "is this alredy decided? question here is whether there is something missin g in our 2d engine forthis, or whether we need a diff kind of engine. like a text engine." And: "i am also interested on how its possile to lso remove the 2d eng too". So the proposal answers plainly: what the 2D engine lacks for pages of text, what a text engine is, and whether we have one already: the drawer of `ph view`, yours, and `page-engine`, which lays out pages for the terminal and gets finished tonight. One of them has to be the one that stays.
+- **Faster:** "ok but we can move faster. Question is why not just go for faster one sooner? need to understand why not". So look again at replacing `ph view` with the locked editor straight away, without the 35 lines that are thrown away later. Do that, unless there is a reason that holds, and then say it in two sentences. The parts from `ph view` that are missing: "sounds reasonable". In steps: "let's do it indeed in chunks". A table that turns into its text under the cursor: "ok".
+- **Simpler:** "ok but let's def also simplify the intrface. only one way of doing things and simplify these to things that are needed." So one key for each thing, the same everywhere, for the owner and for agents.
+- **Not every page may be edited:** "ok but not always shoudl be editable right?" So a page can be opened so that `e` does nothing, and the proposal says which pages are so by default.
+- **Which files:** "ok but area we saying it is going to be FILE, or are we talking MARKDOWN_FILE". `ph view` opens code and diffs today too. Say what `ph view` and `ph edit` do with each kind of file.
+- **No care for what was before:** "all is pre 1.0 so let's NOT worry at ALL about breakign changes. do them eagery." and "Do not keep back compat, and do not document 'how things used to work'; keeep only ssot as current and make drastic changes eagerly." So no setting that brings the old `ph view` back, and no old names or keys beside the new ones.
