@@ -1,14 +1,14 @@
-# The same keys go into Neovim 0.11.5 and into the page of spike 1, on copies of real Markdown files. After
+# The same keys go into Neovim 0.11.5 and into md-editor, on copies of real Markdown files. After
 # every key the text, the mode and the place of the cursor must be the same. A run ends where they part, and
 # the command that did it is counted. Neovim has its own settings for Markdown: four blanks and no tabs.
-#   make compare A="RUNS SEED PAGE..."
+#   make neovim A="RUNS SEED PAGE..."
 import collections, pathlib, random, subprocess, sys
 
-here = pathlib.Path(__file__).resolve().parent
+here = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(here / "tmp/check"))
 import nvim
 
-ONE = here.parent / "one-page/target/release/one-page"
+ONE = here / "target/release/md-editor"
 SETS = "set expandtab tabstop=4 shiftwidth=4 softtabstop=0"
 KINDS = {
     "move": "h j k l w b e ge W B E gE 0 ^ $ gg G { } ( ) % + - _ 3j 2k 5l 4w 2b 3e 12G 7| fe Fa to Ta ; , * # n N g_ ma'a \x60a \x60\x60 '' <C-o> <C-i> <BS> <Space> <CR>".split(),
@@ -24,7 +24,7 @@ KINDS = {
 }
 WEIGHT = {"move": 9, "change": 7, "type": 3, "copy": 3, "select": 3, "search and :": 2, "macro": 1, "own: lists": 1}
 runs, seed = int(sys.argv[1]) if len(sys.argv) > 1 else 60, int(sys.argv[2]) if len(sys.argv) > 2 else 1
-pages = sys.argv[3:] or [str(here.parent / "one-page/page.md")]
+pages = sys.argv[3:] or [str(here / "sample/page.md")]
 same, parted, keys_same = collections.Counter(), collections.defaultdict(list), 0
 ed = nvim.Nvim(fresh=True)  # a new one for each run, so that nothing is left from the one before
 

@@ -1,8 +1,8 @@
 # What only a terminal has: the mouse, a paste, the line at the bottom, and saving. Through a real pty.
-#   python3 hands.py
+#   python3 tests/hands.py
 import fcntl, os, pathlib, pty, re, select, shutil, struct, termios, time
 
-here = pathlib.Path(__file__).resolve().parent
+here = pathlib.Path(__file__).resolve().parent.parent
 bad = 0
 notes, opened = here / "tmp/hands.notes.txt", here / "tmp/opened.txt"
 said = lambda p=notes: p.read_text() if p.exists() else ""
@@ -25,7 +25,7 @@ def session(name, text, steps):
     pid, fd = pty.fork()
     if pid == 0:
         time.sleep(0.2)
-        os.execv(here / "target/release/one-page", ["one-page", str(f)])
+        os.execv(here / "target/release/md-editor", ["md-editor", str(f)])
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 1600, 24 * 33))
     seen = b""
 

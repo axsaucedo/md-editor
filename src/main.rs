@@ -1,0 +1,169 @@
+// md-editor: the finished page of a Markdown file, edited with Vim's keys.
+mod app;
+mod code;
+mod comments;
+mod field;
+mod lists;
+mod page;
+mod screen;
+mod term;
+
+use app::App;
+use objc2_core_foundation::*;
+use objc2_core_graphics::*;
+use page::Marks;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::Instant;
+use term::{ROWS, Size};
+
+fn png(mut px: Vec<u8>, w: usize, h: usize) -> Option<Vec<u8>> {
+    let space = CGColorSpace::new_device_rgb()?;
+    let data = CFMutableData::new(None, 0)?;
+    // SAFETY: the context reads px, which is that large and lives longer, and the rest are plain calls.
+    unsafe {
+        let ctx = CGBitmapContextCreate(px.as_mut_ptr().cast(), w, h, 8, w * 4, Some(&space), CGImageAlphaInfo::PremultipliedLast.0)?;
+        let image = CGBitmapContextCreateImage(Some(&ctx))?;
+        let to = objc2_image_io::CGImageDestination::with_data(&data, &CFString::from_static_str("public.png"), 1, None)?;
+        to.add_image(&image, None);
+        to.finalize().then(|| data.to_vec())
+    }
+}
+
+/// Keys as Vim writes them, <Esc>, as a terminal sends them.
+fn typed(s: &str) -> Vec<String> {
+    let mut out = vec![];
+    let mut rest = s;
+    while let Some(c) = rest.chars().next() {
+        let known = rest.find('>').filter(|_| c == '<').and_then(|e| {
+            let k = match &rest[1..e] {
+                "Esc" => "\x1b".into(),
+                "CR" => "\r".into(),
+                "BS" => "\x7f".into(),
+                "Tab" => "\t".into(),
+                "S-Tab" => "\x1b[Z".into(),
+                "Del" => "\x1b[3~".into(),
+                "Up" => "\x1b[A".into(),
+                "Down" => "\x1b[B".into(),
+                "Left" => "\x1b[D".into(),
+                "Right" => "\x1b[C".into(),
+                "C-i" => "\x1b[i".into(),
+                n if n.starts_with("C-") && n.len() == 3 => char::from(n.as_bytes()[2] & 31).to_string(),
+                _ => return None,
+            };
+            Some((k, e + 1))
+        });
+        let (k, n) = known.unwrap_or((c.to_string(), c.len_utf8()));
+        out.push(k);
+        rest = &rest[n..];
+    }
+    out
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let (mut file, mut keys, mut shot, mut out, mut each, mut marks) = (None, None, None, None, false, Marks::One);
+    let (mut trace, mut lines, mut notes) = (false, false, None);
+    let (mut cols, mut rows) = (100, 40);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--keys" => keys = args.next(),
+            "--shot" => shot = args.next(),
+            "--out" => out = args.next(),
+            "--each" => each = true,
+            // The file for the comments, as ph view has it.
+            "--notes" => notes = args.next().map(PathBuf::from),
+            "--trace" => trace = true,
+            "--lines" => lines = true,
+            "--marks" => marks = match args.next().as_deref() {
+                Some("paragraph") => Marks::Paragraph,
+                Some("typing") => Marks::Typing,
+                _ => Marks::One,
+            },
+            "--size" => (cols, rows) = args.next().and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).unwrap_or((100, 40)),
+            _ => file = Some(PathBuf::from(a)),
+        }
+    }
+    let Some(file) = file else {
+        eprintln!("md-editor FILE\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --marks one|paragraph|typing --notes FILE");
+        std::process::exit(2);
+    };
+    let text = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        // As in Vim, a name that is not there yet is a new file, which :w writes.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => {
+            eprintln!("{}: {e}", file.display());
+            std::process::exit(1)
+        }
+    };
+    let Some(keys) = keys else {
+        if let Err(e) = screen::run(file, text, notes) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    };
+    let size = Size { cols, rows, cell: (16, 33) };
+    let mut a = App::new(file, text, size, notes);
+    a.marks = marks;
+    a.by_row = !lines;
+    a.show();
+    let (mut times, mut hidden, mut beside, mut strips) = (vec![], 0, 0, HashMap::new());
+    for k in typed(&keys) {
+        let t = Instant::now();
+        a.key(&k);
+        a.show();
+        let laid = t.elapsed();
+        let over = a.over();
+        let high = ROWS * 33;
+        let mut drawn = 0;
+        for n in a.top.div_euclid(ROWS as i64)..=(a.top + a.shown() - 1).div_euclid(ROWS as i64) {
+            let sign = a.page.sign((n as usize * high) as f64, high as f64, &over);
+            if strips.insert(n, sign) != Some(sign) {
+                std::hint::black_box(a.page.strip((n as usize * high) as f64, high, &over));
+                drawn += 1;
+            }
+        }
+        if trace {
+            // What Neovim is asked too, one line for each key.
+            let text = a.ed.lines().join("\n").replace('\\', "\\\\").replace('\n', "\\n");
+            println!("=\t{}\t{} {}\t{}\t{:.0}", a.ed.mode().replace('\u{16}', "^V"), a.ed.cursor().0, a.ed.cursor().1, text, a.page.height);
+        }
+        times.push(t.elapsed().as_secs_f64() * 1000.0);
+        let bare = a.marks == Marks::Typing && !a.insert();
+        // While a command waits for more the cursor is where it was, and in a line without letters anywhere.
+        let seen = if bare { a.seen() || a.ed.recording().is_some() } else { a.page.find(a.cursor()).is_some_and(|c| c.2) };
+        hidden += !seen as usize;
+        // From the place in the file to the page and back is the same place. Marks in the margin are passed over,
+        // and so are the place behind a line and the spaces before it.
+        let row = a.page.find(a.cursor()).map(|c| (c.0, c.1.x));
+        let back = row.and_then(|(row, x)| a.page.at_row(row, x, a.insert()));
+        let margin = row.and_then(|(row, _)| a.page.at_row(row, 0.0, a.insert())).is_some_and(|text| a.cursor() < text);
+        let (line, byte) = a.ed.cursor();
+        let text = &a.ed.lines()[line - 1];
+        let behind = byte >= text.len() || text[..byte].trim_matches([' ', '>']).is_empty() || lists::lead(text).is_some_and(|l| byte < l.words);
+        let off = seen && !margin && !behind && !(bare && a.page.near(a.cursor(), a.cursor() - byte, a.cursor() - byte + text.len()).is_none()) && back != Some(a.cursor());
+        beside += off as usize;
+        if off {
+            println!("{k:?} {} {:?} at {} comes back as {back:?} in {:?}", a.ed.mode(), a.ed.cursor(), a.cursor(), a.ed.lines()[line - 1]);
+        }
+        if each || !seen {
+            println!("{k:?} {} {:?} {} laid {} in {:.1} ms, {drawn} strips, {:.1} ms{}", a.ed.mode(), a.ed.cursor(), a.ed.unfinished_command(), a.page.anew, laid.as_secs_f64() * 1000.0, times[times.len() - 1], if seen { String::new() } else { format!("  HIDDEN {:?}", &a.ed.lines()[a.ed.cursor().0.saturating_sub(3)..(a.ed.cursor().0 + 2).min(a.ed.lines().len())]) });
+        }
+        if a.quit {
+            break;
+        }
+    }
+    times.sort_by(f64::total_cmp);
+    let at = |p: f64| times.get(((times.len() as f64 * p) as usize).min(times.len().max(1) - 1)).copied().unwrap_or(0.0);
+    println!("{} keys, half in {:.1} ms, 95 of 100 in {:.1}, the slowest {:.1}; cursor on something hidden {hidden} times, beside its place {beside} times; {} {:?} {}", times.len(), at(0.5), at(0.95), at(1.0), a.ed.mode(), a.ed.cursor(), a.says);
+    if let Some(f) = out {
+        let _ = std::fs::write(f, a.ed.text());
+    }
+    if let Some(f) = shot {
+        let (w, h) = (cols * 16, a.shown() as usize * 33);
+        let px = a.page.strip((a.top * 33) as f64, h, &a.over());
+        let _ = std::fs::write(f, png(px, w, h).unwrap_or_default());
+    }
+}

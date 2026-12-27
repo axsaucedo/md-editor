@@ -91,9 +91,9 @@ The trial copied two files from ph view on 25 December and wrote the rest anew. 
 | | ph view | The trial | The same |
 |---|---|---|---|
 | All code | 2385 | 2092 | 599 |
-| The two copied files, [code.rs](spikes/one-page/src/code.rs) and [term.rs](spikes/one-page/src/term.rs) | 323 | 307 | 304 |
-| The page, [page.rs](spikes/one-page/src/page.rs) against [md.rs](view/src/md.rs) | 721 | 902 | 174 |
-| Keys and the screen, [main.rs](spikes/one-page/src/main.rs) against [pager.rs](view/src/pager.rs) | 856 | 623 | 121 |
+| The two copied files, [code.rs](../../../../src/code.rs) and [term.rs](../../../../src/term.rs) | 323 | 307 | 304 |
+| The page, [page.rs](../../../../src/page.rs) against [md.rs](view/src/md.rs) | 721 | 902 | 174 |
+| Keys and the screen, [main.rs](../../../../src/main.rs) against [pager.rs](view/src/pager.rs) | 856 | 623 | 121 |
 
 ph view knows for each paragraph the line where it starts. The editor knows for each letter its place in the file. So the reader cannot learn to edit, and the editor can learn to read. Start and memory are alike: 63 ms and 21 MB against 60 ms and 18 MB on 104 lines, 239 ms and 34 MB against 209 ms and 36 MB on 503 lines.
 
