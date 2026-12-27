@@ -62,7 +62,8 @@ impl App {
 
     /// Lay out what is there now, and bring the cursor into view.
     fn show(&mut self) {
-        let text = self.ed.text();
+        // The lines and not the text, which cannot say whether an empty line at its end is one.
+        let text = self.ed.lines().join("\n");
         let eye = Eye { cursor: self.cursor(), insert: self.insert(), whole: self.whole };
         self.page.show(&text, eye);
         let Some((_, r, _)) = self.page.find(eye.cursor) else { return };

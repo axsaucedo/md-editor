@@ -397,9 +397,8 @@ fn read(s: &str, u: f64) -> Read {
     // that Markdown keeps to itself, as the address of a link.
     let mut all: Vec<Leaf> = vec![];
     let mut given = r.leaves.drain(..).peekable();
-    let end = if s.ends_with('\n') { s.len() - 1 } else { s.len() };
     let mut at = 0;
-    while at <= end {
+    while at <= s.len() {
         while given.peek().is_some_and(|l| l.from < at) {
             given.next();
         }
@@ -600,7 +599,7 @@ impl Page {
         let mut at = l.from;
         for (n, line) in s[l.from..l.to].split('\n').enumerate() {
             let fence = fenced && (n == 0 || closed && n + 1 == count);
-            let h = if fence { 17.0 } else { 19.0 } * u;
+            let h = if fence { 20.0 } else { 19.0 } * u;
             let cursor_here = here && cursor >= at && cursor <= at + line.len();
             let hidden = if cursor_here { 0 } else { line.bytes().take(indent).take_while(|b| *b == b' ' || *b == b'>').count() };
             let mut text: Vec<Letter> = vec![];
@@ -891,9 +890,9 @@ impl Page {
             }
         }
         picked.iter().for_each(|r| fill(*r, PICKED, 0.0));
-        if let Some((r, block)) = cursor {
-            let r = Rect { y: r.y + self.u, h: r.h - 2.0 * self.u, ..r };
-            fill(if block { r } else { Rect { x: r.x - self.u, w: 2.0 * self.u, ..r } }, LEAD[2], if block { 2.0 * self.u } else { 0.0 });
+        let at = cursor.map(|(r, block)| (Rect { y: r.y + self.u, h: r.h - 2.0 * self.u, ..r }, block));
+        if let Some((r, false)) = at {
+            fill(Rect { x: r.x - self.u, w: 2.0 * self.u, ..r }, LEAD[2], 0.0);
         }
         for p in &near {
             for q in p.laid.rows.iter().flat_map(|r| &r.pieces).chain(&p.laid.bullet) {
@@ -901,6 +900,18 @@ impl Page {
             }
         }
         drop(ctx);
+        // The letter under the cursor is dark on it, whatever its own colour is.
+        if let Some((r, true)) = at {
+            let clip = |v: f64, most: usize| (v.round().max(0.0) as usize).min(most);
+            for y in clip(r.y - top, high)..clip(r.y + r.h - top, high) {
+                for p in px[(y * w + clip(r.x, w)) * 4..(y * w + clip(r.x + r.w, w)) * 4].chunks_exact_mut(4) {
+                    let ink = ((p[0].max(p[1]).max(p[2]) as f64 - 60.0) / 140.0).clamp(0.0, 1.0);
+                    for (v, (on, off)) in p.iter_mut().zip([(BG.0, LEAD[2].0), (BG.1, LEAD[2].1), (BG.2, LEAD[2].2)]) {
+                        *v = (on as f64 * ink + off as f64 * (1.0 - ink)) as u8;
+                    }
+                }
+            }
+        }
         px
     }
 

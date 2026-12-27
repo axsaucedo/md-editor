@@ -1,0 +1,23 @@
+# Types random keys into the page and says when the cursor stands on something that is not shown, when a
+# key is slow, or when the program falls over. The keys come from a seed, so a run can be done again.
+#   python3 check.py [RUNS] [SEED] [PAGE...]
+import pathlib, random, re, subprocess, sys
+
+here = pathlib.Path(__file__).parent
+runs, seed = int((sys.argv + ["60"])[1]) if len(sys.argv) > 1 else 60, int(sys.argv[2]) if len(sys.argv) > 2 else 1
+pages = sys.argv[3:] or [str(here / "page.md")]
+moves = "h j k l w b e 0 $ ^ gg G { } gj gk 3j 2k 5l fe ta ; , % n * W B E ge <C-d> <C-u> <Tab> <S-Tab> <Down> <Up> /the<CR> 7|".split()
+edits = ["x", "dw", "dd", "cwnew<Esc>", "ihello <Esc>", "a**b**<Esc>", "o- item<Esc>", "Onew<CR><CR>two<Esc>", "A more<Up><Down> x<Esc>", "u", "u", "<C-r>", ".", "p", "P", "yy", "J", "D", "o```sh<CR>ls<CR>```<Esc>",
+         "ciw[a](b)<Esc>", "vlld", "Vjd", "v3jy", "<C-v>jlx", "o# T<Esc>", "o<Esc>", "i<CR><Esc>", "a`c`<BS><BS><Esc>", "r-", "~", "dj", "d}", "I> <Esc>", "I  <Esc>", "xp", "a é日本 <Esc>"]
+bad = 0
+for n in range(runs):
+    r = random.Random(f"{seed}/{n}")
+    page = pages[n % len(pages)]
+    keys = "".join(r.choice(moves if r.random() < 0.65 else edits) for _ in range(120))
+    p = subprocess.run([here / "target/release/one-page", page, "--keys", keys, "--size", f"{r.choice([60, 100, 140])}x30"], capture_output=True, text=True, timeout=120)
+    last = (p.stdout.strip().splitlines() or [""])[-1]
+    hidden = re.search(r"hidden (\d+) times", last)
+    if p.returncode or not hidden or hidden[1] != "0":
+        bad += 1
+        print(f"run {n} of {page}: exit {p.returncode}\n  {(p.stderr.strip().splitlines() or p.stdout.strip().splitlines() or ['nothing'])[:3]}\n  {keys}")
+print(f"{runs} runs, {bad} bad")
