@@ -164,6 +164,8 @@ pub struct Eye {
     pub cursor: usize,
     /// The cursor stands between letters, so the end of a thing still belongs to it.
     pub insert: bool,
+    /// One reads, and no source stays open.
+    pub reads: bool,
 }
 
 pub struct Page {
@@ -182,6 +184,9 @@ pub struct Page {
     pub dir: std::path::PathBuf,
     /// Pictures that are not in it or below, and that somebody wants to see.
     pub allowed: Vec<String>,
+    /// The picture or diagram whose source shows over it: since one typed in it, until one leaves it.
+    open: Option<usize>,
+    images: HashMap<(std::path::PathBuf, std::time::SystemTime), CFRetained<CGImage>>,
     /// The wide diagram that was moved, and how far.
     slid: (usize, f64),
     cache: HashMap<u64, Rc<Laid>>,
@@ -205,6 +210,11 @@ pub struct Link {
     pub from: usize,
     pub to: usize,
     pub leads: String,
+}
+
+/// Whether it is a block that a diagram is drawn from.
+fn mermaid(l: &Leaf) -> bool {
+    matches!(l.kind, Kind::Code { .. }) && l.language.split_whitespace().next() == Some("mermaid")
 }
 
 fn line_start(s: &str, at: usize) -> usize {
@@ -584,11 +594,13 @@ pub struct Over {
     pub notes: Vec<(Rect, bool)>,
     /// The cursor, as a block or as a line between two letters.
     pub cursor: Option<(Rect, bool)>,
+    /// Around the link that Enter opens.
+    pub frames: Vec<Rect>,
 }
 
 impl Page {
     pub fn new(width: usize, u: f64) -> Page {
-        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], slid: (usize::MAX, 0.0), cache: HashMap::new(), anew: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
+        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], open: None, images: HashMap::new(), slid: (usize::MAX, 0.0), cache: HashMap::new(), anew: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
     }
 
     fn right(&self) -> f64 {
@@ -629,9 +641,15 @@ impl Page {
         self.anew = 0;
         let mut y = 18.0 * u;
         let mut blanks = 0;
+        let open = self.open.take();
         for (i, l) in r.leaves.iter().enumerate() {
             blanks = if l.kind == Kind::Blank { blanks + 1 } else { 0 };
-            let here = eye.cursor >= l.from && eye.cursor <= l.to && eye.insert;
+            let inside = eye.cursor >= l.from && eye.cursor <= l.to;
+            let source = !l.pictures.is_empty() || mermaid(l);
+            let here = inside && (eye.insert || source && !eye.reads && open == Some(l.from));
+            if here && source {
+                self.open = Some(l.from);
+            }
             let on = |of: u32| {
                 let (a, b) = r.things[of as usize - 1];
                 here && eye.cursor >= a && eye.cursor <= b
@@ -663,6 +681,9 @@ impl Page {
                 None => {
                     self.anew += 1;
                     let mut laid = self.lay(s, l, &r, here, eye.cursor, eye.insert, blanks, &on);
+                    if here && source {
+                        self.below(s, l, &mut laid);
+                    }
                     // From the last on, so that those on the same row stand in their order.
                     hung.iter().rev().for_each(|(i, c)| self.hang(&mut laid, *i, c, c.at - l.from));
                     Rc::new(laid)
@@ -697,7 +718,7 @@ impl Page {
         if !here && !l.pictures.is_empty() && self.lay_pictures(l, right, &mut out) {
             return out;
         }
-        if !here && matches!(l.kind, Kind::Code { .. }) && l.language.split_whitespace().next() == Some("mermaid") && self.lay_diagram(s, l, right, &mut out) {
+        if !here && mermaid(l) && self.lay_diagram(s, l, right, &mut out) {
             return out;
         }
         let above = if !here && l.pictures.iter().any(|p| self.elsewhere(p)) { self.small("a picture from another folder, shown when you open it like a link", (255, 190, 120), l.x, right, 0.0, &mut out) } else { 0.0 };
@@ -895,7 +916,9 @@ impl Page {
         out.said.iter_mut().filter(|p| p.1.base > cut).for_each(|p| p.1.base += by);
         out.boxes.iter_mut().filter(|b| b.1.y >= cut).for_each(|b| b.1.y += by);
         for d in &mut out.ground {
-            // A diagram is one row, and nothing of it is below that.
+            if let Deco::Diagram(d) = d {
+                d.y += if d.y >= cut { by } else { 0.0 };
+            }
             let (Deco::Fill(r, ..) | Deco::Frame(r, ..) | Deco::Image(_, r)) = d else { continue };
             if r.y >= cut {
                 r.y += by;
@@ -1260,6 +1283,14 @@ impl Page {
         self.links.iter().rfind(|l| self.rects(l.from, l.to).iter().any(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)).cloned()
     }
 
+    /// What to draw a frame around for a link: its words, or the picture that it is.
+    pub fn frames(&self, from: usize, to: usize) -> Vec<Rect> {
+        let Some(p) = self.placed.iter().rfind(|p| p.from <= from).filter(|p| p.laid.drawn) else { return self.rects(from, to) };
+        let before = self.links.iter().filter(|l| l.from >= p.from && l.from < from).count();
+        let image = p.laid.ground.iter().filter_map(|d| if let Deco::Image(_, r) = d { Some(*r) } else { None }).nth(before);
+        image.map(|r| Rect { y: r.y + p.y, ..r }).into_iter().collect()
+    }
+
     /// Where the first title of the page begins.
     pub fn first_title(&self) -> Option<usize> {
         self.placed.iter().find(|p| matches!(p.kind, Kind::Heading(_))).map(|p| p.from)
@@ -1393,7 +1424,7 @@ impl Page {
 
     /// What a strip shows, as a number: the same number is the same picture.
     pub fn sign(&self, top: f64, high: f64, over: &Over) -> u64 {
-        let Over { band, picked, found, notes, cursor, .. } = over;
+        let Over { band, picked, found, notes, cursor, frames, .. } = over;
         let mut h = DefaultHasher::new();
         band.filter(|r| r.y < top + high && r.y + r.h > top).map(|r| [r.y - top, r.h].map(f64::to_bits)).hash(&mut h);
         for p in self.placed.iter().filter(|p| p.y - 4.0 < top + high && p.bars_to.max(p.y + p.laid.height) + 4.0 > top) {
@@ -1401,6 +1432,7 @@ impl Page {
         }
         found.iter().filter(|r| r.y < top + high && r.y + r.h > top).for_each(|r| [r.x, r.y - top, r.w].map(f64::to_bits).hash(&mut h));
         notes.iter().filter(|(r, _)| r.y < top + high && r.y + r.h > top).for_each(|(r, on)| ([r.x, r.y - top, r.w].map(f64::to_bits), on).hash(&mut h));
+        frames.iter().filter(|r| r.y - 4.0 < top + high && r.y + r.h + 4.0 > top).for_each(|r| [r.x, r.y - top, r.w, r.h].map(f64::to_bits).hash(&mut h));
         for r in picked.iter().copied().chain(cursor.map(|c| c.0)).filter(|r| r.y < top + high && r.y + r.h > top) {
             [r.x, r.y - top, r.w, r.h].map(f64::to_bits).hash(&mut h);
         }
@@ -1410,7 +1442,7 @@ impl Page {
 
     /// The page from top on, so high, as red, green, blue and alpha.
     pub fn strip(&self, top: f64, high: usize, over: &Over) -> Vec<u8> {
-        let Over { band, picked, found, notes, cursor, bare } = over;
+        let Over { band, picked, found, notes, cursor, bare, frames } = over;
         let (w, h) = (self.width as usize, high as f64);
         let mut px = vec![0u8; w * high * 4];
         // SAFETY: the context writes into px, which is that large and lives longer.
@@ -1438,11 +1470,7 @@ impl Page {
                         self.path(&ctx, Rect { y: r.y + p.y, ..*r }, top, h, *round);
                         CGContext::stroke_path(Some(&ctx));
                     }
-                    Deco::Image(i, r) => {
-                        let at = CGRect { origin: CGPoint { x: r.x, y: h - (r.y + p.y - top) - r.h }, size: CGSize { width: r.w, height: r.h } };
-                        CGContext::draw_image(Some(&ctx), at, Some(i));
-                    }
-                    Deco::Diagram(d) => self.draw_diagram(&ctx, d, top - p.y, h),
+                    _ => {}
                 }
             }
         }
@@ -1456,6 +1484,24 @@ impl Page {
             fill(Rect { x: r.x - self.u, y: r.y + r.h - 1.5 * self.u, w: r.w + 2.0 * self.u, h: 1.2 * self.u }, lead()[2], 0.0);
         }
         picked.iter().for_each(|r| fill(*r, PICKED, 0.0));
+        // What is selected is around a picture and behind a diagram, and hides neither.
+        for (p, d) in near.iter().flat_map(|p| p.laid.ground.iter().map(move |d| (p, d))) {
+            match d {
+                Deco::Image(i, r) => {
+                    let at = CGRect { origin: CGPoint { x: r.x, y: h - (r.y + p.y - top) - r.h }, size: CGSize { width: r.w, height: r.h } };
+                    CGContext::draw_image(Some(&ctx), at, Some(i));
+                }
+                Deco::Diagram(d) => self.draw_diagram(&ctx, d, top - p.y, h),
+                _ => {}
+            }
+        }
+        for r in frames {
+            let k = lead()[2];
+            CGContext::set_rgb_stroke_color(Some(&ctx), k.0 as f64 / 255.0, k.1 as f64 / 255.0, k.2 as f64 / 255.0, 1.0);
+            CGContext::set_line_width(Some(&ctx), 1.5 * self.u);
+            self.path(&ctx, Rect { x: r.x - 3.0 * self.u, w: r.w + 6.0 * self.u, ..*r }, top, h, 4.0 * self.u);
+            CGContext::stroke_path(Some(&ctx));
+        }
         found.iter().for_each(|r| fill(Rect { x: r.x - self.u, y: r.y + 1.5 * self.u, w: r.w + 2.0 * self.u, h: r.h - 3.0 * self.u }, FOUND, 3.0 * self.u));
         let at = cursor.map(|(r, block)| (Rect { y: r.y + self.u, h: r.h - 2.0 * self.u, ..r }, block));
         // Under the block of the cursor is nothing else, so that it has its full colour.

@@ -22,6 +22,8 @@ pub struct With {
     pub ends: Vec<(String, String)>,
     /// What Tab runs in place of the page.
     pub other: Option<String>,
+    /// What changes the page, for one that is only to read: a command, as it is said to the person.
+    pub edit: Option<String>,
 }
 
 pub struct App {
@@ -45,7 +47,7 @@ pub struct App {
     sought: String,
     /// How one asked for it, for the next page that is no code.
     pub how: (bool, bool),
-    /// While one reads: Down or Up has gone to a link, and Enter opens that.
+    /// The key before went to a link, and Enter opens that. Everywhere else Enter comments.
     pub at_link: bool,
     /// Where the link leads that was asked about before it opens outside.
     pub asked: Option<String>,
@@ -73,6 +75,8 @@ pub struct App {
     pub by_row: bool,
     /// Where j and k aim for, in pixels.
     pub want: Option<f64>,
+    /// The view was moved while the cursor was here, and need not show all of a picture.
+    calm: Option<usize>,
     pub says: String,
     pub quit: bool,
     /// Whether what was searched for is lit.
@@ -131,7 +135,7 @@ const OTHERS: &str = "somebody else has written this file: :w! writes over it, :
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), Editor::new(&text).lines().join("\n").as_str());
-        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
@@ -216,7 +220,7 @@ impl App {
             (a.about.from, a.about.to) = (from, to);
         }
         self.land(&text);
-        let eye = Eye { cursor: self.cursor(), insert: self.insert() };
+        let eye = Eye { cursor: self.cursor(), insert: self.insert(), reads: self.locked };
         self.page.show(&text, eye, &self.said(&text));
         self.settle();
         self.foot = self.status();
@@ -228,10 +232,9 @@ impl App {
         let (a, b) = ((r.y / high) as i64, (low.max(r.y + r.h) / high) as i64);
         let room = self.shown();
         let last = (self.page.height / high).ceil() as i64 - room;
-        self.top = self.top.max(b + 3 - room).min(a - 2).min(last.max(self.top.min(last))).max(0);
-        if a < self.top || a >= self.top + room {
-            self.top = (a - 2).max(0);
-        }
+        // All of it with two rows around, or a part of it if the view was moved, or if there is no room for all.
+        let (least, most) = if self.calm == Some(self.cursor()) { (a + 3 - room, b - 2) } else { (b + 3 - room, a - 2) };
+        self.top = self.top.clamp(least.min(most), least.max(most)).min(last).max(0);
     }
 
     /// The last letter that a comment is about. Its row is under that.
@@ -252,7 +255,8 @@ impl App {
             let at = places.get(at - 1).map_or(at, |p| p.1);
             if c.to <= c.from { "its words are gone from the page".into() } else if part { format!("line {at}, on '{words}'") } else { format!("line {at}") }
         };
-        let place = |c: &Comment| if c.to > c.from { App::end(text, c) } else { usize::MAX };
+        // One whose words are gone stands at the line where they were.
+        let place = |c: &Comment| if c.to > c.from { App::end(text, c) } else { c.from.min(text.trim_end().len()) };
         let mut all: Vec<Said> = self.comments.all.iter().enumerate().map(|(i, c)| Said { at: place(c), text: c.says.clone(), under: line(c), on: Some(i) == on, caret: None, sent: false }).collect();
         if let Some(a) = &self.ask {
             let under = if a.sure { "delete this comment? Escape again deletes it, any other key goes on" } else { "you are typing a comment: Enter finishes it" };
@@ -263,7 +267,7 @@ impl App {
             }
         }
         // Behind ours, whose numbers they do not change.
-        all.extend(self.sent.iter().flat_map(|s| &s.all).map(|c| Said { at: place(c), text: c.says.clone(), under: "sent".into(), on: false, caret: None, sent: true }));
+        all.extend(self.sent.iter().flat_map(|s| &s.all).map(|c| Said { at: place(c), text: c.says.clone(), under: format!("sent before, {}", line(c)), on: false, caret: None, sent: true }));
         all
     }
 
@@ -299,7 +303,9 @@ impl App {
             Some(i) => self.page.beside(i),
             None => (line && self.ask.is_none()).then(|| self.stop()).and_then(|(from, to)| self.page.mark(from, to)),
         };
-        Over { bare: false, band, picked: self.picked(), found: self.found(), notes, cursor: cursor.filter(|_| !line) }
+        let link = self.link(self.cursor()).filter(|_| self.at_link);
+        let frames = link.map_or(vec![], |l| self.page.frames(l.from, l.to));
+        Over { bare: false, band, frames, picked: self.picked(), found: self.found(), notes, cursor: cursor.filter(|_| !line && !self.at_link) }
     }
 
     // ---- comments ----
@@ -718,7 +724,7 @@ impl App {
         let said = what == words || what.split_once("://").is_some_and(|w| w.1 == words) || what.strip_prefix("mailto:") == Some(&words);
         if !said && self.asked.as_deref() != Some(what) {
             self.says = format!("once more opens {what}");
-            (self.asked, self.at_link) = (Some(what.into()), self.locked);
+            (self.asked, self.at_link) = (Some(what.into()), true);
             return;
         }
         self.asked = None;
@@ -732,6 +738,7 @@ impl App {
 
     /// To the next link on the page, or the one before.
     pub fn step_link(&mut self, on: bool) {
+        self.drop_count();
         let at = self.cursor();
         let links = &self.page.links;
         let next = if on { links.iter().find(|l| l.from > at).or(links.first()) } else { links.iter().rfind(|l| l.to <= at).or(links.last()) };
@@ -742,6 +749,11 @@ impl App {
         // On its first word, and not on the bracket before it.
         let words = page::plain(&self.ed.lines().join("\n"));
         self.go(words.iter().map(|w| w.1).find(|w| (from..to).contains(w)).unwrap_or(from));
+        (self.at_link, self.chosen) = (true, None);
+    }
+
+    fn only_to_read(&self) -> String {
+        self.with.edit.as_ref().map_or(FIXED.into(), |e| format!("only to read here: {e} changes it"))
     }
 
     /// Whether the cursor is on a letter that is on the page, or on a line that has none.
@@ -870,17 +882,36 @@ impl App {
         self.want = Some(x);
     }
 
+    /// Half a view or a whole one: the view and the cursor go by the same height, whatever stands there. In something
+    /// that is higher than that, as a picture, the cursor waits until the view has passed it.
+    fn by_height(&mut self, n: i64) {
+        let Some((row, r, _)) = self.page.find(self.cursor()) else { return };
+        let high = self.size.cell.1 as f64;
+        let from = r.y.max(self.top as f64 * high) + 1.0;
+        let to = self.page.row_at(from + n as f64 * high);
+        let x = if self.ed.wanted_column() == END { f64::MAX } else { self.want.unwrap_or(r.x) };
+        if to != row && let Some(at) = self.page.at_row(to, x, self.insert()) {
+            self.go(at);
+        }
+        self.want = Some(x);
+        let last = (self.page.height / high).ceil() as i64 - self.shown();
+        self.top = (self.top + n).clamp(0, last.max(0));
+        self.calm = Some(self.cursor());
+    }
+
     /// The view goes up or down, and the cursor stays where it is as long as that is seen.
     pub fn scroll(&mut self, by: i64) {
         let high = self.size.cell.1 as f64;
         let last = (self.page.height / high).ceil() as i64 - self.shown();
         self.top = (self.top + by).clamp(0, last.max(0));
+        self.calm = Some(self.cursor());
         let Some((row, r, _)) = self.page.find(self.cursor()) else { return };
         let (from, to) = (self.page.row_at((self.top + 3) as f64 * high), self.page.row_at((self.top + self.shown() - 4) as f64 * high));
         let to = if row < from && self.top > 0 { from } else if row > to && self.top < last { to } else { return };
         let x = self.want.unwrap_or(r.x);
         if let Some(at) = self.page.at_row(to, x, self.insert()) {
             self.go(at);
+            self.calm = Some(self.cursor());
         }
         self.want = Some(x);
     }
@@ -892,7 +923,7 @@ impl App {
             return self.answer("");
         }
         if self.fixed {
-            self.says = FIXED.into();
+            self.says = self.only_to_read();
             return;
         }
         (self.locked, self.chosen) = (false, None);
@@ -1045,7 +1076,7 @@ impl App {
                 k if k.chars().all(|c| c.is_ascii_digit()) => 2,
                 _ => 0,
             };
-            self.says = FIXED.into();
+            self.says = self.only_to_read();
             return true;
         }
         self.eats = 0;
@@ -1054,7 +1085,7 @@ impl App {
             let fine = what.chars().all(|c| c.is_ascii_digit() || c == '$') || matches!(what, "q" | "q!" | "e" | "e!" | "noh" | "nohlsearch");
             if k == "\r" && c.starts_with(':') && !fine {
                 self.ed.key(Key::Esc);
-                self.says = FIXED.into();
+                self.says = self.only_to_read();
                 return true;
             }
             return false;
@@ -1072,13 +1103,13 @@ impl App {
             if !fine {
                 self.eats = if matches!(k, "u" | "U" | "~" | "q" | "w" | "?" | "@") && named.ends_with('g') && !visual { 2 } else { 0 };
                 self.ed.key(Key::Esc);
-                self.says = FIXED.into();
+                self.says = self.only_to_read();
             }
             return !fine;
         }
         let along = matches!(k, "h" | "l" | "w" | "b" | "e" | "W" | "B" | "E" | "0" | "^" | "$" | "f" | "F" | "t" | "T" | ";" | "," | "%" | "/" | "?" | "n" | "N" | "*" | "#" | "v" | "V" | "\x16" | "\x1b[C" | "\x1b[D" | "`");
         let lines = matches!(k, "j" | "k" | "J" | "K" | "g" | "G" | "{" | "}" | "(" | ")" | "H" | "L" | "M" | "'" | "\x04" | "\x15" | "\x06" | "\x02" | "\x05" | "\x19" | "\x0f" | "\x1b[i" | "\x1b[A" | "\x1b[B" | "\x1b[H" | "\x1b[F" | "\x1b[5~" | "\x1b[6~" | "\x1b");
-        let stays = matches!(k, "z" | "]" | "[" | "m" | "y" | "Y" | "\"" | ":" | "\x0c" | "\r" | "\t" | "\x7f") || k.chars().all(|c| c.is_ascii_digit());
+        let stays = matches!(k, "z" | "]" | "[" | "m" | "y" | "Y" | "\"" | ":" | "\x0c" | "\r" | "\t" | "\x1b[Z" | "\x7f") || k.chars().all(|c| c.is_ascii_digit());
         // The keys that close the page are for whoever asked for them.
         let ends = k == "q" || self.locked && self.with.ends.iter().any(|e| e.0 == k);
         if along || lines || stays || !visual && ends || visual && matches!(k, "i" | "a" | "o") {
@@ -1090,7 +1121,7 @@ impl App {
             "c" | "d" | "<" | ">" | "=" | "!" if !visual => 2,
             _ => 0,
         };
-        self.says = FIXED.into();
+        self.says = self.only_to_read();
         true
     }
 
@@ -1118,7 +1149,7 @@ impl App {
 
     /// A key while one reads. Says whether it is done with. What goes up or down, searches, selects or copies stays in
     /// reading, and with all else one is in normal mode.
-    fn read(&mut self, k: &str) -> bool {
+    fn read(&mut self, k: &str, linkward: bool) -> bool {
         if self.ed.command_line().is_some() {
             return false;
         }
@@ -1129,7 +1160,6 @@ impl App {
             return false;
         }
         let count = waits.parse::<i64>().unwrap_or(1);
-        let linkward = std::mem::take(&mut self.at_link);
         if let Some(s) = self.ed.selection() {
             match k {
                 "j" | "k" if s.mode == 'V' && waits.is_empty() => self.extend(k == "j"),
@@ -1156,8 +1186,6 @@ impl App {
             }
             // From link to link, as in ph view.
             "\x1b[B" | "\x1b[A" => {
-                self.drop_count();
-                (self.at_link, self.chosen) = (true, None);
                 self.step_link(k == "\x1b[B");
             }
             "\r" => {
@@ -1187,14 +1215,15 @@ impl App {
         if k != "\r" {
             self.asked = None;
         }
-        self.press_key(k);
+        let linkward = std::mem::take(&mut self.at_link);
+        self.press_key(k, linkward);
         // Who goes elsewhere is no more on the row of the comment.
         if self.chosen.is_some() && self.ask.is_none() && self.chosen == was.0 && (self.cursor() != was.1 || self.ed.mode() != "n") {
             self.chosen = None;
         }
     }
 
-    fn press_key(&mut self, k: &str) {
+    fn press_key(&mut self, k: &str, linkward: bool) {
         self.says.clear();
         if let Some(left) = &self.left {
             match k {
@@ -1244,7 +1273,11 @@ impl App {
             if self.ed.text() == self.saved { self.quit = true } else { self.says = UNSAVED.into() }
             return;
         }
-        if self.locked && self.read(k) {
+        // From link to link. Where Tab switches to another program, Down and Up do it.
+        if idle && matches!(k, "\t" | "\x1b[Z") {
+            return self.step_link(k == "\t");
+        }
+        if self.locked && self.read(k, linkward) {
             return;
         }
         if k == "\x1b" && self.layers && !self.locked && self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() {
@@ -1277,13 +1310,12 @@ impl App {
                 }
                 self.ed.key(Key::Esc);
             }
-            if n.abs() == 1 { self.by_lines(n * count) } else { self.by_rows(n) }
+            if n.abs() == 1 { self.by_lines(n * count) } else if self.layers { self.by_height(n) } else { self.by_rows(n) }
             return;
         }
         // Enter is one line down in Vim, which j does too. With :Rows it is that again.
         if moves && waits.is_empty() && k == "\r" && self.by_row && self.ed.command_line().is_none() {
-            // What the cursor is on says what Enter does.
-            let link = self.link(self.cursor()).filter(|_| mode == "n");
+            let link = self.link(self.cursor()).filter(|_| mode == "n" && linkward);
             return match link {
                 Some(l) => self.follow(&l),
                 None => self.ask(),
@@ -1466,7 +1498,7 @@ impl App {
                 }
                 if self.ed.mode() == "n" && let Some(at) = self.page.box_at(row, x) {
                     if self.fixed {
-                        self.says = FIXED.into();
+                        self.says = self.only_to_read();
                         return;
                     }
                     return self.tick(at);
@@ -1567,7 +1599,7 @@ impl App {
         } else {
             // How far down the cursor is, as Vim's ruler says it.
             let (n, all) = (self.ed.cursor().0, self.ed.lines().len());
-            let link = self.link(self.cursor()).filter(|_| self.ed.mode() == "n" && (!self.locked || self.at_link));
+            let link = self.link(self.cursor()).filter(|_| self.ed.mode() == "n" && self.at_link);
             let (on, all_of) = (self.comment(), self.comments.all.len());
             let few = match all_of {
                 _ if self.ed.selection().is_some() => "Enter comments   ".into(),
@@ -1575,6 +1607,7 @@ impl App {
                 _ if self.locked && self.page.wide(self.cursor()) => "← → move it   Enter comments   ".into(),
                 _ if link.is_some() => format!("Enter opens {}   ", link.map_or(String::new(), |l| l.leads).chars().take(self.size.cols / 3).collect::<String>()),
                 _ if !self.back.is_empty() => "Backspace goes back   Enter comments   ".into(),
+                0 if !self.page.links.is_empty() => format!("{} next link   Enter comments   ", if self.with.other.is_some() { "Down" } else { "Tab" }),
                 0 => "Enter comments   ".into(),
                 1 => "]c 1 comment   Enter comments   ".into(),
                 n => format!("]c {n} comments   Enter comments   "),
