@@ -4,7 +4,7 @@ From `p8`, the session that builds ph, on 27 December 2026. This is the list to 
 
 | ph needs | The reader | What is left for ph |
 |---|---|---|
-| A draft of the notes on disk at every letter, the notes file at close, a note that reaches the phantom while the page stays open | A comment that is typed is in the notes file at every letter, as `(unfinished) ...`, and Enter or Escape keeps it there. Tested: no way of closing the page loses it. The file is written whole and in the order of the page, so new words are not always at its end | The path in `--json`. The panel must compare comments and not read from an offset |
+| A draft of the notes on disk at every letter, the notes file at close, a note that reaches the phantom while the page stays open | A comment that is typed is in the notes file at every letter, as `(unfinished) ...`, and Enter finishes it. Only Escape twice deletes it. Tested: no way of closing the page loses it. The file is written whole and in the order of the page, so new words are not always at its end | The path in `--json`. The panel must compare comments and not read from an offset |
 | `--watch` | Always on. Place, search and a comment that is being typed stay, also when the file is replaced and on a page behind a link. Tested | nothing |
 | The panel beside the phantom | Works from 40 columns, with smaller margins. `--tab COMMAND` runs a command in place of the page at Tab, and the page comes back. The use of the processor while it is not in front is not measured | which command |
 | Links by key, back to the same place, half pages | Built: Down, Up, Enter, Backspace, `Ctrl-D`, `Ctrl-U` | nothing |

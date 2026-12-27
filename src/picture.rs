@@ -19,7 +19,7 @@ pub struct Diagram {
     scale: f64,
 }
 
-fn words(text: &str, face: Face, ink: Option<Rgb>) -> Vec<Letter> {
+pub(super) fn words(text: &str, face: Face, ink: Option<Rgb>) -> Vec<Letter> {
     let st = Style { bold: face == Face::Bold, italic: face == Face::Italic, ink, ..Style::default() };
     text.chars().map(|c| (c, 0, st)).collect()
 }

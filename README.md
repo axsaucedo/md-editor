@@ -19,20 +19,23 @@ Vim's keys, from our own engine [rustvim](https://github.com/axsaucedo/rustvim).
 
 | Key | What it does |
 |---|---|
-| `j` `k` | go by the rows you see |
-| Enter | writes a comment on the line or on what is selected, or changes the one that is there. Escape keeps it too. An empty comment goes away with Enter, and `Ctrl-U` empties it. On a link it opens that |
+| `j` `k` | go by the rows you see. The row of a comment is one of them |
+| `J` `K` | select line by line, down and up |
+| Enter | begins a comment on the line or on what is selected, and Enter again finishes it. A line can have several. On a link it opens that |
+| on the row of a comment | Enter edits it, `dd` deletes it |
+| Escape in a comment | asks, and a second Escape deletes it. Any other key goes on typing |
 | Backspace | goes back to the page that a link came from |
 | `]l` `[l` | the next and the last link, and Down and Up while you read |
 | `]c` `[c` | the next and the last comment |
 | `"+y` `"+p` | the clipboard of the Mac |
-| Tab | in normal mode: the three ways to show the marks. In a list while typing: one step in, Shift+Tab one step out |
+| Tab | in a list while typing: one step in, Shift+Tab one step out |
 | Mouse | click on a link, a comment or the box of a task, drag to select, two clicks for a word, three for a line |
 
 A list, a quote or a block of code goes on by itself when you press Enter or `o`, and an empty item ends it.
 
 ## Reading
 
-`md-editor -R notes.md` opens a page to read and comment. `j` and `k` go from paragraph to paragraph, Down and Up from link to link, two clicks on a line comment on it, and `q` closes. No key changes the page. `i` goes straight to typing, Escape goes to normal mode and one more Escape back to reading. What is not saved stays, and `:w` saves from there too. With `-M` in place of `-R` it stays only to read. A table or diagram that is wider than the page moves with the left and right arrow keys or two fingers. What you drag over or copy with `y` is in the clipboard.
+`md-editor -R notes.md` opens a page to read and comment. `j` and `k` go from paragraph to paragraph, Down and Up from link to link, two clicks on a line comment on it, and `q` closes. All of Vim's keys work from here: what goes sideways or changes something, such as `w` or `dd`, takes you to normal mode, and `i`, `a` or `o` to typing. Escape goes one step back, from typing to normal mode and from there to reading. The marks of Markdown show only while you type. What is not saved stays, and `:w` saves from everywhere. With `-M` in place of `-R` no key changes the page. A table or diagram that is wider than the page moves with the left and right arrow keys or two fingers. What you drag over or copy with `y` is in the clipboard.
 
 `md-editor --print notes.md` prints the page into the terminal, and `md-editor` without a file says what else a program can ask for.
 

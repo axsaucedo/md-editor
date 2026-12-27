@@ -47,7 +47,7 @@ p = start("--sent", sent)
 sent.write_text("reader.md:3: said before\n    > one two\n")
 p.pump(1.2)
 foot = p.type("j\r")
-check("Enter does not change what was sent", "removes it" not in foot and "Enter keeps it" in foot, foot)
+check("Enter does not change what was sent", "COMMENT" in foot, foot)
 p.type("mine\r")
 check("mine is another one", "mine" in notes.read_text() and "said before" not in notes.read_text() and "mine" not in sent.read_text(), notes.read_text())
 p.close()
@@ -77,7 +77,7 @@ p.close()
 # A file of comments that was named stays, also empty: the name is how ph keeps two pages of one document apart.
 notes.write_text("")
 p = Pane("-M", "--notes", notes, f)
-for name, keys in (("left empty", "\rhalf\x15\x1b"), ("emptied", "\rx\r\r\x15\r")):
+for name, keys in (("left empty", "\rhalf\x15\x1b"), ("emptied", "\rx\rk\r\x15\r")):
     p.type(keys)
     check(f"the file stays when a comment is {name}", notes.exists() and notes.read_text() == "", notes.exists() and notes.read_text())
 # What is selected has the colour that ph searches for, in the cells of its rows and of no others.
@@ -95,16 +95,16 @@ for sig in (signal.SIGTERM, signal.SIGHUP):
     status = p.kill(sig)
     check(f"closed from outside by {sig.name}", status > 0, status)
 
-# No comment gets lost, however the page is closed: finished, left with Escape, or cut off while it is typed.
+# No comment gets lost, however the page is closed: finished, or cut off while it is typed. Only Escape twice deletes one.
 said = lambda: notes.read_text() if notes.exists() else ""
 for name, keys, end, holds in (
-    ("Escape and q", "jj\rmy words\x1b", "q", ":5: my words\n"),
+    ("asked, and the pane closed", "jj\rmy words\x1b", signal.SIGHUP, ":5: (unfinished) my words\n"),
     ("q as a letter, and the pane closed", "jj\rmy words q", signal.SIGHUP, ":5: (unfinished) my words q\n"),
     ("ended", "jj\rmy words", signal.SIGTERM, ":5: (unfinished) my words\n"),
     ("killed", "jj\rmy words", signal.SIGKILL, ":5: (unfinished) my words\n"),
-    ("changed, Escape and q", "jj\rmy\r\r words\x1b", "q", ":5: my words\n"),
-    ("emptied and left with Escape", "jj\rmy words\r\r\x15\x1b", "q", ":5: my words\n"),
-    ("a change cut off", "jj\rmy words\r\r, more", signal.SIGHUP, ":5: (unfinished) my words, more\n"),
+    ("changed, asked and closed", "jj\rmy\rk\r words\x1b", signal.SIGHUP, ":5: (unfinished) my words\n"),
+    ("emptied and left with Escape", "jj\rmy words\rk\r\x15\x1b", "q", ":5: my words\n"),
+    ("a change cut off", "jj\rmy words\rk\r, more", signal.SIGHUP, ":5: (unfinished) my words, more\n"),
 ):
     p = start()
     for k in re.findall(r"\x1b|[^\x1b]+", keys):
@@ -117,7 +117,7 @@ for name, keys, end, holds in (
     check(f"a comment stays: {name}", holds in said(), said())
     if "unfinished" in holds and "change" not in name:
         p = Pane("-M", f)
-        p.type("jj\r!\r")
+        p.type("jjj\r!\r")
         check(f"and goes on where it was: {name}", holds.replace("(unfinished) ", "").rstrip() + "!" in said() and "unfinished" not in said(), said())
         p.close()
 

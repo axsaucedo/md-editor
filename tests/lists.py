@@ -30,7 +30,7 @@ CASES = [
     ("the first item cannot go in", "- a\n", "A<Tab>b<Esc>", "- a|b\n"),
     ("Tab in a paragraph is Vim's", "a\n", "A<Tab>b<Esc>", "a   |b\n"),
     ("Backspace takes a mark as a whole", "- a\n", "o<BS>b<Esc>", "- a\n|b\n"),
-    ("undo takes the new item in one step", "- a\n", "ob<Esc>u", "|- a\n"),
+    ("undo takes the new item in one step", "- a\n", "ob<Esc>u", "- |a\n"),
     ("undo takes an indent with all under it in one step", "- a\n- b\n  - c\n", "jA<Tab><Esc>u", None),
     (". does it once more", "- a\n", "ob<Esc>.", "- a\n- b\n- |b\n"),
     ("a count", "- a\n", "3ob<Esc>", "- a\n- b\n- b\n- |b\n"),
@@ -40,7 +40,7 @@ CASES = [
     ("a rule is not a list", "* * *\n", "oa<Esc>", "* * *\n|a\n"),
     ("a new block of code gets its end", "a\n\nb\n", "jo```sh<CR>ls<Esc>", "a\n\n```sh\nl|s\n```\nb\n"),
     ("and in an item too", "- a\n", "A<CR><BS>  ```<CR>ls<Esc>", "- a\n  ```\n  l|s\n  ```\n"),
-    ("a line under an item is not an item", "- a\n  b\n", "joc<Esc>", "- a\n  b\n  |c\n"),
+    ("a line under an item is not an item", "- a\n  b\n", "2Goc<Esc>", "- a\n  b\n  |c\n"),
 ]
 bad = 0
 for name, text, keys, want in CASES:

@@ -53,6 +53,7 @@ try-read:
 test: build
 	@cargo test --release --offline --quiet --manifest-path $(HERE)/Cargo.toml -- --nocapture
 	@python3 $(HERE)/tests/lists.py
+	@python3 $(HERE)/tests/comments.py
 	@python3 $(HERE)/tests/terminal.py
 	@python3 $(HERE)/tests/locked.py
 	@python3 $(HERE)/tests/reader.py

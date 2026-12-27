@@ -1,6 +1,6 @@
 // md-editor: the finished page of a Markdown file, edited with Vim's keys.
 use md_editor::app::{self, App};
-use md_editor::page::{self, Marks};
+use md_editor::page;
 use md_editor::term::{self, ROWS, Size};
 use md_editor::{code, disk, lists, png, print, screen};
 use objc2_core_foundation::*;
@@ -89,7 +89,7 @@ fn printed(file: Option<PathBuf>, all: bool) {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let (mut file, mut keys, mut shot, mut out, mut each, mut marks) = (None, None, None, None, false, Marks::One);
+    let (mut file, mut keys, mut shot, mut out, mut each) = (None, None, None, None, false);
     let (mut trace, mut lines, mut notes, mut read, mut fixed) = (false, false, None, false, false);
     let (mut print, mut all, mut with) = (false, false, app::With::default());
     let (mut cols, mut rows, mut line, mut same) = (100, 40, 1, None);
@@ -124,11 +124,6 @@ fn main() {
             "--all" => all = true,
             "--trace" => trace = true,
             "--lines" => lines = true,
-            "--marks" => marks = match args.next().as_deref() {
-                Some("paragraph") => Marks::Paragraph,
-                Some("typing") => Marks::Typing,
-                _ => Marks::One,
-            },
             "--size" => (cols, rows) = args.next().and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).unwrap_or((100, 40)),
             a if a.strip_prefix('+').is_some_and(|n| n.parse::<usize>().is_ok()) => line = a[1..].parse().unwrap_or(1),
             _ => file = Some(PathBuf::from(a)),
@@ -138,7 +133,7 @@ fn main() {
         return printed(file, all);
     }
     let Some(file) = file else {
-        eprintln!("md-editor [-R | -M] [+LINE] FILE\n\n-R opens it to read and comment, and i goes on to editing. -M opens it only to read and comment.\n--print [--all] prints it, also what comes through a pipe.\n--notes FILE is where comments go, --sent FILE has comments that are only shown, --theme A,B,C are colours as rrggbb.\n--ends y=yes,o=send are keys that close the page while one reads, and are printed with the line. --tab COMMAND is what Tab runs.\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --marks one|paragraph|typing --notes FILE");
+        eprintln!("md-editor [-R | -M] [+LINE] FILE\n\n-R opens it to read and comment, and any key of Vim that moves along a line or changes something goes on to editing. -M opens it only to read and comment.\n--print [--all] prints it, also what comes through a pipe.\n--notes FILE is where comments go, --sent FILE has comments that are only shown, --theme A,B,C are colours as rrggbb.\n--ends y=yes,o=send are keys that close the page while one reads, and are printed with the line. --tab COMMAND is what Tab runs.\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --notes FILE");
         std::process::exit(2);
     };
     if !read && code::language(&file).is_some() {
@@ -159,7 +154,6 @@ fn main() {
     };
     let size = Size { cols, rows, cell: (16, 33) };
     let mut a = App::new(disk, text, size, notes);
-    a.marks = marks;
     a.by_row = !lines;
     a.layers = read;
     a.open_to(read, fixed);
@@ -187,9 +181,9 @@ fn main() {
             println!("=\t{}\t{} {}\t{}\t{:.0}", a.ed.mode().replace('\u{16}', "^V"), a.ed.cursor().0, a.ed.cursor().1, text, a.page.height);
         }
         times.push(t.elapsed().as_secs_f64() * 1000.0);
-        let bare = a.way() == Marks::Typing && !a.insert();
+        let bare = !a.insert();
         // While a command waits for more the cursor is where it was, and in a line without letters anywhere.
-        let seen = if bare { a.seen() || a.ed.recording().is_some() } else { a.page.find(a.cursor()).is_some_and(|c| c.2) };
+        let seen = if bare { !a.layers || a.seen() || a.ed.recording().is_some() } else { a.page.find(a.cursor()).is_some_and(|c| c.2) };
         // On a line as a whole the cursor is not shown.
         let seen = seen || over.cursor.is_none();
         hidden += !seen as usize;
@@ -201,7 +195,7 @@ fn main() {
         let (line, byte) = a.ed.cursor();
         let text = &a.ed.lines()[line - 1];
         let behind = byte >= text.len() || text[..byte].trim_matches([' ', '>']).is_empty() || lists::lead(text).is_some_and(|l| byte < l.words);
-        let off = seen && over.cursor.is_some() && !margin && !behind && !(bare && a.page.near(a.cursor(), a.cursor() - byte, a.cursor() - byte + text.len()).is_none()) && back != Some(a.cursor());
+        let off = seen && (a.layers || a.insert()) && over.cursor.is_some() && !margin && !behind && !(bare && a.page.near(a.cursor(), a.cursor() - byte, a.cursor() - byte + text.len()).is_none()) && back != Some(a.cursor());
         beside += off as usize;
         if off {
             println!("{k:?} {} {:?} at {} comes back as {back:?} in {:?}", a.ed.mode(), a.ed.cursor(), a.cursor(), a.ed.lines()[line - 1]);
@@ -211,10 +205,6 @@ fn main() {
         }
         if read && a.ed.text() != a.saved {
             println!("changed by key {} {k:?}", times.len());
-            read = false;
-        }
-        if read && !a.locked {
-            println!("unlocked by key {} {k:?}", times.len());
             read = false;
         }
         if a.quit {
