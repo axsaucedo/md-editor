@@ -1,5 +1,7 @@
 # Spike 1: one page in your hand
 
+*The code of this spike is the program now: `src/` at the top of the repository, with its checks in `tests/`. `check.py` is `tests/random_keys.py` there, and `hands.py` is `tests/terminal.py`.*
+
 **Question:** does it feel right to edit the finished page with Vim's keys, when the marks show only where the cursor is?
 
 **Open it** on a copy of a real page, the README of engine-2d with a few lines more:

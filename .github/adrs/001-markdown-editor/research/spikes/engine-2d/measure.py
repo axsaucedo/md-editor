@@ -14,7 +14,7 @@ copy = here / "tmp" / f"measure-{which}-{page}.md"
 shutil.copy(src, copy)
 # e2d-now is a copy of the engine with now.patch, which answers a key at once.
 e2d = here / ("tmp/e2d" if which == "e2d" else "tmp/engine/target/release/e2d")
-cmd = [str(e2d), str(here / "edit.js"), str(copy)] + (["glide"] if "--glide" in sys.argv else []) if which != "s1" else [str(here.parent / "one-page/target/release/one-page"), str(copy)]
+cmd = [str(e2d), str(here / "edit.js"), str(copy)] + (["glide"] if "--glide" in sys.argv else []) if which != "s1" else [str(here.parents[5] / "target/release/md-editor"), str(copy)]
 
 pid, fd = pty.fork()
 if pid == 0:

@@ -5,7 +5,7 @@
 #   python3 count.py [FOLDER OF PH VIEW'S SOURCE]
 import pathlib, subprocess, sys, tempfile
 V = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "view/src")
-S = pathlib.Path(__file__).resolve().parent.parent / "one-page/src"
+S = pathlib.Path(__file__).resolve().parents[6] / "src"  # counted when it was the trial, at 5a9ec28
 PAIRS = [("colours for code", ["code.rs"], ["code.rs"]), ("the terminal", ["term.rs"], ["term.rs"]), ("the page", ["md.rs", "page.rs"], ["page.rs"]),
          ("keys and the screen", ["pager.rs", "main.rs"], ["main.rs"]), ("only in one", ["field.rs", "golden.rs", "mermaid.rs", "print.rs"], ["lists.rs"])]
 

@@ -1,9 +1,61 @@
-SPIKE := $(dir $(abspath $(lastword $(MAKEFILE_LIST)))).github/adrs/001-markdown-editor/research/spikes/one-page
+# md-editor: make, make run FILE=..., make test. Nothing here is downloaded, and only make install writes outside of this folder.
+HERE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+VIM := rustvim
+VIM_AT := f7a7897
+BIN := $(HERE)/target/release/md-editor
+PAGE := $(HERE)/sample/page.md
+TRY := $(HERE)/tmp/try
 
-.PHONY: help try
+.PHONY: help build run try test neovim speed install clean
 help:
-	@echo "make try            open spike 1 on a copy of a real page"
-	@echo "make try PAGE=FILE  open it on a copy of another file, with its whole path"
+	@echo "make run FILE=page.md    edit a file"
+	@echo "make try                 try it on a copy of a sample, PAGE=page.md for a copy of another one"
+	@echo "make build               target/release/md-editor"
+	@echo "make test                all checks, about three minutes"
+	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
+	@echo "make speed               from a key to the finished screen"
+	@echo "make install             put md-editor into ~/.local/bin"
 
-try:
-	@$(MAKE) --no-print-directory -C $(SPIKE) try
+# Our Vim engine as it was at this commit, with what Markdown needs, until it has that itself.
+$(HERE)/tmp/engine/Cargo.toml: $(HERE)/engine.patch $(HERE)/Makefile
+	@rm -rf $(HERE)/tmp/engine && mkdir -p $(HERE)/tmp
+	@git -C $(VIM) archive $(VIM_AT) engine | tar -x -C $(HERE)/tmp
+	@patch -s -p1 -d $(HERE)/tmp/engine < $(HERE)/engine.patch
+
+build: $(HERE)/tmp/engine/Cargo.toml
+	@cargo build --release --offline --quiet --manifest-path $(HERE)/Cargo.toml
+
+run: build
+	@$(BIN) "$(FILE)"
+
+# Copies stand under tmp/try with their whole path, so that links between pages lead where they do in truth.
+# What was tried before is kept, with its comments.
+try: build
+	@[ ! -d $(TRY) ] || mv $(TRY) $(HERE)/tmp/tried-$$(date +%m%d-%H%M%S)
+	@mkdir -p $(dir $(TRY)$(abspath $(PAGE))) && cp $(abspath $(PAGE)) $(TRY)$(abspath $(PAGE))
+	@[ ! -f $(basename $(abspath $(PAGE))).notes.txt ] || cp $(basename $(abspath $(PAGE))).notes.txt $(TRY)$(basename $(abspath $(PAGE))).notes.txt
+	@TRY=$(TRY) $(BIN) $(TRY)$(abspath $(PAGE))
+	@echo "Your copy is $(TRY)$(abspath $(PAGE))"
+	@echo "Your comments are beside it, in $(notdir $(basename $(PAGE))).notes.txt"
+
+test: build
+	@python3 $(HERE)/tests/lists.py
+	@python3 $(HERE)/tests/terminal.py
+	@python3 $(HERE)/tests/safety.py
+	@python3 $(HERE)/tests/random_keys.py 60 1
+	@python3 $(HERE)/tests/round_trip.py $(HERE)
+
+# How the engine's project asks Neovim, borrowed as it was at that commit.
+neovim: build
+	@git -C $(VIM) archive $(VIM_AT) check/nvim.py check/options.vim | tar -x -C $(HERE)/tmp
+	@python3 $(HERE)/tests/neovim.py $(A)
+
+speed: build
+	@python3 $(HERE)/tests/speed.py
+
+install: build
+	@mkdir -p $(HOME)/.local/bin && install $(BIN) $(HOME)/.local/bin/md-editor
+	@echo "md-editor is in ~/.local/bin"
+
+clean:
+	@rm -rf $(HERE)/target $(HERE)/tmp/engine $(HERE)/tmp/check

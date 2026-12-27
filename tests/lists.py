@@ -1,9 +1,9 @@
 # What goes on by itself in lists, quotes, tasks and code: a text, the keys, and what must stand there then.
 # The rules are our own, after what VS Code and Obsidian do. "|" in the text after is the cursor.
-#   python3 lists.py
+#   python3 tests/lists.py
 import pathlib, re, subprocess, tempfile
 
-here = pathlib.Path(__file__).parent
+here = pathlib.Path(__file__).resolve().parent.parent
 CASES = [
     ("o makes the next item", "- a\n", "ob<Esc>", "- a\n- |b\n"),
     ("O makes one before it", "- a\n", "Ob<Esc>", "- |b\n- a\n"),
@@ -47,7 +47,7 @@ for name, text, keys, want in CASES:
     with tempfile.TemporaryDirectory(dir=here / "tmp") as d:
         f, out = pathlib.Path(d, "a.md"), pathlib.Path(d, "b.md")
         f.write_text(text)
-        p = subprocess.run([here / "target/release/one-page", f, "--keys", keys, "--out", out, "--size", "80x24"], capture_output=True, text=True, timeout=20)
+        p = subprocess.run([here / "target/release/md-editor", f, "--keys", keys, "--out", out, "--size", "80x24"], capture_output=True, text=True, timeout=20)
         got = out.read_text() if out.exists() else p.stderr
         at = re.search(r"times; \S+ \((\d+), (\d+)\)", p.stdout)
         if at and want and "|" in want:

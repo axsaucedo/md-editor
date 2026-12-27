@@ -1,0 +1,168 @@
+# Nothing is lost and nothing is changed that nobody changed. The program is killed while one types and while it
+# saves, others write the same file, and files that are odd stay as they are.
+#   python3 tests/safety.py [HOW MANY KILLS]
+import os, random, shutil, subprocess, sys, time
+from pane import Pane, here, state
+
+kills = int(sys.argv[1]) if len(sys.argv) > 1 else 15
+box = here / "tmp/safety"
+shutil.rmtree(box, ignore_errors=True)
+shutil.rmtree(state, ignore_errors=True)
+box.mkdir(parents=True)
+f, bad = box / "page.md", 0
+
+
+def check(name, good, *more):
+    global bad
+    if not good:
+        bad += 1
+        print("BAD", name, *more)
+
+
+def kept():
+    d = state / "md-editor"
+    return sorted(p.name.split(".")[-1] for p in d.iterdir()) if d.exists() else []
+
+
+# Killed after typing: it is all there again.
+f.write_text("one\n\ntwo\n")
+p = Pane(f)
+p.type("Ohello there\x1b")
+p.kill()
+check("the file was not touched", f.read_text() == "one\n\ntwo\n")
+p = Pane(f)
+check("it asks", "never saved" in p.foot(), p.foot())
+p.type("x")
+check("only y and n answer", "never saved" in p.foot(), p.foot())
+check("taken, not saved", "[+]" in p.type("y") or "not saved yet" in p.foot(), p.foot())
+p.type(":w\r")
+check("saved", f.read_text() == "hello there\none\n\ntwo\n", f.read_text())
+p.close()
+check("nothing is left behind", kept() == [], kept())
+
+# The pane is closed, which sends a hangup. This time the words are not wanted.
+p = Pane(f)
+p.type("ddihalf")
+p.kill(1)
+p = Pane(f)
+check("it asks after a hangup", "never saved" in p.foot(), p.foot())
+check("n says where they are", "kept in ~/" in p.type("n"), p.foot())
+p.close()
+check("they are kept, and only they", kept() == ["left"], kept())
+p = Pane(f)
+check("it does not ask twice", "never saved" not in p.foot(), p.foot())
+p.close()
+
+# :q! means it.
+shutil.rmtree(state)
+p = Pane(f)
+p.type("x:q!\r")
+p.close()
+check(":q! leaves nothing", kept() == [], kept())
+
+# Two at once: the second does not take the words of the first.
+p = Pane(f)
+p.type("x")
+q = Pane(f)
+check("one that still runs is left alone", "never saved" not in q.foot(), q.foot())
+q.close()
+p.close()
+
+# Killed at any moment while it types and saves: the file is one of those that were saved, whole.
+long = "".join(f"line {i} of a long page, with **bold** words\n\n" for i in range(1500))
+r = random.Random(1)
+for n in range(kills):
+    f.write_text(long)
+    shutil.rmtree(state, ignore_errors=True)
+    p = Pane(f)
+    os.write(p.fd, b"".join(b"Oa%d\x1b:w\r" % i for i in range(20)))
+    p.pump(r.random() * 0.5)
+    p.kill()
+    now, whole = f.read_text(), [long]
+    for i in range(20):
+        whole.append(f"a{i}\n" + whole[-1])
+    check("a whole file after a kill", now in whole, len(now))
+print(f"killed {kills} times while saving, the last had {whole.index(now) if now in whole else '?'} saves behind it, {len(list(box.glob('.*.new')))} left a file beside")
+
+Pane(f).close()
+check("the next one sweeps up", not list(box.glob(".*.new")))
+
+# Somebody else writes the page.
+shutil.rmtree(state, ignore_errors=True)
+f.write_text("one two\n\nthree\n")
+p = Pane(f)
+p.type("G")
+f.write_text("new\n\none two\n\nthree\n")
+check("it is taken when nothing is open", "somebody else" in p.type("", 1.2), p.foot())
+p.type("ggx")
+f.write_text("theirs\n")
+check("it says so when something is", "somebody else" in p.type("", 1.2), p.foot())
+p.type(":w\r")
+check(":w does not write over it", f.read_text() == "theirs\n")
+p.type(":e\r")
+check(":e does not drop words", "not written" in p.foot(), p.foot())
+p.type(":e!\rAx\x1b:w\r")
+check(":e! takes theirs", f.read_text() == "theirsx\n", f.read_text())
+p.close()
+
+# Odd files: one word is changed, and all else stays.
+def odd(name, before, after, keys="cwnew\x1b:w\r"):
+    f.write_bytes(before)
+    p = Pane(f)
+    p.type(keys)
+    p.close()
+    check(name, f.read_bytes() == after, f.read_bytes())
+
+odd("a byte order mark", b"\xef\xbb\xbfone two\n", b"\xef\xbb\xbfnew two\n")
+odd("lines of Windows", b"one two\r\n\r\nb\r\n", b"new two\r\n\r\nb\r\n")
+odd("both kinds of lines", b"one two\r\n\r\nb\n", b"new two\r\n\r\nb\n")
+odd("no last line break", b"one two\n\nb", b"new two\n\nb")
+odd("tabs and blanks at the ends", b"one two  \n\n\tb\t \n", b"new two  \n\n\tb\t \n")
+odd("an empty file", b"", b"a\n", "ia\x1b:w\r")
+f.write_bytes(b"\xff\xfe\x00")
+p = subprocess.run([here / "target/release/md-editor", f], capture_output=True, text=True)
+check("not text", p.returncode == 1 and "not text" in p.stderr and f.read_bytes() == b"\xff\xfe\x00", p.stderr)
+
+# What the file is: its rights, its tags, a link to it, two names, one that may not be written, a folder that may not.
+def save(at):
+    p = Pane(at)
+    foot = p.type("cwnew\x1b:w\r")
+    p.close()
+    return foot
+
+f.write_text("one\n")
+f.chmod(0o640)
+subprocess.run(["xattr", "-w", "com.example.tag", "red", f], check=True)
+save(f)
+check("rights", f.stat().st_mode & 0o777 == 0o640, oct(f.stat().st_mode))
+check("tags", subprocess.run(["xattr", "-p", "com.example.tag", f], capture_output=True, text=True).stdout == "red\n")
+link = box / "link.md"
+link.symlink_to("page.md")
+f.write_text("one\n")
+save(link)
+check("a link stays a link", link.is_symlink() and f.read_text() == "new\n")
+os.link(f, box / "second.md")
+f.write_text("one\n")
+save(f)
+check("two names stay one file", (box / "second.md").read_text() == "new\n" and f.stat().st_nlink == 2)
+(box / "second.md").unlink()
+f.write_text("one\n")
+f.chmod(0o444)
+check("one that may not be written", "not written" in save(f) and f.read_text() == "one\n", f.read_text())
+f.chmod(0o644)
+inner = box / "closed"
+inner.mkdir()
+(inner / "a.md").write_text("one\n")
+inner.chmod(0o555)
+save(inner / "a.md")
+inner.chmod(0o755)
+check("a folder that may not be written", (inner / "a.md").read_text() == "new\n", (inner / "a.md").read_text())
+
+p = Pane("+3", f)
+f.write_text("a\n\nb\n\nc\n")
+p.close()
+p = Pane("+3", f)
+check("begins at a line", "3/5" in p.foot(), p.foot())
+p.close()
+print("safety: all good" if not bad else f"safety: {bad} bad")
+sys.exit(bad > 0)
