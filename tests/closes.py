@@ -54,6 +54,16 @@ print(*wrong, sep="\n", end="\n" if wrong else "")
 bad = len(wrong)
 d.mkdir(parents=True, exist_ok=True)
 page = d / "a.md"
+# What a refusal says, as long as there is room for it.
+far = "~/a/long/way/down/to/the/folder/of/a.md"
+for cols, want in ((140, f"only to read here: ph edit {far} changes it   q closes"), (90, "only to read: ph edit a.md   q closes"), (70, "only to read: ph edit a.md   q closes"), (51, "only to read   q closes"), (40, "only to read   q closes")):
+    page.write_text(text)
+    p = Pane("-M", page, "--edit", "ph edit " + far, cols=cols)
+    p.type("x")
+    if not p.foot().strip().endswith("a.md  " + want) and p.foot().split("a.md", 1)[1].strip() != want:
+        bad += 1
+        print(cols, p.foot())
+    p.kill()
 # With words that are not written ZZ writes them, and ZQ does not.
 for keys, want in (("ZZ", "one!"), (":x" + CR, "one!"), ("ZQ", "one\n")):
     page.write_text("one\n")
