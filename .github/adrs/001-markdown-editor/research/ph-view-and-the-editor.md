@@ -84,7 +84,7 @@ The board stays a program of its own: the list, yes or no, and sending. An entry
 
 ## What I would like you to say
 
-1. **May step 4 replace `ph view` as soon as steps 1 to 3 are done and its tests pass?** Steps 1 to 3 I go on with now, since they change only the trial.
+1. **May step 4 replace `ph view` as soon as steps 1 to 3 are done and its tests pass?** Steps 1 to 3 come first and change only the trial.
 2. **Do the marks of Markdown show only while you type?** That is what I would keep, since then nothing on the page moves until you type. The other two ways go, and `Tab` with them.
 
 ![A table while you edit in it](spikes/pictures/table-as-text.png)
