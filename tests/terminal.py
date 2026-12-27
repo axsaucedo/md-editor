@@ -1,6 +1,6 @@
 # What only a terminal has: the mouse, a paste, the line at the bottom, and saving. Through a real pty.
 #   python3 tests/terminal.py
-import re
+import re, time
 from pane import Pane, clip, here, opened
 
 bad = 0
@@ -56,11 +56,24 @@ session("next and back", words, [("viw\ra\r3Gviw\rb\r", lambda t, b: True), ("gg
 session("somebody else writes the comments", words, [(lambda f: notes.write_text("hands.md:3: from an agent\n    > six\nother.md:1: elsewhere\n    > text\n"), lambda t, b: True), ("j", lambda t, b: "1 comment" in b), ("ggviw\rmine\r", lambda t, b: "other.md:1: elsewhere\n    > text\n" in said() and "from an agent" in said() and "mine" in said())])
 session("a link opens another page and Backspace comes back", "a [there](other.md#part-two) b\n", [("w\r", lambda t, b: "other.md" in b and "5/7" in b), ("\x7f", lambda t, b: "hands.md" in b and "1/1" in b), ("]l\r", lambda t, b: "other.md" in b)])
 session("a click on a link", "[there](other.md) b\n", [("G$", lambda t, b: True), (click(110, 60), lambda t, b: "other.md" in b)])
-session("links that lead outside, or nowhere", "[a](https://x.y/z) [b](no.md)\n", [("\r", lambda t, b: said(opened) == "https://x.y/z\n"), ("]l\r", lambda t, b: "there is no no.md" in b)])
+session("links that lead outside, or nowhere", "[a](https://x.y/z) [b](no.md)\n", [("\r", lambda t, b: said(opened) == "" and "once more opens https://x.y/z" in b), ("\r", lambda t, b: said(opened) == "https://x.y/z\n"), ("]l\r", lambda t, b: "there is no no.md" in b)])
+session("asked once more only right after", "[aa](https://x.y/z) b\n", [("\r", lambda t, b: "once more" in b), ("l\r", lambda t, b: said(opened) == ""), ("\r", lambda t, b: said(opened) == "https://x.y/z\n")])
+session("by mouse it is the same", "[x.y](https://bad.y/z) b\n", [(click(110, 60), lambda t, b: said(opened) == "" and "once more opens https://bad.y/z" in b), (lambda f: time.sleep(0.5), lambda t, b: True), (click(110, 60), lambda t, b: said(opened) == "https://bad.y/z\n")])
+session("words that say where it leads", "<https://x.y/z> <a@b.c>\n", [("\r", lambda t, b: said(opened) == "https://x.y/z\n"), ("]l\r", lambda t, b: "mailto:a@b.c" in said(opened))])
+for leads in ("file:///etc/hosts", "FILE:///etc/hosts", "javascript:alert(1)", "x-apple.systempreferences:a", "ssh://a", "http2:a"):
+    session(f"never opened: {leads}", f"[a]({leads}) b\n", [("\r\r", lambda t, b: said(opened) == "" and ("not opened" in b or "there is no" in b) and "hands.md" in b)])
+session("nor a folder or a program", "[a](/Applications) [b](/bin/ls)\n", [("\r\r", lambda t, b: said(opened) == "" and "not a file" in b), ("]l\r\r", lambda t, b: said(opened) == "" and "not text" in b)])
+far = here / "tmp/far"
+far.mkdir(exist_ok=True)
+(far / "square.png").write_bytes((here / "tests/looks/square.png").read_bytes())
+session("a file for a viewer is asked about too", "[a](far/square.png) b\n", [("\r", lambda t, b: said(opened) == "" and "once more opens" in b), ("\r", lambda t, b: said(opened).endswith("tmp/far/square.png\n"))])
 session("a comment stays with its words when somebody else writes the page", words, [("3Gwviw\rx\r", notes_are("p:3: x", "    > six")), (lambda f: f.write_text("# new\n\n" + words), lambda t, b: True), ("", lambda t, b: "somebody else" in b), ("]c", lambda t, b: "5/5" in b), (":w\r", notes_are("p:5: x", "    > six"))])
 holds = lambda what: lambda t, b: clip.read_text() == what
 session("the clipboard", "one é two\n\nb\n", [('"+yy', holds("one é two\n")), ('w"+yiw', holds("é")), ('viw"*d', holds("é")), ('G"+yl', holds("b")), ("yy", holds("b"))])
 session("words from elsewhere", "a\n", [(lambda f: clip.write_text("x é"), lambda t, b: True), ('"+p:w\r', lambda t, b: t == "ax é\n"), (lambda f: clip.write_text("line\n"), lambda t, b: True), ('.:w\r', lambda t, b: t == "ax é\nline\n"), ('A\x12+\x1b:w\r', lambda t, b: t.startswith("ax é\nlineline\n"))])
 session("a page that is not written stays", "[a](other.md) b\n", [("A!\x1b]l\r", lambda t, b: "hands.md" in b and "not written" in b)])
+note = "0123456789abcdef" * 2
+(here / f"tmp/{note}.md").write_text("words\n\n# My **first** note\n")
+session("a link of Joplin's form opens the note, which is called by its title", f"[a](:/{note}) [b](:/{'f' * 32})\n", [("\r", lambda t, b: "My first note" in b and note not in b), ("\x7f", lambda t, b: "hands.md" in b), ("]l\r", lambda t, b: f"there is no {'f' * 32}.md" in b)])
 print("in a terminal: all good" if not bad else f"in a terminal: {bad} bad")
 raise SystemExit(bad > 0)

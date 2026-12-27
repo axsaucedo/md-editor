@@ -4,7 +4,7 @@ use crate::code::{foreign, language};
 use crate::comments::{Comment, Comments};
 use crate::disk::{Disk, Guard, Left};
 use crate::field::{Did, Field, fit};
-use crate::page::{self, Eye, Over, Page, Rect, Said};
+use crate::page::{self, Eye, Link, Over, Page, Rect, Said};
 use crate::term::Size;
 use rustvim_engine::{Editor, Key, cells};
 use std::path::PathBuf;
@@ -47,6 +47,10 @@ pub struct App {
     pub how: (bool, bool),
     /// While one reads: Down or Up has gone to a link, and Enter opens that.
     pub at_link: bool,
+    /// Where the link leads that was asked about before it opens outside.
+    pub asked: Option<String>,
+    /// Pictures from elsewhere that somebody wants to see.
+    pub allowed: Vec<String>,
     /// How the command goes on that was refused: 2 for a motion, 1 for one more key. They are not commands of their own.
     pub eats: u8,
     /// Where words are kept that are not saved. The tests go without.
@@ -84,7 +88,7 @@ pub struct App {
     pub foot: (String, Option<usize>),
     /// Where the mouse went down: the place in the file, on the screen, and the link there.
     pub back: Vec<Back>,
-    pub press: Option<(usize, f64, f64, Option<String>)>,
+    pub press: Option<(usize, f64, f64, Option<Link>)>,
     /// The file for the comments of every page, if one was named.
     pub notes: Option<PathBuf>,
     pub clicked: (Option<Instant>, f64, f64, u32),
@@ -107,6 +111,11 @@ pub struct Ask {
     pub sure: bool,
 }
 
+/// Whether a name is an ID and no word that somebody chose.
+fn hex(name: &str) -> bool {
+    name.len() == 32 && name.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// What the clipboard of the Mac holds.
 fn clipboard() -> String {
     let out = std::process::Command::new("pbpaste").env("LC_ALL", "en_US.UTF-8").stderr(std::process::Stdio::null()).output();
@@ -122,7 +131,7 @@ const OTHERS: &str = "somebody else has written this file: :w! writes over it, :
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), Editor::new(&text).lines().join("\n").as_str());
-        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
@@ -148,6 +157,7 @@ impl App {
         self.size = size;
         self.page = Page::new(size.cols * size.cell.0, size.unit());
         self.page.code = language(&self.disk.path);
+        self.page.allowed = self.allowed.clone();
         self.page.dir = self.real().parent().unwrap_or("/".as_ref()).into();
         self.show();
     }
@@ -155,9 +165,25 @@ impl App {
     /// Begin at a line, in the middle of the view.
     pub fn start(&mut self, line: usize) {
         if line > 1 {
-            self.go(self.offset(line.min(self.ed.lines().len()), 0));
+            self.to_line(line);
+        }
+    }
+
+    /// To a line, in the middle of the view. Not away from a comment that is being typed.
+    pub fn to_line(&mut self, line: usize) {
+        if self.ask.is_none() {
+            self.end_selection();
+            (self.chosen, self.at_link) = (None, false);
+            self.go(self.offset(line.clamp(1, self.ed.lines().len()), 0));
             self.aim(self.cursor(), self.shown() / 3);
         }
+    }
+
+    /// Whether a key would be a command of the program that opened the page: one reads, and nothing waits for more keys.
+    /// An n is the next match while a search is lit.
+    pub fn free(&self, k: &str) -> bool {
+        let quiet = self.ask.is_none() && self.left.is_none() && !self.doomed && self.eats == 0;
+        self.locked && quiet && self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() && self.ed.recording().is_none() && !(k == "n" && self.lit)
     }
 
     pub fn offset(&self, line: usize, byte: usize) -> usize {
@@ -472,8 +498,8 @@ impl App {
     // ---- links ----
 
     /// Where the link leads that the cursor is on.
-    pub fn link(&self, at: usize) -> Option<String> {
-        self.page.links.iter().rfind(|l| (l.from..l.to).contains(&at)).map(|l| l.leads.clone())
+    pub fn link(&self, at: usize) -> Option<Link> {
+        self.page.links.iter().rfind(|l| (l.from..l.to).contains(&at)).cloned()
     }
 
     /// The file itself: the trial works on copies under a folder that has their whole paths.
@@ -483,11 +509,27 @@ impl App {
         trial.and_then(|t| from.strip_prefix(t).ok().map(|p| PathBuf::from("/").join(p))).unwrap_or(from)
     }
 
-    /// Open what a link leads to: a page here, anything else outside, as ph view does.
-    pub fn follow(&mut self, leads: &str) {
+    /// Open what a link leads to: a page or code here, and outside only what a browser or a viewer shows. A page may come
+    /// from a stranger, so nothing goes out that could run.
+    pub fn follow(&mut self, link: &Link) {
+        let leads = &*link.leads;
         let (path, name) = leads.split_once('#').unwrap_or((leads, ""));
-        if path.contains("://") || path.starts_with("mailto:") {
-            return self.outside(leads);
+        // Joplin's way to name another note.
+        let note = path.strip_prefix(":/").filter(|id| hex(id)).map(|id| format!("{id}.md"));
+        let path = note.as_deref().unwrap_or(path);
+        let scheme = path.split_once(':').map(|s| s.0.to_lowercase()).filter(|s| !s.is_empty() && !s.contains(['/', '.']));
+        if let Some(s) = scheme {
+            if !matches!(&*s, "http" | "https" | "mailto") {
+                self.says = format!("not opened, only http, https and mailto are: {leads}");
+                return;
+            }
+            return self.outside(leads, link);
+        }
+        if self.page.elsewhere(leads) {
+            // A picture that is not beside the page shows once somebody wants it.
+            self.allowed.push(leads.into());
+            self.page.allowed = self.allowed.clone();
+            return;
         }
         let back = Back { file: self.disk.path.clone(), at: self.cursor(), top: self.top };
         if !path.is_empty() {
@@ -498,8 +540,12 @@ impl App {
                 self.says = format!("there is no {path}");
                 return;
             };
-            if foreign(&to) || to.is_dir() {
-                return self.outside(&to.to_string_lossy());
+            if !to.is_file() {
+                self.says = format!("not a file: {path}");
+                return;
+            }
+            if foreign(&to) {
+                return self.outside(&to.to_string_lossy(), link);
             }
             let mut file = to.clone();
             if let Some(t) = trial {
@@ -666,7 +712,16 @@ impl App {
         self.top = b.top;
     }
 
-    pub fn outside(&mut self, what: &str) {
+    /// Something for another program. If the words of the link do not say where it leads, that is shown first.
+    fn outside(&mut self, what: &str, link: &Link) {
+        let words = self.comments.words(link.from, link.to);
+        let said = what == words || what.split_once("://").is_some_and(|w| w.1 == words) || what.strip_prefix("mailto:") == Some(&words);
+        if !said && self.asked.as_deref() != Some(what) {
+            self.says = format!("once more opens {what}");
+            (self.asked, self.at_link) = (Some(what.into()), self.locked);
+            return;
+        }
+        self.asked = None;
         let with = std::env::var("PH_VIEW_OPEN").unwrap_or("open".into());
         let ok = std::process::Command::new(&with).arg(what).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
         self.says = match ok {
@@ -1129,6 +1184,9 @@ impl App {
 
     pub fn key(&mut self, k: &str) {
         let was = (self.chosen, self.cursor());
+        if k != "\r" {
+            self.asked = None;
+        }
         self.press_key(k);
         // Who goes elsewhere is no more on the row of the comment.
         if self.chosen.is_some() && self.ask.is_none() && self.chosen == was.0 && (self.cursor() != was.1 || self.ed.mode() != "n") {
@@ -1492,7 +1550,13 @@ impl App {
             Some('\u{16}') => "V-BLOCK",
             _ => "NORMAL",
         };
-        let file = self.disk.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
+        let mut file = self.disk.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
+        // An ID says nothing to a person, and the title of the page does.
+        if file.strip_suffix(".md").is_some_and(hex) && let Some(at) = self.page.first_title() {
+            let (from, to) = self.page.stop(&self.ed.lines().join("\n"), at);
+            file = self.comments.words(from, to).chars().take(40).collect();
+        }
+        file.retain(|c| !c.is_control());
         let plus = if self.ed.text() == self.saved { "" } else { " [+]" };
         let says = if !self.says.is_empty() {
             self.says.clone()
@@ -1509,7 +1573,7 @@ impl App {
                 _ if self.ed.selection().is_some() => "Enter comments   ".into(),
                 _ if on.is_some() => format!("comment {} of {all_of}   Enter edits it   dd deletes it   ", on.unwrap_or(0) + 1),
                 _ if self.locked && self.page.wide(self.cursor()) => "← → move it   Enter comments   ".into(),
-                _ if link.is_some() => format!("Enter opens {}   ", link.unwrap_or_default().chars().take(self.size.cols / 3).collect::<String>()),
+                _ if link.is_some() => format!("Enter opens {}   ", link.map_or(String::new(), |l| l.leads).chars().take(self.size.cols / 3).collect::<String>()),
                 _ if !self.back.is_empty() => "Backspace goes back   Enter comments   ".into(),
                 0 => "Enter comments   ".into(),
                 1 => "]c 1 comment   Enter comments   ".into(),
@@ -1535,7 +1599,8 @@ impl App {
         while says.chars().count() > room && let Some((_, rest)) = says.split_once("   ") {
             says = rest;
         }
-        let says: String = says.chars().take(room).collect();
+        // What stands in a page never reaches the terminal as a command.
+        let says: String = says.chars().filter(|c| !c.is_control()).take(room).collect();
         (format!("\x1b[1;38;2;{};{};{}m {name}\x1b[0;38;2;143;138;163m{}{:>room$}", lead.0, lead.1, lead.2, &line[1 + name.len()..], says), None)
     }
 }
