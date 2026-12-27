@@ -43,6 +43,8 @@ pub struct Tty {
     tty: File,
     saved: libc::termios,
     buf: Vec<u8>,
+    /// The last that came was an ESC with nothing behind it.
+    alone: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -102,7 +104,7 @@ impl Tty {
             libc::tcsetattr(tty.as_raw_fd(), libc::TCSANOW, &raw);
             t
         };
-        Ok(Tty { tty, saved, buf: Vec::new() })
+        Ok(Tty { tty, saved, buf: Vec::new(), alone: false })
     }
 
     /// Another program has this terminal until it ends, as it was before we came.
@@ -175,6 +177,10 @@ impl Tty {
     pub fn events(&mut self) -> Vec<In> {
         let mut all = Vec::new();
         let mut waited = false;
+        // The rest of a report of the mouse whose ESC came so early that it was taken for the key.
+        if std::mem::take(&mut self.alone) && self.buf.starts_with(b"[<") && self.buf.iter().position(|c| !b"[<0123456789;".contains(c)).is_some_and(|i| b"Mm".contains(&self.buf[i])) {
+            self.buf.insert(0, 0x1b);
+        }
         while let Some(&first) = self.buf.first() {
             let char_at = |i: usize| match self.buf[i] {
                 0xf0.. => 4,
@@ -192,6 +198,7 @@ impl Tty {
             }
             let n = match self.buf[..] {
                 [0x1b] => {
+                    self.alone = true;
                     all.push(In::Key("\x1b".into()));
                     1
                 }
