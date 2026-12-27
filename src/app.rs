@@ -232,8 +232,8 @@ impl App {
         let (a, b) = ((r.y / high) as i64, (low.max(r.y + r.h) / high) as i64);
         let room = self.shown();
         let last = (self.page.height / high).ceil() as i64 - room;
-        // All of it with two rows around, or a part of it if the view was moved, or if there is no room for all.
-        let (least, most) = if self.calm == Some(self.cursor()) { (a + 3 - room, b - 2) } else { (b + 3 - room, a - 2) };
+        // All of it with two rows around. If the view was moved, or if there is no room for all, a row of it.
+        let (least, most) = if self.calm == Some(self.cursor()) { (a + 1 - room, b - 1) } else { (b + 3 - room, a - 2) };
         self.top = self.top.clamp(least.min(most), least.max(most)).min(last).max(0);
     }
 
@@ -515,6 +515,13 @@ impl App {
         trial.and_then(|t| from.strip_prefix(t).ok().map(|p| PathBuf::from("/").join(p))).unwrap_or(from)
     }
 
+    /// Enter on a link. One stays on it as long as it has led nowhere.
+    fn enter_link(&mut self, link: &Link) {
+        let was = (self.disk.path.clone(), self.cursor());
+        self.follow(link);
+        self.at_link = was == (self.disk.path.clone(), self.cursor());
+    }
+
     /// Open what a link leads to: a page or code here, and outside only what a browser or a viewer shows. A page may come
     /// from a stranger, so nothing goes out that could run.
     pub fn follow(&mut self, link: &Link) {
@@ -737,11 +744,13 @@ impl App {
     }
 
     /// To the next link on the page, or the one before.
-    pub fn step_link(&mut self, on: bool) {
+    pub fn step_link(&mut self, on: bool, linkward: bool) {
         self.drop_count();
         let at = self.cursor();
         let links = &self.page.links;
-        let next = if on { links.iter().find(|l| l.from > at).or(links.first()) } else { links.iter().rfind(|l| l.to <= at).or(links.last()) };
+        // First the one that the cursor is in, if it is not there because of this key.
+        let here = links.iter().rfind(|l| (l.from..l.to).contains(&at)).filter(|_| !linkward);
+        let next = here.or_else(|| if on { links.iter().find(|l| l.from > at).or(links.first()) } else { links.iter().rfind(|l| l.to <= at).or(links.last()) });
         let Some((from, to)) = next.map(|l| (l.from, l.to)) else {
             self.says = "no links on this page".into();
             return;
@@ -1186,12 +1195,12 @@ impl App {
             }
             // From link to link, as in ph view.
             "\x1b[B" | "\x1b[A" => {
-                self.step_link(k == "\x1b[B");
+                self.step_link(k == "\x1b[B", linkward);
             }
             "\r" => {
                 self.drop_count();
                 match self.link(self.cursor()).filter(|_| linkward) {
-                    Some(l) => self.follow(&l),
+                    Some(l) => self.enter_link(&l),
                     None => self.ask(),
                 }
             }
@@ -1275,7 +1284,7 @@ impl App {
         }
         // From link to link. Where Tab switches to another program, Down and Up do it.
         if idle && matches!(k, "\t" | "\x1b[Z") {
-            return self.step_link(k == "\t");
+            return self.step_link(k == "\t", linkward);
         }
         if self.locked && self.read(k, linkward) {
             return;
@@ -1317,7 +1326,7 @@ impl App {
         if moves && waits.is_empty() && k == "\r" && self.by_row && self.ed.command_line().is_none() {
             let link = self.link(self.cursor()).filter(|_| mode == "n" && linkward);
             return match link {
-                Some(l) => self.follow(&l),
+                Some(l) => self.enter_link(&l),
                 None => self.ask(),
             };
         }
@@ -1327,7 +1336,7 @@ impl App {
         if moves && k == "l" && matches!(&*waits, "]" | "[") {
             self.ed.key(Key::Esc);
             if mode == "n" {
-                self.step_link(waits == "]");
+                self.step_link(waits == "]", linkward);
             }
             return;
         }
