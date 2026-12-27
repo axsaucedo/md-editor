@@ -192,7 +192,7 @@ impl App {
         true
     }
 
-    /// o, O, C, D and x in a table. Says whether it did something.
+    /// o, O, A, I, C, D and x in a table. Says whether it did something.
     pub fn change_table(&mut self, k: &str) -> bool {
         let (n, b) = self.at();
         let Some((i, row)) = self.cell() else { return false };
@@ -208,6 +208,16 @@ impl App {
                 }
                 self.type_text(k);
                 self.empty_row(first);
+            }
+            // The end and the beginning of the cell, as they are those of the line elsewhere.
+            "A" if c.b > c.a => {
+                let last = self.line(n)[..c.b].char_indices().next_back().map_or(c.a, |l| l.0);
+                self.to_cell(n, last);
+                self.type_text("a");
+            }
+            "A" | "I" => {
+                self.to_cell(n, c.a);
+                self.type_text("i");
             }
             "D" | "x" if b >= c.b => {}
             "x" => return false,
