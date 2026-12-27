@@ -64,7 +64,7 @@ fn typed(s: &str) -> Vec<String> {
 fn main() {
     let mut args = std::env::args().skip(1);
     let (mut file, mut keys, mut shot, mut out, mut each, mut marks) = (None, None, None, None, false, Marks::One);
-    let (mut trace, mut lines, mut notes, mut read) = (false, false, None, false);
+    let (mut trace, mut lines, mut notes, mut read, mut fixed) = (false, false, None, false, false);
     let (mut cols, mut rows, mut line) = (100, 40, 1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -76,6 +76,8 @@ fn main() {
             "--notes" => notes = args.next().map(PathBuf::from),
             // As vim -R: only to read, until one types.
             "-R" => read = true,
+            // As vim -M: and i does not go on to editing.
+            "-M" => (read, fixed) = (true, true),
             "--trace" => trace = true,
             "--lines" => lines = true,
             "--marks" => marks = match args.next().as_deref() {
@@ -89,7 +91,7 @@ fn main() {
         }
     }
     let Some(file) = file else {
-        eprintln!("md-editor [-R] [+LINE] FILE\n\n-R opens it to read and comment. i goes on to editing.\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --marks one|paragraph|typing --notes FILE");
+        eprintln!("md-editor [-R | -M] [+LINE] FILE\n\n-R opens it to read and comment, and i goes on to editing. -M opens it only to read and comment.\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --marks one|paragraph|typing --notes FILE");
         std::process::exit(2);
     };
     let (disk, text) = disk::Disk::open(file).unwrap_or_else(|e| {
@@ -97,7 +99,7 @@ fn main() {
         std::process::exit(1)
     });
     let Some(keys) = keys else {
-        if let Err(e) = screen::run(disk, text, notes, line, read) {
+        if let Err(e) = screen::run(disk, text, notes, line, read, fixed) {
             eprintln!("{e}");
             std::process::exit(1);
         }
@@ -107,7 +109,7 @@ fn main() {
     let mut a = App::new(disk, text, size, notes);
     a.marks = marks;
     a.by_row = !lines;
-    (a.locked, a.reader) = (read, read);
+    (a.locked, a.reader, a.fixed) = (read, read, fixed);
     a.show();
     let (mut times, mut hidden, mut beside, mut strips) = (vec![], 0, 0, HashMap::new());
     for k in typed(&keys) {

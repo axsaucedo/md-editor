@@ -81,7 +81,7 @@ impl Screen {
 /// The screen as it was before.
 const BACK: &str = "\x1b[<u\x1b[?2004l\x1b[?1016l\x1b[?1006l\x1b[?1002l\x1b[?25h\x1b[?1049l";
 
-pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: bool) -> Result<(), String> {
+pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: bool, fixed: bool) -> Result<(), String> {
     let guard = Guard::new().map_err(|e| format!("there is no place to keep words that are not saved: {e}"))?;
     let mut tty = Tty::open().map_err(|e| format!("no terminal: {e}"))?;
     let (size, shows) = tty.ask();
@@ -103,7 +103,7 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
         eprintln!("What you typed is kept: open the page again, and it asks whether you want it.");
     }));
     let mut a = App::new(disk, text, size, notes);
-    (a.locked, a.reader) = (read, read);
+    (a.locked, a.reader, a.fixed) = (read, read, fixed);
     a.start(line);
     a.watch(Some(guard));
     a.show();

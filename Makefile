@@ -40,7 +40,7 @@ try: build
 	@echo "Your comments are beside it, in $(notdir $(basename $(PAGE))).notes.txt"
 
 try-read:
-	@$(MAKE) --no-print-directory -f $(HERE)/Makefile try HOW=-R
+	@$(MAKE) --no-print-directory -f $(HERE)/Makefile try HOW=-R PAGE=$(if $(filter file,$(origin PAGE)),$(HERE)/.github/adrs/001-markdown-editor/research/ph-view-and-the-editor.md,$(PAGE))
 
 test: build
 	@python3 $(HERE)/tests/lists.py

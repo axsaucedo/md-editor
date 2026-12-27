@@ -9,10 +9,10 @@ said = lambda: re.sub(r"(?m)^\S*locked\.md:", "p:", notes.read_text()).splitline
 
 # Whole commands of Vim that move, select and change, some behind a count, a register or in visual mode, each from a
 # clean start. Those that go on to editing on purpose are not among them.
-keys = """j k j k j k G gg { } ( ) w b e W ge 0 $ ^ h l fe ; , % * n N /the<CR> ?a<CR> <C-d> <C-u> <C-f> <C-b> <C-e> <C-y> H M L zt zz zb ]c [c ]l [l <Tab> <S-Tab> <BS> <C-o>
- yy yiw "ayy ma `a 'a x dd dw diw dap D cc ciw C s S r~ ri R~ p P "ap "bdap J u <C-r> . ~ g~w g~iw guw gUU gUiw gJ gp g& gi >> << >j >ip =ap ! !ip & @a @i <C-a> <C-x> ]p [p zp <Del> d} d2j d2ap dfa "add
- :d<CR> :s/e/x/<CR> :%s/e/x/<CR> :2,5d<CR> :g/a/d<CR> :w<CR> :w!<CR> :x<CR> :wq<CR> :normal<CR> :3<CR> :noh<CR> cnote<CR> cmore<CR> c<Esc> <CR>""".split()
-in_visual = "ip iw jj e $ d c<Esc> cnote<CR> x r~ s<Esc> u U ~ J > < = p P gu gJ : <CR><Esc> y Y D X <C-a> o I<Esc> A<Esc> R C".split()
+keys = """j k j k j k G gg { } ( ) w b e W ge 0 $ ^ h l fe ; , % * n N /the<CR> ?a<CR> <C-d> <C-u> <C-f> <C-b> <C-e> <C-y> H M L zt zz zb ]c [c ]l [l <BS> <C-o>
+ yy yiw "ayy ma `a 'a x a A o O I c cw cnw dd dw diw dap D cc ciw C s S u r~ ri R~ p P "ap "bdap J u <C-r> . ~ g~w g~iw guw gUU gUiw gJ gp g& gi >> << >j >ip =ap ! !ip & @a @i <C-a> <C-x> ]p [p zp <Del> d} d2j d2ap dfa "add
+ :d<CR> :s/e/x/<CR> :%s/e/x/<CR> :2,5d<CR> :g/a/d<CR> :w<CR> :w!<CR> :x<CR> :wq<CR> :normal<CR> :3<CR> :noh<CR> <CR>note<CR> <CR>more<CR> <CR><Esc> <CR><C-u><CR>""".split()
+in_visual = "ip iw jj e $ d c <CR>note<CR> x r~ s<Esc> u U ~ J > < = p P gu gJ : <CR><Esc> y Y D X <C-a> o I<Esc> A<Esc> R C".split()
 
 
 def command(r):
@@ -58,14 +58,23 @@ click = lambda x, y: f"\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m"
 page = "# Title\n\none two three\n\n- item a\n- item b\n\n```\nx = 1\ny = 2\n```\n\n| a | b |\n|---|---|\n| c | d |\n"
 session("j goes from thing to thing, and c comments", page, [
     ("", lambda t, b: "READING" in b and "1/" in b), ("j", lambda t, b: "3/" in b), ("jj", lambda t, b: "6/" in b), ("j", lambda t, b: "9/" in b), ("j", lambda t, b: "10/" in b),
-    ("cwhy 2?\r", lambda t, b: said() == ["p:10: why 2?", "    > y = 2"]), ("jjj", lambda t, b: "15/" in b), ("k3k", lambda t, b: "9/" in b)])
-session("change, remove and bring back", page, [("jcone\r", lambda t, b: said()[0] == "p:3: one"), ("c more\r", lambda t, b: said()[0] == "p:3: one more"), ("\r!\r", lambda t, b: said()[0] == "p:3: one more!"), ("x", lambda t, b: said() == [] and "u brings" in b), ("u", lambda t, b: said() == ["p:3: one more!", "    > one two three"])])
-session("some words", page, [("jwvec", lambda t, b: "Enter keeps" in b), ("hm\r", lambda t, b: said() == ["p:3: hm", "    > two"])])
-session("nothing is changed, and it says how", page, [("jdd", lambda t, b: "i goes to editing" in b), (":s/one/x/\r", lambda t, b: "i goes to editing" in b), (":w\r", lambda t, b: t == page)])
+    ("\rwhy 2?\r", lambda t, b: said() == ["p:10: why 2?", "    > y = 2"]), ("jjj", lambda t, b: "15/" in b), ("k3k", lambda t, b: "6/" in b)])
+session("change and remove", page, [("j\rone\r", lambda t, b: said()[0] == "p:3: one"), ("\r more\r", lambda t, b: said()[0] == "p:3: one more" and "kept" in b), ("\r\x15\r", lambda t, b: said() == [] and "gone" in b)])
+session("up and down in a comment", page, [("j\rone two\x1b\rthree\x1b[A!\x1b[B?\r", lambda t, b: "!" in said()[0] and "?" in said()[1])])
+session("a row of a table", page, [("G\rx\r", lambda t, b: said() == ["p:15: x", "    > c d"])])
+session("some words", page, [("jwve\r", lambda t, b: "Enter keeps" in b), ("hm\r", lambda t, b: said() == ["p:3: hm", "    > two"])])
+session("nothing is changed, and it says how", page, [("jdda", lambda t, b: "while you read" in b), (":s/one/x/\r", lambda t, b: "while you read" in b), (":w\r", lambda t, b: t == page)])
 session("a refused command does not go on as another one", page, [("jdapdiw", lambda t, b: "READING" in b), ("@agUiwrx", lambda t, b: "READING" in b and t == page)])
-session("i edits, Escape comes back", page, [("jinew \x1b", lambda t, b: "NORMAL" in b), ("\x1b", lambda t, b: "not written" in b and "NORMAL" in b), (":w\r", lambda t, b: "new one two" in t and "goes back" in b), ("\x1b", lambda t, b: "READING" in b and "3/" in b), ("x", lambda t, b: "no comment" in b), ("jq", lambda t, b: "new one two" in t)])
-session("a link by key and by click", "a [there](other.md) b\n\nend\n", [("\t", lambda t, b: "Enter opens other.md" in b), ("\r", lambda t, b: "other.md" in b and "READING" in b), ("\x7f", lambda t, b: "locked.md" in b), (click(150, 60), lambda t, b: "other.md" in b)])
+session("i edits, Escape comes back", page, [("jinew \x1b", lambda t, b: "NORMAL" in b), ("\x1b", lambda t, b: "not written" in b and "NORMAL" in b), (":w\r", lambda t, b: "new one two" in t and "goes back" in b), ("\x1b", lambda t, b: "READING" in b and "3/" in b), ("x", lambda t, b: "while you read" in b), ("jq", lambda t, b: "new one two" in t)])
+session("a link by key and by click", "a [there](other.md) b\n\nend\n", [("]l", lambda t, b: "Enter opens other.md" in b), ("\r", lambda t, b: "other.md" in b and "READING" in b), ("\x7f", lambda t, b: "locked.md" in b), (click(150, 60), lambda t, b: "other.md" in b)])
 session("Enter on a line with a link comments", "a [there](other.md) b\n\nend\n", [("\rhey\r", lambda t, b: said() == ["p:1: hey", "    > a there b"])])
-session("two clicks comment, one on the comment changes it", page, [(click(150, 170) * 2 + "hey\r", lambda t, b: said() == ["p:3: hey", "    > one two three"]), ("G" + click(200, 205) + "!\r", lambda t, b: said()[0] == "p:3: hey!")])
+session("two clicks comment, one on the comment changes it", page, [(click(150, 170) * 2 + "hey\r", lambda t, b: said() == ["p:3: hey", "    > one two three"]), (click(200, 265) + "!\r", lambda t, b: said()[0] == "p:3: hey!")])
+f.write_text(page)
+p = Pane("-M", f)
+foot = p.type("ji")
+if "only to read" not in foot or "READING" not in foot:
+    bad += 1
+    print("-M:", foot)
+p.close()
 print("locked: all good" if not bad else f"locked: {bad} bad")
 sys.exit(bad > 0)

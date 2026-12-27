@@ -21,12 +21,12 @@ pub struct App {
     pub locked: bool,
     /// It was opened to read, so Escape goes back to that.
     pub reader: bool,
+    /// Only to read, and i does not change that.
+    pub fixed: bool,
     /// In a locked page: the cursor is on a word, and not on the line as a whole.
     pub word: bool,
     /// How the command goes on that was refused: 2 for a motion, 1 for one more key. They are not commands of their own.
     pub eats: u8,
-    /// The comment that x has taken away.
-    pub gone: Option<Comment>,
     /// Where words are kept that are not saved. The tests go without.
     pub guard: Option<Guard>,
     /// What the clipboard holds as far as we know, once somebody has asked for it.
@@ -95,14 +95,14 @@ fn clipboard(words: Option<&str>) -> String {
     run.wait_with_output().map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-const LOCKED: &str = "nothing is changed here: i goes to editing";
+const LOCKED: &str = "nothing is changed while you read: i goes to editing";
 const OTHERS: &str = "somebody else has written this file: :w! writes over it, :e! takes theirs";
 
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), Editor::new(&text).lines().join("\n").as_str());
         let page = Page::new(size.cols * size.cell.0, size.unit());
-        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, reader: false, word: false, eats: 0, gone: None, guard: None, clip: None, last: None, left: None, page, size, top: 0, marks: Marks::One, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, ask: None, aside: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, reader: false, fixed: false, word: false, eats: 0, guard: None, clip: None, last: None, left: None, page, size, top: 0, marks: Marks::One, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, ask: None, aside: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         a.show();
         a
     }
@@ -263,7 +263,16 @@ impl App {
     /// A key for the comment that is being typed.
     pub fn answer(&mut self, k: &str) {
         let wide = self.size.cols.saturating_sub(4).max(8);
+        let number = self.on().unwrap_or(0);
         let Some(mut ask) = self.ask.take() else { return };
+        // Up and down go by the letters as they are drawn.
+        if let Some(by) = [("\x1b[A", -1), ("\x1b[B", 1)].iter().find(|m| m.0 == k).map(|m| m.1)
+            && let Some(at) = self.page.in_said(number, Some((ask.field.caret(), by)), (0.0, 0.0))
+        {
+            ask.field.put(at);
+            self.ask = Some(ask);
+            return;
+        }
         match ask.field.key(k, wide) {
             Did::Edited => {
                 // Whoever waits for the comments has this one too, whatever happens now.
@@ -397,7 +406,7 @@ impl App {
         let new = App::new(disk, text, self.size, self.notes.clone());
         let was = std::mem::replace(self, new);
         (self.marks, self.by_row, self.back) = (was.marks, was.by_row, was.back);
-        (self.locked, self.reader) = (was.locked, was.reader);
+        (self.locked, self.reader, self.fixed) = (was.locked, was.reader, was.fixed);
         self.watch(was.guard);
         true
     }
@@ -793,7 +802,7 @@ impl App {
         let begins = named.is_empty();
         if !begins {
             let fine = match named.chars().last() {
-                Some('g') => matches!(k, "g" | "e" | "E" | "j" | "k" | "_" | "x" | "v" | "\x1b"),
+                Some('g') => matches!(k, "g" | "e" | "E" | "j" | "k" | "_" | "v" | "\x1b"),
                 Some(']' | '[') => matches!(k, "c" | "l" | "(" | ")" | "{" | "}" | "[" | "]" | "'" | "`" | "\x1b"),
                 Some('z') => matches!(k, "t" | "z" | "b" | "." | "-" | "\r" | "\x1b"),
                 _ => true,
@@ -816,48 +825,31 @@ impl App {
             }
         };
         match k {
-            "c" | "\r" if visual => self.ask(),
+            "\r" if visual => self.ask(),
             "j" | "\x1b[B" | "k" | "\x1b[A" if !visual => {
                 end();
                 self.word = false;
                 self.chosen = None;
                 self.step_line(if matches!(k, "j" | "\x1b[B") { count } else { -count });
             }
-            // Enter does what is lit: it opens a link that the cursor is on, and else it comments.
-            "\r" | "c" if !visual => {
+            // On a link it opens that, and else it comments. The same when one edits.
+            "\r" if !visual => {
                 end();
-                match self.link(self.cursor()).filter(|_| self.word && k == "\r") {
+                match self.link(self.cursor()).filter(|_| self.word) {
                     Some(l) => self.follow(&l),
                     None => self.ask(),
                 }
-            }
-            "x" if !visual => {
-                end();
-                let was = self.comment().map(|i| self.comments.all[i].clone());
-                self.says = match &was {
-                    None => "no comment on this line".into(),
-                    Some(c) => self.comments.keep(Some(c), Comment::default()).err().unwrap_or("the comment is gone, u brings it back".into()),
-                };
-                self.gone = was.or(self.gone.take());
-            }
-            "u" if !visual => {
-                end();
-                self.says = match self.gone.take() {
-                    None => "there is no comment to bring back".into(),
-                    Some(c) => self.comments.keep(None, c).err().unwrap_or("the comment is back".into()),
-                };
             }
             "q" if !visual => self.quit = true,
             "\x7f" if !visual => {
                 end();
                 self.return_back();
             }
-            "\t" | "\x1b[Z" if !visual => {
+            "i" if !visual && self.fixed => {
                 end();
-                self.word = true;
-                self.step_link(k == "\t");
+                self.says = "this page is only to read".into();
             }
-            "i" | "a" | "I" | "A" | "o" | "O" if !visual => {
+            "i" if !visual => {
                 self.locked = false;
                 return false;
             }
@@ -870,7 +862,7 @@ impl App {
                     end();
                     self.eats = match k {
                         "r" | "@" => 1,
-                        "d" | "<" | ">" | "=" | "!" if !visual => 2,
+                        "c" | "d" | "<" | ">" | "=" | "!" if !visual => 2,
                         _ => 0,
                     };
                     self.says = LOCKED.into();
@@ -960,16 +952,12 @@ impl App {
         if mode == "n" && moves && k == "\x7f" && waits.is_empty() && self.by_row && !self.back.is_empty() {
             return self.return_back();
         }
-        if moves && matches!((k, &*waits), ("x", "g") | ("l", "]" | "[")) {
+        if moves && k == "l" && matches!(&*waits, "]" | "[") {
             self.ed.key(Key::Esc);
-            return match (k, &*waits) {
-                _ if mode != "n" => {}
-                ("x", _) => match self.link(self.cursor()) {
-                    Some(l) => self.follow(&l),
-                    None => self.says = "no link under the cursor".into(),
-                },
-                (_, way) => self.step_link(way == "]"),
-            };
+            if mode == "n" {
+                self.step_link(waits == "]");
+            }
+            return;
         }
         if moves && k == "c" && matches!(&*waits, "]" | "[") {
             self.ed.key(Key::Esc);
@@ -1072,7 +1060,6 @@ impl App {
                 "q" if !force && self.ed.text() != self.saved => (self.says, ok) = ("not written yet: :w writes, :q! leaves without".into(), false),
                 "q" | "wq" | "x" => self.quit = ok,
                 "w" => {}
-                "view" => self.lock(),
                 "e" if !force && self.ed.text() != self.saved => (self.says, ok) = ("not written yet: :e! takes the file and drops what you changed".into(), false),
                 "e" => match self.disk.read() {
                     Ok(text) => {
@@ -1083,8 +1070,6 @@ impl App {
                     Err(e) => (self.says, ok) = (e, false),
                 },
                 "noh" | "nohlsearch" => self.lit = false,
-                // Commands of one's own begin with a capital in Vim.
-                "Rows" => self.by_row = !self.by_row,
                 _ => (self.says, ok) = (format!("no such command here: {line}"), false),
             }
             self.ed.host_done(ok);
@@ -1092,9 +1077,21 @@ impl App {
     }
 
     pub fn mouse(&mut self, b: u32, x: f64, y: f64, press: bool) {
+        if b == 0 && press {
+            self.says.clear();
+        }
         match b {
             64 => self.scroll(-3),
             65 => self.scroll(3),
+            0 if press && self.ask.is_some() => {
+                let (down, number) = (y + (self.top * self.size.cell.1 as i64) as f64, self.on().unwrap_or(0));
+                if self.page.box_of(|i, r| i == number && down >= r.y && down < r.y + r.h).is_some()
+                    && let Some(at) = self.page.in_said(number, None, (x, down))
+                    && let Some(a) = &mut self.ask
+                {
+                    a.field.put(at);
+                }
+            }
             _ if self.ask.is_some() => {}
             0 if press && self.ed.command_line().is_none() && self.ed.unfinished_command().is_empty() => {
                 let down = y + (self.top * self.size.cell.1 as i64) as f64;
@@ -1200,19 +1197,21 @@ impl App {
             let link = self.link(self.cursor()).filter(|_| self.ed.mode() == "n" && (!self.locked || self.word));
             let (on, all_of) = (self.comment(), self.comments.all.len());
             let few = match all_of {
+                _ if self.ask.as_ref().is_some_and(|a| a.was.is_some()) => "Enter keeps it   alt+Enter new line   Ctrl-U Enter removes it   Esc leaves   ".into(),
                 _ if self.ask.is_some() => "Enter keeps it   alt+Enter new line   Esc leaves   ".into(),
                 _ if self.ed.selection().is_some() => "Enter comments   ".into(),
                 _ if link.is_some() => format!("Enter opens {}   ", link.unwrap_or_default().chars().take(self.size.cols / 3).collect::<String>()),
-                _ if on.is_some() => format!("{}   comment {} of {all_of}   ", if self.locked { "c changes   x removes" } else { "Enter changes" }, on.unwrap_or(0) + 1),
+                _ if on.is_some() => format!("{}   comment {} of {all_of}   ", "Enter changes", on.unwrap_or(0) + 1),
                 _ if !self.back.is_empty() => "Backspace goes back   ".into(),
                 0 => String::new(),
-                1 => "]c  1 comment   ".into(),
-                n => format!("]c  {n} comments   "),
+                1 => "]c 1 comment   ".into(),
+                n => format!("]c {n} comments   "),
             };
             if self.ask.is_some() {
                 few
             } else if self.locked {
-                format!("{few}c comments   i edits   q closes   {n}/{all}")
+                let comments = if few.starts_with("Enter") { "" } else { "Enter comments   " };
+                format!("{few}{comments}{}q closes   {n}/{all}", if self.fixed { "" } else { "i edits   " })
             } else {
                 format!("{few}Tab  marks: {}   {n}/{all}", self.marks.name())
             }

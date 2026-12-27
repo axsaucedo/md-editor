@@ -80,7 +80,11 @@ impl Field {
             "\x1b\x7f" | "\x1b\x08" | "\x17" => self.cut(self.word(true)),
             "\x1b[3~" | "\x04" => self.cut(self.after()),
             "\x1bd" => self.cut(self.word(false)),
-            "\x15" => self.cut(line),
+            // The whole of it: with Enter behind it the comment is gone.
+            "\x15" => {
+                self.text.clear();
+                self.cur = 0;
+            }
             "\x0b" => self.cut(end),
             "\x01" | "\x1b[H" => self.cur = line,
             "\x05" | "\x1b[F" => self.cur = end,
@@ -140,5 +144,9 @@ impl Field {
     /// The byte the cursor is before.
     pub fn caret(&self) -> usize {
         self.cur
+    }
+
+    pub fn put(&mut self, at: usize) {
+        self.cur = (at.min(self.text.len())..=self.text.len()).find(|i| self.text.is_char_boundary(*i)).unwrap_or(0);
     }
 }
