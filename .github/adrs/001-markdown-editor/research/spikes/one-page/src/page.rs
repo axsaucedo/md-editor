@@ -1,0 +1,948 @@
+// The page: the text of the file itself, with its marks hidden where the cursor is not. Every
+// letter on the page is a letter of the file and carries its place in it, so there is nothing to
+// translate back. The way it looks, and how Core Text is asked for it, is borrowed from ph view.
+use crate::code::Lines;
+use objc2_core_foundation::*;
+use objc2_core_graphics::*;
+use objc2_core_text::*;
+use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ptr;
+use std::rc::Rc;
+
+pub type Rgb = (u8, u8, u8);
+const LEAD: [Rgb; 3] = [(176, 112, 255), (0, 176, 255), (255, 94, 135)];
+const BG: Rgb = (11, 9, 18);
+const INK: Rgb = (220, 217, 230);
+const DIM: Rgb = (143, 138, 163);
+const LINE: Rgb = (42, 35, 64);
+const PICKED: Rgb = (50, 34, 77);
+const SIZE: f64 = 15.0;
+/// The room at the left, where the marks of a title or a list appear.
+const LEFT: f64 = 52.0;
+
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+#[derive(Clone, Copy, PartialEq, Default)]
+struct Style {
+    bold: bool,
+    italic: bool,
+    code: bool,
+    strike: bool,
+    dim: bool,
+    link: bool,
+    /// A mark of Markdown, shown because the cursor is on what it belongs to.
+    mark: bool,
+    ink: Option<Rgb>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kind {
+    Text,
+    Heading(u8),
+    Code { fenced: bool, closed: bool },
+    Rule,
+    /// Shown as it is written: tables and all else that the first version does not draw.
+    Raw,
+    Blank,
+}
+
+/// Whole lines of the file that are laid out together.
+struct Leaf {
+    kind: Kind,
+    /// From the start of its first line to the end of its last, without the line break.
+    from: usize,
+    to: usize,
+    /// Where its words begin, behind a "## " or a "- ".
+    first: usize,
+    x: f64,
+    bars: Vec<f64>,
+    bullet: Option<String>,
+    language: String,
+}
+
+/// What the parser says of each byte.
+#[derive(Clone, Copy, Default)]
+struct Byte {
+    style: Style,
+    /// The thing whose mark it is, as 1 and up.
+    of: u32,
+    /// A line break that is one on the page too.
+    hard: bool,
+}
+
+type Letter = (char, usize, Style);
+
+/// A piece of a line that has been measured. Places in the file count from the start of the leaf.
+struct Piece {
+    ct: CFRetained<CTLine>,
+    x: f64,
+    base: f64,
+    offs: Vec<usize>,
+    /// Where each letter starts, and where the last one ends.
+    xs: Vec<f64>,
+    rainbow: bool,
+}
+
+struct Row {
+    y: f64,
+    h: f64,
+    x: f64,
+    /// The part of the file it shows, the end excluded.
+    from: usize,
+    to: usize,
+    pieces: Vec<Piece>,
+    /// How many of its pieces are marks in the margin.
+    margin: usize,
+}
+
+enum Deco {
+    Fill(Rect, Rgb, f64),
+    Frame(Rect, Rgb, f64),
+}
+
+struct Laid {
+    rows: Vec<Row>,
+    ground: Vec<Deco>,
+    bullet: Option<Piece>,
+    height: f64,
+}
+
+struct Placed {
+    laid: Rc<Laid>,
+    key: u64,
+    y: f64,
+    from: usize,
+    bars: Vec<f64>,
+    /// How far down its bars go, over the room before the next leaf.
+    bars_to: f64,
+}
+
+/// What the layout depends on beside the text.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Eye {
+    pub cursor: usize,
+    /// The cursor stands between letters, so the end of a thing still belongs to it.
+    pub insert: bool,
+    /// Marks appear for the whole paragraph and not only for the thing under the cursor.
+    pub whole: bool,
+}
+
+pub struct Page {
+    width: f64,
+    u: f64,
+    placed: Vec<Placed>,
+    pub height: f64,
+    cache: HashMap<u64, Rc<Laid>>,
+    /// How many leaves were laid out anew the last time.
+    pub anew: usize,
+    fonts: HashMap<(u32, bool, bool, bool), CFRetained<CTFont>>,
+    space: CFRetained<CGColorSpace>,
+}
+
+/// The parsed file, for one layout.
+struct Read {
+    bytes: Vec<Byte>,
+    things: Vec<(usize, usize)>,
+    leaves: Vec<Leaf>,
+}
+
+fn line_start(s: &str, at: usize) -> usize {
+    s[..at].rfind('\n').map_or(0, |i| i + 1)
+}
+
+fn line_end(s: &str, at: usize) -> usize {
+    s[at..].find('\n').map_or(s.len(), |i| at + i)
+}
+
+/// The end of a range without the line breaks behind it.
+fn trimmed(s: &str, from: usize, to: usize) -> usize {
+    from + s[from..to].trim_end_matches(['\n', '\r']).len()
+}
+
+fn read(s: &str, u: f64) -> Read {
+    let mut r = Read { bytes: vec![Byte::default(); s.len() + 1], things: vec![], leaves: vec![] };
+    let mut st = Style::default();
+    let mut lists: Vec<Option<u64>> = vec![];
+    let mut quotes: Vec<f64> = vec![];
+    let mut bullet: Option<String> = None;
+    // The things we are inside of: a number, how far they are read, where they end.
+    let mut inside: Vec<(u32, usize, usize)> = vec![];
+    // The leaf whose words come now: how far it is read, and itself.
+    let mut open: Option<(usize, Leaf)> = None;
+    // Inside of a block that is shown as it is written.
+    let mut skip = 0;
+
+    fn mark(r: &mut Read, s: &str, from: usize, to: usize, of: u32) {
+        if from >= to {
+            return;
+        }
+        // A mark of the paragraph itself, as a backslash, belongs to the letter behind it.
+        let of = if of > 0 {
+            of
+        } else {
+            let next = s[to..].chars().next().map_or(0, char::len_utf8);
+            r.things.push((from, to + next));
+            r.things.len() as u32
+        };
+        r.bytes[from..to].iter_mut().for_each(|b| *b = Byte { of, style: Style { mark: true, ..b.style }, ..*b });
+    }
+    let close = |r: &mut Read, open: &mut Option<(usize, Leaf)>| {
+        if let Some((_, mut l)) = open.take() {
+            l.to = line_end(s, l.to);
+            r.leaves.push(l);
+        }
+    };
+    macro_rules! leaf {
+        ($kind:expr, $from:expr, $first:expr, $to:expr) => {
+            Leaf {
+                kind: $kind,
+                from: line_start(s, $from),
+                to: $to,
+                first: $first,
+                x: LEFT * u + 26.0 * u * lists.len() as f64 + 18.0 * u * quotes.len() as f64,
+                bars: quotes.clone(),
+                bullet: bullet.take(),
+                language: String::new(),
+            }
+        };
+    }
+    // What lies between the last thing that was read and this one is a mark of what holds both.
+    macro_rules! gap {
+        ($at:expr) => {
+            if let Some(t) = inside.last_mut() {
+                let (of, from) = (t.0, t.1);
+                t.1 = $at.end.max(from);
+                mark(&mut r, s, from, $at.start, of);
+            } else if let Some((pos, l)) = &mut open {
+                let from = *pos;
+                *pos = $at.end.max(from);
+                l.to = l.to.max(trimmed(s, l.from, $at.end));
+                mark(&mut r, s, from, $at.start, 0);
+            } else {
+                let l = leaf!(Kind::Text, $at.start, $at.start, trimmed(s, $at.start, $at.end));
+                open = Some(($at.end, l));
+            }
+        };
+    }
+    for (e, at) in Parser::new_ext(s, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS).into_offset_iter() {
+        if skip > 0 {
+            match e {
+                Event::Start(_) => skip += 1,
+                Event::End(_) => skip -= 1,
+                _ => {}
+            }
+            continue;
+        }
+        match e {
+            Event::Start(t) => match t {
+                Tag::Paragraph => open = Some((at.start, leaf!(Kind::Text, at.start, at.start, trimmed(s, at.start, at.end)))),
+                Tag::Heading { level, .. } => {
+                    let to = trimmed(s, at.start, at.end);
+                    let hashes = s[at.start..to].starts_with('#');
+                    // One "-" under a paragraph is far more often a list that is being typed than a title.
+                    let kind = if !hashes && s[line_start(s, to)..to].trim() == "-" { Kind::Text } else { Kind::Heading(level_of(level)) };
+                    let first = if hashes { at.start + s[at.start..to].bytes().take_while(|b| *b == b'#').count() } else { at.start };
+                    let first = first + s[first..to].bytes().take_while(|b| *b == b' ').count();
+                    st.bold = kind != Kind::Text;
+                    open = Some((first, leaf!(kind, at.start, first, to)));
+                }
+                Tag::Strong | Tag::Emphasis | Tag::Strikethrough | Tag::Link { .. } | Tag::Image { .. } => {
+                    gap!(at);
+                    match t {
+                        Tag::Strong => st.bold = true,
+                        Tag::Emphasis => st.italic = true,
+                        Tag::Strikethrough => st.strike = true,
+                        _ => st.link = true,
+                    }
+                    r.things.push((at.start, at.end));
+                    inside.push((r.things.len() as u32, at.start, at.end));
+                }
+                Tag::List(first) => {
+                    close(&mut r, &mut open);
+                    lists.push(first);
+                }
+                Tag::Item => {
+                    bullet = Some(match lists.last_mut() {
+                        Some(Some(n)) => {
+                            *n += 1;
+                            format!("{}.", *n - 1)
+                        }
+                        _ => ["•", "◦", "▪"][(lists.len().max(1) - 1).min(2)].into(),
+                    });
+                }
+                Tag::BlockQuote(_) => {
+                    close(&mut r, &mut open);
+                    quotes.push(LEFT * u + 26.0 * u * lists.len() as f64 + 18.0 * u * quotes.len() as f64 + 2.0 * u);
+                    st.dim = true;
+                }
+                Tag::CodeBlock(kind) => {
+                    close(&mut r, &mut open);
+                    let to = trimmed(s, at.start, at.end);
+                    let last = s[line_start(s, to).max(at.start)..to].trim_start_matches([' ', '>']);
+                    let fenced = matches!(kind, CodeBlockKind::Fenced(_));
+                    let closed = fenced && s[at.start..to].contains('\n') && (last.starts_with("~~~") || last.starts_with("```"));
+                    let mut l = leaf!(Kind::Code { fenced, closed }, at.start, at.start, to);
+                    if let CodeBlockKind::Fenced(name) = kind {
+                        l.language = name.to_string();
+                    }
+                    r.leaves.push(l);
+                    skip = 1;
+                }
+                Tag::Table(_) | Tag::HtmlBlock | Tag::FootnoteDefinition(_) | Tag::MetadataBlock(_) => {
+                    close(&mut r, &mut open);
+                    let l = leaf!(Kind::Raw, at.start, line_start(s, at.start), trimmed(s, at.start, at.end));
+                    r.leaves.push(l);
+                    skip = 1;
+                }
+                _ => {}
+            },
+            Event::End(t) => match t {
+                TagEnd::Paragraph | TagEnd::Heading(_) => {
+                    if let Some((pos, l)) = &open {
+                        let (pos, to) = (*pos, l.to);
+                        mark(&mut r, s, pos, to, 0);
+                    }
+                    if t != TagEnd::Paragraph {
+                        st.bold = false;
+                    }
+                    close(&mut r, &mut open);
+                }
+                TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough | TagEnd::Link | TagEnd::Image => {
+                    if let Some((of, from, to)) = inside.pop() {
+                        mark(&mut r, s, from, to, of);
+                    }
+                    match t {
+                        TagEnd::Strong => st.bold = matches!(open, Some((_, Leaf { kind: Kind::Heading(_), .. }))),
+                        TagEnd::Emphasis => st.italic = false,
+                        TagEnd::Strikethrough => st.strike = false,
+                        _ => st.link = false,
+                    }
+                }
+                TagEnd::Item => {
+                    close(&mut r, &mut open);
+                    // An item with no words yet.
+                    if bullet.is_some() {
+                        let end = line_end(s, at.start);
+                        let l = leaf!(Kind::Text, at.start, end, end);
+                        r.leaves.push(l);
+                    }
+                }
+                TagEnd::List(_) => {
+                    lists.pop();
+                }
+                TagEnd::BlockQuote(_) => {
+                    close(&mut r, &mut open);
+                    quotes.pop();
+                    st.dim = !quotes.is_empty();
+                }
+                _ => {}
+            },
+            Event::Code(_) => {
+                gap!(at);
+                r.things.push((at.start, at.end));
+                let of = r.things.len() as u32;
+                let mut n = s[at.clone()].bytes().take_while(|b| *b == b'`').count();
+                r.bytes[at.clone()].iter_mut().for_each(|b| b.style = Style { code: true, ..st });
+                let within = &s[at.start + n..at.end - n];
+                n += (within.starts_with(' ') && within.ends_with(' ') && !within.trim().is_empty()) as usize;
+                mark(&mut r, s, at.start, at.start + n, of);
+                mark(&mut r, s, at.end - n, at.end, of);
+            }
+            Event::Text(_) | Event::InlineHtml(_) => {
+                gap!(at);
+                let dim = matches!(e, Event::InlineHtml(_));
+                r.bytes[at].iter_mut().for_each(|b| b.style = Style { dim: st.dim || dim, ..st });
+            }
+            Event::SoftBreak => gap!(at),
+            Event::HardBreak => {
+                gap!(at);
+                if let Some(n) = s[at.clone()].find('\n') {
+                    r.bytes[at.start + n].hard = true;
+                    mark(&mut r, s, at.start, at.start + n, 0);
+                }
+            }
+            Event::TaskListMarker(done) => {
+                let first = at.end + s[at.end..].bytes().take_while(|b| *b == b' ').count();
+                let sign = if done { "☑" } else { "☐" };
+                match &mut open {
+                    Some((pos, l)) => {
+                        (*pos, l.first) = (first, first);
+                        l.bullet = Some(sign.into());
+                    }
+                    None => {
+                        bullet = Some(sign.into());
+                        let l = leaf!(Kind::Text, at.start, first, first);
+                        open = Some((first, l));
+                    }
+                }
+            }
+            Event::Rule => {
+                let l = leaf!(Kind::Rule, at.start, at.start, trimmed(s, at.start, at.end));
+                r.leaves.push(l);
+            }
+            _ => {}
+        }
+    }
+    close(&mut r, &mut open);
+    r.leaves.sort_by_key(|l| l.from);
+    // Every line of the file has a place on the page: those that no leaf has are empty, or something
+    // that Markdown keeps to itself, as the address of a link.
+    let mut all: Vec<Leaf> = vec![];
+    let mut given = r.leaves.drain(..).peekable();
+    let mut at = 0;
+    while at <= s.len() {
+        while given.peek().is_some_and(|l| l.from < at) {
+            given.next();
+        }
+        let next = match given.next_if(|l| l.from == at) {
+            Some(l) => l,
+            None => {
+                let to = line_end(s, at);
+                let empty = s[at..to].chars().all(|c| " \t>-*+.)0123456789".contains(c));
+                Leaf { kind: if empty { Kind::Blank } else { Kind::Raw }, from: at, to, first: if empty { to } else { at }, x: LEFT * u, bars: vec![], bullet: None, language: String::new() }
+            }
+        };
+        at = next.to + 1;
+        all.push(next);
+    }
+    drop(given);
+    r.leaves = all;
+    r
+}
+
+fn level_of(l: HeadingLevel) -> u8 {
+    l as u8
+}
+
+impl Page {
+    pub fn new(width: usize, u: f64) -> Page {
+        Page { width: width as f64, u, placed: vec![], height: 0.0, cache: HashMap::new(), anew: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
+    }
+
+    /// Lay out the file as it is now. Only what differs from the last time is measured again.
+    pub fn show(&mut self, s: &str, eye: Eye) {
+        let u = self.u;
+        let r = read(s, u);
+        let mut kept = HashMap::new();
+        self.placed.clear();
+        self.anew = 0;
+        let mut y = 18.0 * u;
+        let mut blanks = 0;
+        for (i, l) in r.leaves.iter().enumerate() {
+            blanks = if l.kind == Kind::Blank { blanks + 1 } else { 0 };
+            let here = eye.cursor >= l.from && eye.cursor <= l.to;
+            let on = |of: u32| {
+                let (a, b) = r.things[of as usize - 1];
+                if eye.whole { here } else { eye.cursor >= a && (eye.cursor < b || eye.insert && eye.cursor == b) }
+            };
+            // All that the look of a leaf depends on.
+            let mut h = DefaultHasher::new();
+            (&s[l.from..l.to], l.first - l.from, l.x.to_bits(), &l.bullet, &l.language, here, blanks.min(2)).hash(&mut h);
+            format!("{:?}", l.kind).hash(&mut h);
+            if here {
+                eye.cursor.saturating_sub(l.from).min(l.first - l.from + 1).hash(&mut h);
+                (eye.cursor <= line_end(s, l.from)).hash(&mut h);
+                r.bytes[l.from..l.to].iter().filter(|b| b.of > 0).for_each(|b| on(b.of).hash(&mut h));
+            }
+            // A paragraph can change by what is written elsewhere, as the address of a link.
+            r.bytes[l.from..l.to].iter().for_each(|b| (b.of > 0, b.style.link, b.style.dim, b.style.bold, b.style.italic).hash(&mut h));
+            let key = h.finish();
+            let laid = match self.cache.get(&key) {
+                Some(l) => l.clone(),
+                None => {
+                    self.anew += 1;
+                    Rc::new(self.lay(s, l, &r, here, eye.cursor, blanks, &on))
+                }
+            };
+            kept.insert(key, laid.clone());
+            let next = r.leaves.get(i + 1);
+            let after = match (l.kind, next.map(|n| n.kind)) {
+                (Kind::Blank, _) | (_, Some(Kind::Blank) | None) => if l.kind == Kind::Heading(1) { 5.0 } else { 0.0 },
+                (Kind::Heading(n), _) => [18.0, 13.0, 8.0, 5.0, 5.0, 5.0][n as usize - 1],
+                _ => 4.5,
+            } * u;
+            let bars_to = y + laid.height + if next.is_some_and(|n| n.bars.len() >= l.bars.len()) { after } else { 0.0 };
+            let height = laid.height;
+            self.placed.push(Placed { laid, key, y, from: l.from, bars: l.bars.clone(), bars_to });
+            y += height + after;
+        }
+        self.cache = kept;
+        self.height = y + 24.0 * u;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn lay(&mut self, s: &str, l: &Leaf, r: &Read, here: bool, cursor: usize, blanks: usize, on: &dyn Fn(u32) -> bool) -> Laid {
+        let u = self.u;
+        let right = self.width - 30.0 * u;
+        let mut out = Laid { rows: vec![], ground: vec![], bullet: None, height: 0.0 };
+        let dim = Style { mark: true, ..Style::default() };
+        let letters = |from: usize, to: usize, st: Style| -> Vec<Letter> { s[from..to].char_indices().map(|(i, c)| (if c == '\t' { ' ' } else { c }, from + i - l.from, st)).collect() };
+        let in_first = here && cursor <= line_end(s, l.from);
+        match l.kind {
+            Kind::Blank => {
+                let h = if blanks == 1 { 13.0 } else { 23.0 } * u;
+                let mut row = Row { y: 0.0, h, x: l.x, from: 0, to: l.to - l.from, pieces: vec![], margin: 0 };
+                if here && l.to > l.from {
+                    row.pieces = self.measure(&letters(l.from, l.to, dim), SIZE * 0.8 * u, right - l.x, true, l.x, 0.0, h).into_iter().take(1).collect();
+                }
+                out.rows.push(row);
+                out.height = h;
+            }
+            Kind::Rule => {
+                let mut row = Row { y: 0.0, h: 20.0 * u, x: l.x, from: 0, to: l.to - l.from, pieces: vec![], margin: 0 };
+                if here {
+                    row.pieces = self.measure(&letters(l.from, l.to, dim), SIZE * u, right - l.x, true, l.x, 0.0, row.h);
+                } else {
+                    out.ground.push(Deco::Fill(Rect { x: l.x, y: 10.0 * u, w: right - l.x, h: u }, LINE, 0.0));
+                }
+                out.rows.push(row);
+                out.height = 20.0 * u;
+            }
+            Kind::Code { .. } | Kind::Raw => self.lay_code(s, l, here, cursor, right, &mut out),
+            Kind::Text | Kind::Heading(_) => {
+                let (size, before, height) = match l.kind {
+                    Kind::Heading(1) => (36.0, 4.0, 36.0 * 1.35),
+                    Kind::Heading(2) => (25.0, 28.0, 25.0 * 1.35),
+                    Kind::Heading(3) => (19.0, 18.0, 19.0 * 1.35),
+                    Kind::Heading(_) => (SIZE, 12.0, SIZE * 1.35),
+                    _ => (SIZE, 0.0, 23.0),
+                };
+                let (height, mut y) = (height * u, before * u);
+                // The lines of the file, one after the other while the cursor is in them, or as one text.
+                let mut lines: Vec<(usize, Vec<Letter>, usize)> = vec![(l.first, vec![], l.first)];
+                for (i, c) in s[l.first..l.to].char_indices() {
+                    let at = l.first + i;
+                    let b = r.bytes[at];
+                    let cur = lines.last_mut().expect("one line at least");
+                    if c == '\n' && (here || b.hard) && (b.of == 0 || on(b.of)) {
+                        cur.2 = at;
+                        lines.push((at + 1, vec![], at + 1));
+                    } else if b.of == 0 || on(b.of) {
+                        cur.1.push((if c == '\n' || c == '\t' { ' ' } else { c }, at - l.from, b.style));
+                        cur.2 = at + c.len_utf8();
+                    } else {
+                        cur.2 = at + c.len_utf8();
+                    }
+                }
+                let quiet = matches!(l.kind, Kind::Heading(5..));
+                for (from, mut text, to) in lines {
+                    if quiet {
+                        text.iter_mut().for_each(|t| t.2.dim = true);
+                    }
+                    let pieces = self.measure(&text, size * u, right - l.x, false, l.x, y, height);
+                    let n = pieces.len();
+                    if n == 0 {
+                        out.rows.push(Row { y, h: height, x: l.x, from: from - l.from, to: to - l.from, pieces: vec![], margin: 0 });
+                        y += height;
+                    }
+                    for (i, mut p) in pieces.into_iter().enumerate() {
+                        p.base += i as f64 * height;
+                        p.rainbow = l.kind == Kind::Heading(1) && text.iter().all(|t| t.2 == text[0].2);
+                        let a = if i == 0 { from - l.from } else { p.offs[0] };
+                        let b = if i + 1 == n { to - l.from } else { *p.offs.last().expect("a letter") + 1 };
+                        out.rows.push(Row { y, h: height, x: l.x, from: a, to: b, pieces: vec![p], margin: 0 });
+                        y += height;
+                    }
+                }
+                self.boxes(&mut out, s, l, r);
+                if l.kind == Kind::Heading(2) {
+                    out.ground.push(Deco::Fill(Rect { x: l.x, y: y + 5.0 * u, w: right - l.x, h: u }, LINE, 0.0));
+                    y += 6.0 * u;
+                }
+                out.height = y;
+            }
+        }
+        // What stands before the words of a title or an item: its marks when the cursor is on that line.
+        if l.first > l.from && !matches!(l.kind, Kind::Blank) && let Some(row) = out.rows.first_mut() {
+            let (y, h) = (row.y, row.h);
+            if in_first {
+                let p = self.measure(&letters(l.from, l.first, dim), SIZE * u, 1e6, true, 0.0, y, h);
+                for mut p in p {
+                    let wide = *p.xs.last().unwrap_or(&0.0);
+                    let x = (l.x - wide).max(2.0 * u);
+                    p.x = x;
+                    p.xs.iter_mut().for_each(|v| *v += x);
+                    out.rows[0].pieces.insert(0, p);
+                    out.rows[0].margin = 1;
+                }
+                out.rows[0].from = 0;
+            } else if let Some(b) = &l.bullet {
+                let text: Vec<Letter> = b.chars().map(|c| (c, 0, Style { dim: true, ..Style::default() })).collect();
+                if let Some(mut p) = self.measure(&text, SIZE * u, 1e6, false, 0.0, y, h).pop() {
+                    p.x = l.x - 8.0 * u - p.xs.last().unwrap_or(&0.0);
+                    out.bullet = Some(p);
+                }
+            }
+        }
+        out
+    }
+
+    fn lay_code(&mut self, s: &str, l: &Leaf, here: bool, cursor: usize, right: f64, out: &mut Laid) {
+        let u = self.u;
+        let raw = l.kind == Kind::Raw;
+        let (fenced, closed) = if let Kind::Code { fenced, closed } = l.kind { (fenced, closed) } else { (false, false) };
+        let mut colours = Lines::new(if raw { "" } else { &l.language }, LEAD[0]);
+        let pad = 13.0 * u;
+        let x = if raw { l.x } else { l.x + pad };
+        // In a list the block is indented, and that is not part of the code.
+        let indent = if raw { 0 } else if fenced { l.first - l.from } else { 4 };
+        let mut y = if raw || fenced { 0.0 } else { pad * 0.8 };
+        let count = s[l.from..l.to].split('\n').count();
+        let mut at = l.from;
+        for (n, line) in s[l.from..l.to].split('\n').enumerate() {
+            let fence = fenced && (n == 0 || closed && n + 1 == count);
+            let h = if fence { 20.0 } else { 19.0 } * u;
+            let cursor_here = here && cursor >= at && cursor <= at + line.len();
+            let hidden = if cursor_here { 0 } else { line.bytes().take(indent).take_while(|b| *b == b' ' || *b == b'>').count() };
+            let mut text: Vec<Letter> = vec![];
+            let mut i = hidden;
+            if fence {
+                if here {
+                    text = line[hidden..].char_indices().map(|(i, c)| (c, at - l.from + hidden + i, Style { mark: true, ..Style::default() })).collect();
+                }
+            } else {
+                for (t, ink) in colours.next(&line[hidden..]) {
+                    for c in t.chars() {
+                        text.push((if c == '\t' { ' ' } else { c }, at - l.from + i, Style { code: true, dim: raw, ink, ..Style::default() }));
+                        i += c.len_utf8();
+                    }
+                }
+            }
+            let pieces = self.measure(&text, SIZE * u, right - x - if raw { 0.0 } else { pad }, true, x, y, h);
+            let n = pieces.len();
+            if n == 0 {
+                out.rows.push(Row { y, h, x, from: at - l.from, to: at - l.from + line.len(), pieces: vec![], margin: 0 });
+                y += h;
+            }
+            for (i, mut p) in pieces.into_iter().enumerate() {
+                p.base += i as f64 * h;
+                let a = if i == 0 { at - l.from } else { p.offs[0] };
+                let b = if i + 1 == n { at - l.from + line.len() } else { *p.offs.last().expect("a letter") + 1 };
+                out.rows.push(Row { y, h, x, from: a, to: b, pieces: vec![p], margin: 0 });
+                y += h;
+            }
+            at += line.len() + 1;
+        }
+        if !raw {
+            y += if closed { 0.0 } else { pad * 0.8 };
+            let r = Rect { x: l.x, y: 0.0, w: right - l.x, h: y };
+            out.ground.push(Deco::Fill(r, (21, 16, 36), 8.0 * u));
+            out.ground.push(Deco::Frame(r, LINE, 8.0 * u));
+        }
+        out.height = y;
+    }
+
+    /// The box behind code in a line, the line under a link and through what is struck out.
+    fn boxes(&self, out: &mut Laid, s: &str, l: &Leaf, r: &Read) {
+        let u = self.u;
+        let mut ground = vec![];
+        for row in &out.rows {
+            for p in &row.pieces {
+                let st = |i: usize| r.bytes[l.from + p.offs[i]].style;
+                let mut i = 0;
+                while i < p.offs.len() {
+                    let one = st(i);
+                    let n = (i..p.offs.len()).take_while(|j| st(*j) == one).count();
+                    let last = i + n - 1;
+                    let blank = last > i && s.as_bytes()[l.from + p.offs[last]] == b' ' && last + 1 == p.offs.len();
+                    let r = Rect { x: p.xs[i], y: row.y, w: p.xs[last + !blank as usize] - p.xs[i], h: row.h };
+                    if one.code && !one.mark {
+                        let w = if last + 1 < p.offs.len() { r.w - 3.0 * u } else { r.w };
+                        let r = Rect { x: r.x - 3.0 * u, y: row.y + 1.5 * u, w: w + 6.0 * u, h: row.h - 3.0 * u };
+                        ground.push(Deco::Fill(r, (27, 21, 48), 5.0 * u));
+                        ground.push(Deco::Frame(r, LINE, 5.0 * u));
+                    }
+                    if one.link && !one.mark {
+                        ground.push(Deco::Fill(Rect { y: p.base + 3.0 * u, h: u.max(1.0) / 2.0, ..r }, LEAD[1], 0.0));
+                    }
+                    if one.strike && !one.mark {
+                        ground.push(Deco::Fill(Rect { y: p.base - 5.0 * u, h: u, ..r }, DIM, 0.0));
+                    }
+                    i += n;
+                }
+            }
+        }
+        out.ground.extend(ground);
+    }
+
+    fn font(&mut self, size: f64, s: Style) -> CFRetained<CTFont> {
+        let mono = s.code || s.mark;
+        let (bold, italic) = (s.bold && !s.mark, s.italic && !s.mark);
+        let key = ((size * 10.0) as u32, bold, italic, mono);
+        if let Some(f) = self.fonts.get(&key) {
+            return f.clone();
+        }
+        let mut t = CTFontSymbolicTraits::empty();
+        t.set(CTFontSymbolicTraits::TraitBold, bold);
+        t.set(CTFontSymbolicTraits::TraitItalic, italic);
+        // SAFETY: plain calls with valid arguments; a null matrix is none.
+        let f = unsafe {
+            let plain = if mono {
+                CTFont::with_name(&CFString::from_static_str("Menlo"), size * 0.84, ptr::null())
+            } else {
+                CTFont::new_ui_font_for_language(CTFontUIFontType::System, size, None).unwrap_or_else(|| CTFont::with_name(&CFString::from_static_str("Helvetica Neue"), size, ptr::null()))
+            };
+            let all = CTFontSymbolicTraits::TraitBold | CTFontSymbolicTraits::TraitItalic;
+            if bold || italic { plain.copy_with_symbolic_traits(0.0, ptr::null(), t, all).unwrap_or(plain) } else { plain }
+        };
+        self.fonts.insert(key, f.clone());
+        f
+    }
+
+    /// Break letters into lines of a width, at any letter if so asked, and say where each letter is.
+    #[allow(clippy::too_many_arguments)]
+    fn measure(&mut self, text: &[Letter], size: f64, width: f64, hard: bool, x: f64, y: f64, height: f64) -> Vec<Piece> {
+        if text.is_empty() {
+            return vec![];
+        }
+        let all: String = text.iter().map(|t| t.0).collect();
+        let Some(s) = CFMutableAttributedString::new(None, 0) else { return vec![] };
+        // Core Text counts in units of UTF-16.
+        let mut units: Vec<isize> = vec![];
+        let mut n = 0;
+        for t in text {
+            units.push(n);
+            n += t.0.len_utf16() as isize;
+        }
+        units.push(n);
+        // SAFETY: every range is inside the string, and each attribute has the type its name asks for.
+        unsafe {
+            CFMutableAttributedString::replace_string(Some(&s), CFRange { location: 0, length: 0 }, Some(&CFString::from_str(&all)));
+            let mut i = 0;
+            while i < text.len() {
+                let st = text[i].2;
+                let count = text[i..].iter().take_while(|t| t.2 == st).count();
+                let range = CFRange { location: units[i], length: units[i + count] - units[i] };
+                let ink = match st {
+                    Style { mark: true, .. } => DIM,
+                    Style { ink: Some(c), .. } => c,
+                    Style { link: true, .. } => LEAD[1],
+                    Style { code: true, dim: false, .. } if !hard => (217, 184, 255),
+                    Style { dim: true, .. } => DIM,
+                    Style { bold: true, .. } => (255, 255, 255),
+                    _ => INK,
+                };
+                let colour = CGColor::new_generic_rgb(ink.0 as f64 / 255.0, ink.1 as f64 / 255.0, ink.2 as f64 / 255.0, 1.0);
+                // A mark is as large as those of the text around it, but not as large as a title.
+                let font = self.font(if st.mark { size.min(SIZE * self.u) } else { size }, st);
+                let set = |k: &CFString, v: &CFType| CFMutableAttributedString::set_attribute(Some(&s), range, Some(k), Some(v));
+                set(kCTFontAttributeName, &font);
+                set(kCTForegroundColorAttributeName, &colour);
+                if st.code && !st.mark && !hard {
+                    let (before, after) = (CFNumber::new_f64(3.5 * self.u), CFNumber::new_f64(3.0 * self.u));
+                    for (at, kern) in [(range.location - 1, &before), (range.location + range.length - 1, &after)] {
+                        if at >= 0 {
+                            CFMutableAttributedString::set_attribute(Some(&s), CFRange { location: at, length: 1 }, Some(kCTKernAttributeName), Some(kern));
+                        }
+                    }
+                }
+                i += count;
+            }
+            let setter = CTTypesetter::with_attributed_string(&s);
+            let (mut c, mut out) = (0, vec![]);
+            while c < text.len() {
+                let at = units[c];
+                let mut len = if hard { setter.suggest_cluster_break(at, width) } else { setter.suggest_line_break(at, width) };
+                len = len.clamp(1, n - at);
+                let mut to = c + units[c..text.len()].iter().take_while(|x| **x < at + len).count();
+                // In the middle of a word that is longer than the line: rather after a mark in it.
+                let word = |i: usize| text.get(i).is_some_and(|x| x.0.is_ascii_alphanumeric());
+                if !hard && word(to - 1) && word(to) && let Some(m) = text[c..to].iter().rposition(|x| "/-_.".contains(x.0)) {
+                    to = c + m + 1;
+                    len = units[to] - at;
+                }
+                let ct = setter.line(CFRange { location: at, length: len });
+                let (mut up, mut down, mut lead) = (0.0, 0.0, 0.0);
+                ct.typographic_bounds(&mut up, &mut down, &mut lead);
+                let mut xs: Vec<f64> = units[c..to].iter().map(|v| x + ct.offset_for_string_index(*v, ptr::null_mut())).collect();
+                xs.push(x + ct.offset_for_string_index(at + len, ptr::null_mut()));
+                out.push(Piece { ct, x, base: y + (height + up - down) / 2.0, offs: text[c..to].iter().map(|t| t.1).collect(), xs, rainbow: false });
+                c = to;
+            }
+            out
+        }
+    }
+
+    // ---- where things are ----
+
+    fn rows(&self) -> impl DoubleEndedIterator<Item = (&Placed, &Row)> {
+        self.placed.iter().flat_map(|p| p.laid.rows.iter().map(move |r| (p, r)))
+    }
+
+    /// Where a place in the file is on the page: its row, its letter, and whether that letter is shown.
+    /// A place at the end of a line is behind its last letter.
+    pub fn find(&self, at: usize) -> Option<(usize, Rect, bool)> {
+        let u = self.u;
+        let mut behind = None;
+        for (n, (p, r)) in self.rows().enumerate() {
+            if at < p.from + r.from {
+                break;
+            }
+            let o = at - p.from;
+            for q in &r.pieces {
+                if let Some(i) = q.offs.iter().position(|v| *v == o) {
+                    return Some((n, Rect { x: q.xs[i], y: p.y + r.y, w: (q.xs[i + 1] - q.xs[i]).max(5.0 * u), h: r.h }, true));
+                }
+            }
+            if o <= r.to {
+                let x = r.pieces.last().and_then(|q| q.xs.last().copied()).unwrap_or(r.x);
+                behind = Some((n, Rect { x, y: p.y + r.y, w: 7.0 * u, h: r.h }, o == r.to));
+            }
+        }
+        behind
+    }
+
+    /// The place in the file that is nearest to x in a row, and the row there is if that one is not.
+    pub fn at_row(&self, row: usize, x: f64, insert: bool) -> Option<usize> {
+        let (p, r) = self.rows().nth(row).or_else(|| self.rows().next_back())?;
+        let pieces = &r.pieces[r.margin..];
+        let (Some(first), Some(last)) = (pieces.first(), pieces.last()) else { return Some(p.from + if r.pieces.is_empty() { r.from } else { r.to }) };
+        let _ = first;
+        for q in pieces {
+            if let Some(i) = (0..q.offs.len()).find(|i| x < q.xs[i + 1]) {
+                return Some(p.from + q.offs[i]);
+            }
+        }
+        Some(p.from + if insert { r.to } else { *last.offs.last()? })
+    }
+
+    pub fn row_at(&self, y: f64) -> usize {
+        self.rows().take_while(|(p, r)| p.y + r.y <= y).count().max(1) - 1
+    }
+
+    pub fn row_count(&self) -> usize {
+        self.rows().count()
+    }
+
+    /// Where a part of the file is shown.
+    pub fn rects(&self, from: usize, to: usize) -> Vec<Rect> {
+        let mut out = vec![];
+        for (p, r) in self.rows() {
+            if p.from + r.to < from || p.from + r.from >= to {
+                continue;
+            }
+            let mut any = false;
+            for q in &r.pieces {
+                let shown: Vec<usize> = (0..q.offs.len()).filter(|i| (from..to).contains(&(p.from + q.offs[*i]))).collect();
+                if let (Some(a), Some(b)) = (shown.first(), shown.last()) {
+                    out.push(Rect { x: q.xs[*a], y: p.y + r.y, w: q.xs[b + 1] - q.xs[*a], h: r.h });
+                    any = true;
+                }
+            }
+            if !any && r.pieces.is_empty() && p.from + r.from >= from {
+                out.push(Rect { x: r.x, y: p.y + r.y, w: 7.0 * self.u, h: r.h });
+            }
+        }
+        out
+    }
+
+    // ---- drawing ----
+
+    /// What a strip shows, as a number: the same number is the same picture.
+    pub fn sign(&self, top: f64, high: f64, picked: &[Rect], cursor: Option<(Rect, bool)>) -> u64 {
+        let mut h = DefaultHasher::new();
+        for p in self.placed.iter().filter(|p| p.y - 4.0 < top + high && p.bars_to.max(p.y + p.laid.height) + 4.0 > top) {
+            (p.key, (p.y - top).to_bits(), p.bars_to.to_bits()).hash(&mut h);
+        }
+        for r in picked.iter().copied().chain(cursor.map(|c| c.0)).filter(|r| r.y < top + high && r.y + r.h > top) {
+            [r.x, r.y - top, r.w, r.h].map(f64::to_bits).hash(&mut h);
+        }
+        cursor.filter(|c| c.0.y < top + high && c.0.y + c.0.h > top).map(|c| c.1).hash(&mut h);
+        h.finish()
+    }
+
+    /// The page from top on, so high, as red, green, blue and alpha.
+    pub fn strip(&self, top: f64, high: usize, picked: &[Rect], cursor: Option<(Rect, bool)>) -> Vec<u8> {
+        let (w, h) = (self.width as usize, high as f64);
+        let mut px = vec![0u8; w * high * 4];
+        // SAFETY: the context writes into px, which is that large and lives longer.
+        let ctx = unsafe { CGBitmapContextCreate(px.as_mut_ptr().cast(), w, high, 8, w * 4, Some(&self.space), CGImageAlphaInfo::PremultipliedLast.0) };
+        let Some(ctx) = ctx else { return px };
+        let fill = |r: Rect, k: Rgb, round: f64| {
+            CGContext::set_rgb_fill_color(Some(&ctx), k.0 as f64 / 255.0, k.1 as f64 / 255.0, k.2 as f64 / 255.0, 1.0);
+            self.path(&ctx, r, top, h, round);
+            CGContext::fill_path(Some(&ctx));
+        };
+        fill(Rect { x: 0.0, y: top, w: self.width, h }, BG, 0.0);
+        let near: Vec<&Placed> = self.placed.iter().filter(|p| p.y - 4.0 < top + h && p.bars_to.max(p.y + p.laid.height) + 4.0 > top).collect();
+        for p in &near {
+            for x in &p.bars {
+                fill(Rect { x: *x, y: p.y, w: 3.0 * self.u, h: p.bars_to - p.y }, LEAD[0], 0.0);
+            }
+            for d in &p.laid.ground {
+                match d {
+                    Deco::Fill(r, k, round) => fill(Rect { y: r.y + p.y, ..*r }, *k, *round),
+                    Deco::Frame(r, k, round) => {
+                        CGContext::set_rgb_stroke_color(Some(&ctx), k.0 as f64 / 255.0, k.1 as f64 / 255.0, k.2 as f64 / 255.0, 1.0);
+                        CGContext::set_line_width(Some(&ctx), self.u / 2.0 + 0.5);
+                        self.path(&ctx, Rect { y: r.y + p.y, ..*r }, top, h, *round);
+                        CGContext::stroke_path(Some(&ctx));
+                    }
+                }
+            }
+        }
+        picked.iter().for_each(|r| fill(*r, PICKED, 0.0));
+        let at = cursor.map(|(r, block)| (Rect { y: r.y + self.u, h: r.h - 2.0 * self.u, ..r }, block));
+        if let Some((r, false)) = at {
+            fill(Rect { x: r.x - self.u, w: 2.0 * self.u, ..r }, LEAD[2], 0.0);
+        }
+        for p in &near {
+            for q in p.laid.rows.iter().flat_map(|r| &r.pieces).chain(&p.laid.bullet) {
+                self.draw(&ctx, q, p.y - top, h);
+            }
+        }
+        drop(ctx);
+        // The letter under the cursor is dark on it, whatever its own colour is.
+        if let Some((r, true)) = at {
+            let clip = |v: f64, most: usize| (v.round().max(0.0) as usize).min(most);
+            for y in clip(r.y - top, high)..clip(r.y + r.h - top, high) {
+                for p in px[(y * w + clip(r.x, w)) * 4..(y * w + clip(r.x + r.w, w)) * 4].chunks_exact_mut(4) {
+                    let ink = ((p[0].max(p[1]).max(p[2]) as f64 - 60.0) / 140.0).clamp(0.0, 1.0);
+                    for (v, (on, off)) in p.iter_mut().zip([(BG.0, LEAD[2].0), (BG.1, LEAD[2].1), (BG.2, LEAD[2].2)]) {
+                        *v = (on as f64 * ink + off as f64 * (1.0 - ink)) as u8;
+                    }
+                }
+            }
+        }
+        px
+    }
+
+    fn draw(&self, ctx: &CGContext, q: &Piece, down: f64, h: f64) {
+        let c = Some(ctx);
+        if q.rainbow {
+            CGContext::save_g_state(c);
+            CGContext::set_text_drawing_mode(c, CGTextDrawingMode::Clip);
+        }
+        CGContext::set_text_position(c, q.x, h - (q.base + down));
+        // SAFETY: a line and a context, both alive.
+        unsafe { q.ct.draw(ctx) };
+        if q.rainbow {
+            let k: Vec<f64> = LEAD.iter().flat_map(|c| [c.0 as f64 / 255.0, c.1 as f64 / 255.0, c.2 as f64 / 255.0, 1.0]).collect();
+            let at = [0.0, 0.4, 0.8];
+            // SAFETY: three colours of four numbers, and three places.
+            let g = unsafe { CGGradient::with_color_components(Some(&self.space), k.as_ptr(), at.as_ptr(), 3) };
+            let all = CGGradientDrawingOptions::DrawsBeforeStartLocation | CGGradientDrawingOptions::DrawsAfterEndLocation;
+            let end = q.xs.last().copied().unwrap_or(q.x);
+            CGContext::draw_linear_gradient(c, g.as_deref(), CGPoint { x: q.x, y: 0.0 }, CGPoint { x: end, y: 0.0 }, all);
+            CGContext::restore_g_state(c);
+        }
+    }
+
+    /// Core Graphics counts from the bottom.
+    fn path(&self, ctx: &CGContext, r: Rect, top: f64, h: f64, round: f64) {
+        let r = CGRect { origin: CGPoint { x: r.x, y: h - (r.y - top) - r.h }, size: CGSize { width: r.w, height: r.h } };
+        let round = round.min(r.size.width / 2.0).min(r.size.height / 2.0).max(0.0);
+        // SAFETY: no transform.
+        let p = unsafe { CGPath::with_rounded_rect(r, round, round, ptr::null()) };
+        CGContext::begin_path(Some(ctx));
+        CGContext::add_path(Some(ctx), Some(&p));
+    }
+}
