@@ -1,6 +1,7 @@
 // The terminal: the page as pictures of a few rows each, of which only those go out that have changed.
 use crate::app::{App, With};
 use crate::disk::{Disk, Guard};
+use crate::page::PICKED;
 use crate::term::{self, In, ROWS, Tty};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -54,7 +55,14 @@ impl Screen {
         let (foot, at) = &a.foot;
         for y in 0..a.shown() {
             let (n, r) = ((a.top + y).div_euclid(ROWS as i64), (a.top + y).rem_euclid(ROWS as i64));
-            s += &format!("\x1b[{};1H{}", y + 1, term::place(self.strips[&n].1, r as usize, a.size.cols));
+            let place = term::place(self.strips[&n].1, r as usize, a.size.cols);
+            // The cells behind a row with something selected say so too, where nobody sees it: ph searches the picture there.
+            let from = (a.top + y) as f64 * a.size.cell.1 as f64;
+            if over.picked.iter().any(|p| p.y < from + a.size.cell.1 as f64 && p.y + p.h > from) {
+                s += &format!("\x1b[{};1H\x1b[48;2;{};{};{}m{place}\x1b[49m", y + 1, PICKED.0, PICKED.1, PICKED.2);
+            } else {
+                s += &format!("\x1b[{};1H{place}", y + 1);
+            }
         }
         s += &format!("\x1b[{};1H\x1b[0m{foot}\x1b[0m\x1b[K", a.size.rows);
         if let Some(x) = at {
@@ -142,6 +150,9 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
             }
         }
         a.keep();
+        if let Some(words) = a.copies.take() {
+            s.tty.write(&format!("\x1b]52;c;{}\x1b\\", term::b64(words)));
+        }
         if let Some(command) = a.lends.take() {
             s.tty.write(BACK);
             let done = s.tty.lend(&command);
@@ -161,5 +172,6 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
     }
     s.tty.write(&(after + BACK));
     let _ = std::fs::remove_dir_all(&s.tmp);
-    Ok(a.ended)
+    // Whoever started it can tell that nobody closed the page.
+    if a.quit { Ok(a.ended) } else { Err("ended from outside, and what was typed is kept".into()) }
 }

@@ -1,5 +1,5 @@
 # The program in a terminal of its own, for the tests: type into it, read its last line, end it.
-import fcntl, os, pathlib, pty, re, select, shutil, struct, termios, time
+import base64, fcntl, os, pathlib, pty, re, select, shutil, struct, termios, time
 
 here = pathlib.Path(__file__).resolve().parent.parent
 opened, state = here / "tmp/opened.txt", here / "tmp/state"
@@ -12,7 +12,7 @@ os.environ["XDG_STATE_HOME"] = str(state)
 # Not the real clipboard either.
 clip = here / "tmp/clip.txt"
 (here / "tmp/bin").mkdir(exist_ok=True)
-for name, does in (("pbcopy", f"cat > '{clip}'"), ("pbpaste", f"cat '{clip}'")):
+for name, does in (("pbcopy", "exit 1"), ("pbpaste", f"cat '{clip}'")):
     (here / "tmp/bin" / name).write_text(f"#!/bin/sh\n{does}\n")
     (here / "tmp/bin" / name).chmod(0o755)
 os.environ["PATH"] = f"{here / 'tmp/bin'}:{os.environ['PATH']}"
@@ -21,6 +21,7 @@ os.environ["PATH"] = f"{here / 'tmp/bin'}:{os.environ['PATH']}"
 class Pane:
     def __init__(self, *args):
         self.seen, self.pid, self.cell = b"", None, (33, 16)
+        self.told = 0
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             time.sleep(0.2)
@@ -39,6 +40,10 @@ class Pane:
                 if not d:
                     return
                 self.seen += d
+                # The terminal has the clipboard. What it gets may come in pieces.
+                for words in re.findall(rb"\x1b]52;c;([^\x1b]*)\x1b", self.seen[self.told:]):
+                    clip.write_bytes(base64.b64decode(words))
+                    self.told = self.seen.rfind(b"\x1b]52;c;") + 1
                 if b"\x1b[16t" in d:
                     os.write(self.fd, b"\x1b[6;%d;%dt\x1b_Gi=1;OK\x1b\\\x1b[?62c" % self.cell)
 
@@ -59,7 +64,7 @@ class Pane:
         if sig != 9:
             self.pump(0.4)
         os.close(self.fd)
-        os.waitpid(self.pid, 0)
+        return os.waitstatus_to_exitcode(os.waitpid(self.pid, 0)[1])
 
     def close(self):
         try:

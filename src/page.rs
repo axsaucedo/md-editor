@@ -26,7 +26,8 @@ const BG: Rgb = (11, 9, 18);
 const INK: Rgb = (220, 217, 230);
 const DIM: Rgb = (143, 138, 163);
 const LINE: Rgb = (42, 35, 64);
-const PICKED: Rgb = (92, 60, 146);
+/// What is selected. ph knows it by this colour and draws its own look for it.
+pub const PICKED: Rgb = (50, 34, 77);
 const FOUND: Rgb = (10, 72, 110);
 const SIZE: f64 = 15.0;
 /// The room at the left, where the marks of a title or a list appear.
@@ -1457,9 +1458,7 @@ impl Page {
             CGContext::set_alpha(Some(&ctx), 1.0);
             fill(Rect { x: r.x - self.u, y: r.y + r.h - 1.5 * self.u, w: r.w + 2.0 * self.u, h: 1.2 * self.u }, lead()[2], 0.0);
         }
-        CGContext::set_alpha(Some(&ctx), 0.55);
-        picked.iter().for_each(|r| fill(*r, PICKED, 4.0 * self.u));
-        CGContext::set_alpha(Some(&ctx), 1.0);
+        picked.iter().for_each(|r| fill(*r, PICKED, 0.0));
         found.iter().for_each(|r| fill(Rect { x: r.x - self.u, y: r.y + 1.5 * self.u, w: r.w + 2.0 * self.u, h: r.h - 3.0 * self.u }, FOUND, 3.0 * self.u));
         let at = cursor.map(|(r, block)| (Rect { y: r.y + self.u, h: r.h - 2.0 * self.u, ..r }, block));
         // Under the block of the cursor is nothing else, so that it has its full colour.

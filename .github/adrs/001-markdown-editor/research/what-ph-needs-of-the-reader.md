@@ -14,8 +14,18 @@ From `p8`, the session that builds ph, on 27 December 2026. This is the list to 
 | `--split`, `--tab`, `--full`, `--diff REF` | not here | places are ph's. For a diff: write `git diff REF` into a `.diff` file and open that |
 | Mermaid, and golden pictures as tests | Built: `tests/look.py` | nothing |
 
+A file named with `--notes` stays when it is empty, so its name stays taken. Without `--notes` it goes away with the last comment.
+
+Closed by a person, the program ends with 0. Ended by a signal or by a terminal that goes away, it ends with 1.
+
+Words go into the clipboard through the terminal (OSC 52). They come from it through `pbpaste`, since terminals do not answer that question.
+
+What is selected has the colour rgb 50,34,77, in the picture and in the cells behind its rows. That is fixed, so `--theme` has nothing for it.
+
 The call: `md-editor -R FILE` for `ph view`, `-M` for a page that must not be edited, `md-editor FILE` for `ph edit`, each with `--notes FILE --theme A,B,C +LINE`.
 
 The board adds `--sent FILE` for comments that are only shown, and `--ends y=yes,n=no,o=send` for keys that close the page. The key and the line are printed at the end, as `y 12`. Such a key is a letter in a comment, does nothing special while words are selected, and `n` is the next match while a search is lit.
+
+The board uses the same reader as a library, `Reader` in `src/lib.rs`, since it moves its list and an entry on the screen at once.
 
 `ph read` of a page gives empty rows, since a page is a picture.

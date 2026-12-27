@@ -90,6 +90,11 @@ impl Reader {
         (self.0.top + first as i64) as f64 * self.0.size.cell.1 as f64
     }
 
+    /// Words that go into the clipboard, once. Ask after each key and click.
+    pub fn copied(&mut self) -> Option<String> {
+        self.0.copies.take()
+    }
+
     /// The row at the bottom with its colours, and where the cursor is in it.
     pub fn foot(&self) -> (&str, Option<usize>) {
         (&self.0.foot.0, self.0.foot.1)

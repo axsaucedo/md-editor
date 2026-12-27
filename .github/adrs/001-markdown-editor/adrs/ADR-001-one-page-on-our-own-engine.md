@@ -26,7 +26,7 @@ Accepted on 2026-12-27: "build now nd use the learnings".
 
 **Diagrams come from `micro-mermaid`,** the engine in ph, taken at a commit by the Makefile.
 
-**Other programs open it** with arguments and get files and one printed line back: comments, keys that end a page, comments that are only shown. It knows nothing of ph or the board.
+**Other programs open it** with arguments and get files and one printed line back: comments, keys that end a page, comments that are only shown. It knows nothing of ph or the board. One that draws a screen of its own takes the library, `Reader` in `src/lib.rs`: keys and the mouse go in, pictures of rows come out.
 
 **Safety.** A save goes into a file beside the page, which then takes its place. Words that are not saved are written to `~/.local/state/md-editor` before the key is on the screen, one file for each running program, with a lock that ends with it.
 

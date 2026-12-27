@@ -151,7 +151,8 @@ fn main() {
     });
     let Some(keys) = keys else {
         if let Err(e) = screen::run(disk, text, notes, line, read, fixed, with).map(|ended| ended.iter().for_each(|e| println!("{e}"))) {
-            eprintln!("{e}");
+            // The terminal may be gone.
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("{e}\n").as_bytes());
             std::process::exit(1);
         }
         return;
