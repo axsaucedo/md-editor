@@ -1,6 +1,7 @@
 // Spike 1: the finished page of a Markdown file, edited with Vim's keys. The engine holds the text
 // and does the keys, page.rs lays it out, and this is what is between them and the terminal.
 mod code;
+mod lists;
 mod page;
 mod term;
 
@@ -33,12 +34,14 @@ struct App {
     want: Option<f64>,
     says: String,
     quit: bool,
+    /// Whether what was searched for is lit.
+    lit: bool,
 }
 
 impl App {
     fn new(file: PathBuf, text: String, size: Size) -> App {
         let page = Page::new(size.cols * size.cell.0, size.unit());
-        let mut a = App { ed: Editor::new(&text), file, saved: text, page, size, top: 0, whole: false, by_row: true, want: None, says: String::new(), quit: false };
+        let mut a = App { ed: Editor::new(&text), file, saved: text, page, size, top: 0, whole: false, by_row: true, want: None, says: String::new(), quit: false, lit: false };
         a.show();
         a
     }
@@ -74,6 +77,22 @@ impl App {
         if a < self.top || b >= self.top + self.shown() {
             self.top = (a - 2).max(0);
         }
+    }
+
+    /// What was searched for, in the part that is seen, also while it is typed.
+    fn found(&self) -> Vec<Rect> {
+        let typed = self.ed.command_line().filter(|c| c.starts_with(['/', '?']) && c.len() > 1);
+        if typed.is_none() && !self.lit {
+            return vec![];
+        }
+        let high = self.size.cell.1 as f64;
+        let row = |y: i64| self.page.at_row(self.page.row_at(y as f64 * high), 0.0, false).unwrap_or(0);
+        let line = |at: usize| self.ed.text().get(..at).map_or(1, |t| t.matches('\n').count() + 1);
+        let (first, last) = (line(row(self.top)), line(row(self.top + self.shown())));
+        self.ed.matches(typed.as_deref().map(|t| &t[1..]), first, last).iter().flat_map(|m| {
+            let at = self.offset(m.0, 0);
+            self.page.rects(at + m.1, at + m.2)
+        }).collect()
     }
 
     /// The parts of the file that are selected.
@@ -142,6 +161,90 @@ impl App {
         self.want = Some(x);
     }
 
+    /// The view goes up or down, and the cursor stays where it is as long as that is seen.
+    fn scroll(&mut self, by: i64) {
+        let high = self.size.cell.1 as f64;
+        let last = (self.page.height / high).ceil() as i64 - self.shown();
+        self.top = (self.top + by).clamp(0, last.max(0));
+        let Some((row, r, _)) = self.page.find(self.cursor()) else { return };
+        let (from, to) = (self.page.row_at((self.top + 3) as f64 * high), self.page.row_at((self.top + self.shown() - 4) as f64 * high));
+        let to = if row < from && self.top > 0 { from } else if row > to && self.top < last { to } else { return };
+        let x = self.want.unwrap_or(r.x);
+        if let Some(at) = self.page.at_row(to, x, self.insert()) {
+            self.go(at);
+        }
+        self.want = Some(x);
+    }
+
+    /// Put in what was pasted, as it is: no line of it begins a list or an indent of its own.
+    fn paste(&mut self, text: &str) {
+        let typing = self.insert();
+        if !typing {
+            if self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty() || self.ed.mode() != "n" {
+                return;
+            }
+            self.ed.key(Key::Char('a'));
+        }
+        for c in text.replace("\r\n", "\n").replace('\r', "\n").chars() {
+            match c {
+                '\n' => {
+                    self.ed.key(Key::Enter);
+                    while self.ed.cursor().1 > 0 {
+                        self.ed.key(Key::Backspace);
+                    }
+                }
+                '\t' => self.ed.key(Key::Tab),
+                c if c.is_control() => {}
+                c => self.ed.key(Key::Char(c)),
+            }
+        }
+        if !typing {
+            self.ed.key(Key::Esc);
+        }
+    }
+
+    /// The keys that are about the screen, which the engine has not. Says whether this was one.
+    fn screen(&mut self, k: &str, waits: &str) -> bool {
+        let count = waits.trim_end_matches('z').parse::<i64>().ok();
+        if waits.ends_with('z') {
+            let Some((_, r, _)) = self.page.find(self.cursor()) else { return false };
+            let (at, room) = ((r.y / self.size.cell.1 as f64) as i64, self.shown());
+            let top = match k {
+                "t" | "\r" => at - 2,
+                "z" | "." => at - room / 2,
+                "b" | "-" => at + 4 - room,
+                _ => return false,
+            };
+            self.ed.key(Key::Esc);
+            self.top = top.max(0);
+            return true;
+        }
+        let high = self.size.cell.1 as f64;
+        let row = |y: i64| self.page.row_at(y as f64 * high);
+        let to = match k {
+            "\x05" | "\x19" => {
+                if !waits.is_empty() {
+                    self.ed.key(Key::Char('g'));
+                    self.ed.key(Key::Esc);
+                }
+                self.scroll(count.unwrap_or(1) * if k == "\x05" { 1 } else { -1 });
+                return true;
+            }
+            "H" if waits.is_empty() => row(self.top + if self.top > 0 { 3 } else { 0 }),
+            "M" if waits.is_empty() => row(self.top + self.shown() / 2),
+            "L" if waits.is_empty() => row(self.top + self.shown() - 4),
+            "\x0c" if waits.is_empty() => {
+                self.lit = false;
+                return true;
+            }
+            _ => return false,
+        };
+        if let Some(at) = self.page.at_row(to, 0.0, false) {
+            self.go(at);
+        }
+        true
+    }
+
     fn key(&mut self, k: &str) {
         self.says.clear();
         let mode = self.ed.mode();
@@ -174,22 +277,25 @@ impl App {
             self.by_rows(if n.abs() == 1 { n * count } else { n });
             return;
         }
-        if moves && waits.is_empty() {
-            match k {
-                "\t" => {
-                    self.whole = !self.whole;
-                    self.says = if self.whole { "marks: the whole paragraph, as in VS Code" } else { "marks: only what the cursor is on" }.into();
-                    return;
-                }
-                "\x1b[Z" => {
-                    self.by_row = !self.by_row;
-                    self.says = if self.by_row { "j and k: the rows you see" } else { "j and k: the lines of the file, as Vim" }.into();
-                    return;
-                }
-                _ => {}
-            }
+        if moves && self.screen(k, &waits) {
+            return;
         }
         self.want = None;
+        let normal = mode == "n" && waits.chars().all(|c| c.is_ascii_digit()) && self.ed.command_line().is_none();
+        let own = match k {
+            "o" | "O" if normal => self.open(k.chars().next().unwrap_or('o')),
+            "\r" if mode == "i" => self.enter(),
+            "\x7f" if mode == "i" => self.backspace(),
+            "\t" if mode == "i" => self.shift(true),
+            "\x1b[Z" if mode == "i" => self.shift(false),
+            _ => false,
+        };
+        if own {
+            return;
+        }
+        if normal && matches!(k, "/" | "?" | "n" | "N" | "*" | "#") {
+            self.lit = true;
+        }
         let keys: Vec<Key> = match k {
             "\x1b" => vec![Key::Esc],
             "\r" => vec![Key::Enter],
@@ -223,7 +329,10 @@ impl App {
         while let Some(line) = self.ed.host_line().map(str::to_string) {
             let (name, force) = line.trim().strip_suffix('!').map_or((line.trim(), false), |n| (n, true));
             let mut ok = true;
-            if matches!(name, "w" | "wq" | "x") {
+            let there = std::fs::read_to_string(&self.file).ok();
+            if matches!(name, "w" | "wq" | "x") && !force && there.is_some_and(|t| t != self.saved) {
+                (self.says, ok) = ("the file has changed on the disk: :w! writes over it".into(), false);
+            } else if matches!(name, "w" | "wq" | "x") {
                 let text = self.ed.text();
                 match std::fs::write(&self.file, &text) {
                     Ok(()) => {
@@ -237,6 +346,10 @@ impl App {
                 "q" if !force && self.ed.text() != self.saved => (self.says, ok) = ("not written yet: :w writes, :q! leaves without".into(), false),
                 "q" | "wq" | "x" => self.quit = ok,
                 "w" => {}
+                "noh" | "nohlsearch" => self.lit = false,
+                // Commands of one's own begin with a capital in Vim.
+                "Marks" => self.whole = !self.whole,
+                "Rows" => self.by_row = !self.by_row,
                 _ => (self.says, ok) = (format!("no such command here: {line}"), false),
             }
             self.ed.host_done(ok);
@@ -245,10 +358,13 @@ impl App {
 
     fn mouse(&mut self, b: u32, x: f64, y: f64, press: bool) {
         match b {
-            64 => self.by_rows(-3),
-            65 => self.by_rows(3),
+            64 => self.scroll(-3),
+            65 => self.scroll(3),
             0 if press && self.ed.command_line().is_none() && self.ed.unfinished_command().is_empty() => {
                 let row = self.page.row_at(y + (self.top * self.size.cell.1 as i64) as f64);
+                if self.ed.mode() == "n" && let Some(at) = self.page.box_at(row, x) {
+                    return self.tick(at);
+                }
                 if let Some(at) = self.page.at_row(row, x, self.insert()) {
                     self.go(at);
                     self.want = None;
@@ -280,7 +396,9 @@ impl App {
         } else if let Some(c) = self.ed.recording() {
             format!("recording @{c}")
         } else {
-            format!("Tab marks: {}   Shift+Tab j k: {}", if self.whole { "paragraph" } else { "thing" }, if self.by_row { "rows" } else { "lines" })
+            // How far down the cursor is, as Vim's ruler says it.
+            let (n, all) = (self.ed.cursor().0, self.ed.lines().len());
+            format!("{n}/{all}")
         };
         let line = format!(" {name}  {file}{plus}  {}", self.ed.unfinished_command());
         let room = self.size.cols.saturating_sub(line.chars().count() + 1);
@@ -310,20 +428,20 @@ struct Screen {
 impl Screen {
     fn draw(&mut self, a: &App) {
         let (wide, high) = (a.size.cols * a.size.cell.0, ROWS * a.size.cell.1);
-        let picked = a.picked();
+        let (picked, found) = (a.picked(), a.found());
         let cursor = a.page.find(a.cursor()).map(|c| (c.1, !a.insert())).filter(|_| a.ed.command_line().is_none());
         let (mut s, mut after) = (String::new(), String::new());
         let strips = a.top.div_euclid(ROWS as i64)..=(a.top + a.shown() - 1).div_euclid(ROWS as i64);
         for n in strips.clone() {
             let top = n as f64 * high as f64;
-            let sign = a.page.sign(top, high as f64, &picked, cursor);
+            let sign = a.page.sign(top, high as f64, &picked, &found, cursor);
             if self.strips.get(&n).is_some_and(|s| s.0 == sign) {
                 continue;
             }
             let id = self.next;
             self.next += 1;
             let file = self.tmp.join(format!("{id}.rgba"));
-            let _ = std::fs::write(&file, a.page.strip(top, high, &picked, cursor));
+            let _ = std::fs::write(&file, a.page.strip(top, high, &picked, &found, cursor));
             s += &format!("\x1b_Ga=T,U=1,t=f,f=32,s={wide},v={high},i={id},c={},r={ROWS},q=2;{}\x1b\\", a.size.cols, term::b64(file.to_string_lossy().as_bytes()));
             if let Some((_, was)) = self.strips.insert(n, (sign, id)) {
                 self.forget(was, &mut after);
@@ -398,8 +516,7 @@ fn run(file: PathBuf, text: String) -> Result<(), String> {
         for e in events {
             match e {
                 In::Key(k) => a.key(&k),
-                In::Paste(t) if a.insert() => t.replace("\r\n", "\n").replace('\r', "\n").chars().for_each(|c| a.key(if c == '\n' { "\r".into() } else { c.to_string() }.as_str())),
-                In::Paste(_) => a.says = "paste works while you type: i first".into(),
+                In::Paste(t) => a.paste(&t),
                 In::Mouse(b, x, y, press) => a.mouse(b, x, y, press),
             }
             a.show();
@@ -463,7 +580,7 @@ fn typed(s: &str) -> Vec<String> {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let (mut file, mut keys, mut shot, mut out, mut each) = (None, None, None, None, false);
+    let (mut file, mut keys, mut shot, mut out, mut each, mut whole) = (None, None, None, None, false, false);
     let (mut cols, mut rows) = (100, 40);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -471,6 +588,7 @@ fn main() {
             "--shot" => shot = args.next(),
             "--out" => out = args.next(),
             "--each" => each = true,
+            "--marks" => whole = args.next().is_some_and(|a| a == "paragraph"),
             "--size" => (cols, rows) = args.next().and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).unwrap_or((100, 40)),
             _ => file = Some(PathBuf::from(a)),
         }
@@ -479,10 +597,15 @@ fn main() {
         eprintln!("one-page FILE    [--keys KEYS --shot PNG --out FILE --size 100x40 --each] tries it without a terminal");
         std::process::exit(2);
     };
-    let text = std::fs::read_to_string(&file).unwrap_or_else(|e| {
-        eprintln!("{}: {e}", file.display());
-        std::process::exit(1)
-    });
+    let text = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        // As in Vim, a name that is not there yet is a new file, which :w writes.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => {
+            eprintln!("{}: {e}", file.display());
+            std::process::exit(1)
+        }
+    };
     let Some(keys) = keys else {
         if let Err(e) = run(file, text) {
             eprintln!("{e}");
@@ -492,19 +615,20 @@ fn main() {
     };
     let size = Size { cols, rows, cell: (16, 33) };
     let mut a = App::new(file, text, size);
+    a.whole = whole;
     let (mut times, mut hidden, mut beside, mut strips) = (vec![], 0, 0, HashMap::new());
     for k in typed(&keys) {
         let t = Instant::now();
         a.key(&k);
         a.show();
         let laid = t.elapsed();
-        let (picked, cursor) = (a.picked(), a.page.find(a.cursor()).map(|c| (c.1, !a.insert())));
+        let (picked, found, cursor) = (a.picked(), a.found(), a.page.find(a.cursor()).map(|c| (c.1, !a.insert())));
         let high = ROWS * 33;
         let mut drawn = 0;
         for n in a.top.div_euclid(ROWS as i64)..=(a.top + a.shown() - 1).div_euclid(ROWS as i64) {
-            let sign = a.page.sign((n as usize * high) as f64, high as f64, &picked, cursor);
+            let sign = a.page.sign((n as usize * high) as f64, high as f64, &picked, &found, cursor);
             if strips.insert(n, sign) != Some(sign) {
-                std::hint::black_box(a.page.strip((n as usize * high) as f64, high, &picked, cursor));
+                std::hint::black_box(a.page.strip((n as usize * high) as f64, high, &picked, &found, cursor));
                 drawn += 1;
             }
         }
@@ -518,7 +642,7 @@ fn main() {
         let margin = row.and_then(|(row, _)| a.page.at_row(row, 0.0, a.insert())).is_some_and(|text| a.cursor() < text);
         let (line, byte) = a.ed.cursor();
         let text = &a.ed.lines()[line - 1];
-        let behind = byte >= text.len() || text[..byte].trim_matches([' ', '>']).is_empty();
+        let behind = byte >= text.len() || text[..byte].trim_matches([' ', '>']).is_empty() || lists::lead(text).is_some_and(|l| byte < l.words);
         let off = seen && !margin && !behind && back != Some(a.cursor());
         beside += off as usize;
         if off {
@@ -540,7 +664,7 @@ fn main() {
     if let Some(f) = shot {
         let (w, h) = (cols * 16, a.shown() as usize * 33);
         let cursor = a.page.find(a.cursor()).map(|c| (c.1, !a.insert()));
-        let px = a.page.strip((a.top * 33) as f64, h, &a.picked(), cursor);
+        let px = a.page.strip((a.top * 33) as f64, h, &a.picked(), &a.found(), cursor);
         let _ = std::fs::write(f, png(px, w, h).unwrap_or_default());
     }
 }

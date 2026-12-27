@@ -18,6 +18,7 @@ const INK: Rgb = (220, 217, 230);
 const DIM: Rgb = (143, 138, 163);
 const LINE: Rgb = (42, 35, 64);
 const PICKED: Rgb = (50, 34, 77);
+const FOUND: Rgb = (10, 72, 110);
 const SIZE: f64 = 15.0;
 /// The room at the left, where the marks of a title or a list appear.
 const LEFT: f64 = 52.0;
@@ -112,11 +113,14 @@ struct Laid {
     rows: Vec<Row>,
     ground: Vec<Deco>,
     bullet: Option<Piece>,
+    /// Its first line is a task.
+    task: bool,
     height: f64,
 }
 
 struct Placed {
     laid: Rc<Laid>,
+    kind: Kind,
     key: u64,
     y: f64,
     from: usize,
@@ -473,7 +477,7 @@ impl Page {
             } * u;
             let bars_to = y + laid.height + if next.is_some_and(|n| n.bars.len() >= l.bars.len()) { after } else { 0.0 };
             let height = laid.height;
-            self.placed.push(Placed { laid, key, y, from: l.from, bars: l.bars.clone(), bars_to });
+            self.placed.push(Placed { laid, kind: l.kind, key, y, from: l.from, bars: l.bars.clone(), bars_to });
             y += height + after;
         }
         self.cache = kept;
@@ -484,7 +488,7 @@ impl Page {
     fn lay(&mut self, s: &str, l: &Leaf, r: &Read, here: bool, cursor: usize, blanks: usize, on: &dyn Fn(u32) -> bool) -> Laid {
         let u = self.u;
         let right = self.width - 30.0 * u;
-        let mut out = Laid { rows: vec![], ground: vec![], bullet: None, height: 0.0 };
+        let mut out = Laid { rows: vec![], ground: vec![], bullet: None, task: matches!(l.bullet.as_deref(), Some("☑" | "☐")), height: 0.0 };
         let dim = Style { mark: true, ..Style::default() };
         let letters = |from: usize, to: usize, st: Style| -> Vec<Letter> { s[from..to].char_indices().map(|(i, c)| (if c == '\t' { ' ' } else { c }, from + i - l.from, st)).collect() };
         let in_first = here && cursor <= line_end(s, l.from);
@@ -815,6 +819,18 @@ impl Page {
         Some(p.from + if insert { r.to } else { *last.offs.last()? })
     }
 
+    /// Whether a place is in text that Markdown reads, and not in code or what is shown as it is written.
+    pub fn prose(&self, at: usize) -> bool {
+        self.placed.iter().rev().find(|p| p.from <= at).is_none_or(|p| matches!(p.kind, Kind::Text | Kind::Heading(_) | Kind::Blank))
+    }
+
+    /// The task whose box is at x in a row, as the place where its line begins.
+    pub fn box_at(&self, row: usize, x: f64) -> Option<usize> {
+        let (p, r) = self.rows().nth(row)?;
+        let tasks = p.laid.task && std::ptr::eq(r, p.laid.rows.first()?);
+        (tasks && x < r.x && x > r.x - 26.0 * self.u).then_some(p.from)
+    }
+
     pub fn row_at(&self, y: f64) -> usize {
         self.rows().take_while(|(p, r)| p.y + r.y <= y).count().max(1) - 1
     }
@@ -848,11 +864,12 @@ impl Page {
     // ---- drawing ----
 
     /// What a strip shows, as a number: the same number is the same picture.
-    pub fn sign(&self, top: f64, high: f64, picked: &[Rect], cursor: Option<(Rect, bool)>) -> u64 {
+    pub fn sign(&self, top: f64, high: f64, picked: &[Rect], found: &[Rect], cursor: Option<(Rect, bool)>) -> u64 {
         let mut h = DefaultHasher::new();
         for p in self.placed.iter().filter(|p| p.y - 4.0 < top + high && p.bars_to.max(p.y + p.laid.height) + 4.0 > top) {
             (p.key, (p.y - top).to_bits(), p.bars_to.to_bits()).hash(&mut h);
         }
+        found.iter().filter(|r| r.y < top + high && r.y + r.h > top).for_each(|r| [r.x, r.y - top, r.w].map(f64::to_bits).hash(&mut h));
         for r in picked.iter().copied().chain(cursor.map(|c| c.0)).filter(|r| r.y < top + high && r.y + r.h > top) {
             [r.x, r.y - top, r.w, r.h].map(f64::to_bits).hash(&mut h);
         }
@@ -861,7 +878,7 @@ impl Page {
     }
 
     /// The page from top on, so high, as red, green, blue and alpha.
-    pub fn strip(&self, top: f64, high: usize, picked: &[Rect], cursor: Option<(Rect, bool)>) -> Vec<u8> {
+    pub fn strip(&self, top: f64, high: usize, picked: &[Rect], found: &[Rect], cursor: Option<(Rect, bool)>) -> Vec<u8> {
         let (w, h) = (self.width as usize, high as f64);
         let mut px = vec![0u8; w * high * 4];
         // SAFETY: the context writes into px, which is that large and lives longer.
@@ -891,6 +908,7 @@ impl Page {
             }
         }
         picked.iter().for_each(|r| fill(*r, PICKED, 0.0));
+        found.iter().for_each(|r| fill(Rect { x: r.x - self.u, y: r.y + 1.5 * self.u, w: r.w + 2.0 * self.u, h: r.h - 3.0 * self.u }, FOUND, 3.0 * self.u));
         let at = cursor.map(|(r, block)| (Rect { y: r.y + self.u, h: r.h - 2.0 * self.u, ..r }, block));
         if let Some((r, false)) = at {
             fill(Rect { x: r.x - self.u, w: 2.0 * self.u, ..r }, LEAD[2], 0.0);
