@@ -1,36 +1,13 @@
 // md-editor: the finished page of a Markdown file, edited with Vim's keys.
-mod app;
-mod code;
-mod comments;
-mod disk;
-mod field;
-mod lists;
-mod page;
-mod print;
-mod screen;
-mod term;
-
-use app::App;
+use md_editor::app::{self, App};
+use md_editor::page::{self, Marks};
+use md_editor::term::{self, ROWS, Size};
+use md_editor::{code, disk, lists, png, print, screen};
 use objc2_core_foundation::*;
 use objc2_core_graphics::*;
-use page::Marks;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Instant;
-use term::{ROWS, Size};
-
-fn png(mut px: Vec<u8>, w: usize, h: usize) -> Option<Vec<u8>> {
-    let space = CGColorSpace::new_device_rgb()?;
-    let data = CFMutableData::new(None, 0)?;
-    // SAFETY: the context reads px, which is that large and lives longer, and the rest are plain calls.
-    unsafe {
-        let ctx = CGBitmapContextCreate(px.as_mut_ptr().cast(), w, h, 8, w * 4, Some(&space), CGImageAlphaInfo::PremultipliedLast.0)?;
-        let image = CGBitmapContextCreateImage(Some(&ctx))?;
-        let to = objc2_image_io::CGImageDestination::with_data(&data, &CFString::from_static_str("public.png"), 1, None)?;
-        to.add_image(&image, None);
-        to.finalize().then(|| data.to_vec())
-    }
-}
 
 /// How many of a thousand pixels look different from those of a picture, or none if it has another size.
 fn apart(file: &str, now: &[u8], w: usize, h: usize) -> Option<usize> {

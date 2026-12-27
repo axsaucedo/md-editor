@@ -50,6 +50,7 @@ try-read:
 	@$(MAKE) --no-print-directory -f $(HERE)/Makefile try HOW=-R PAGE=$(if $(filter file,$(origin PAGE)),$(HERE)/.github/adrs/001-markdown-editor/research/ph-view-and-the-editor.md,$(PAGE))
 
 test: build
+	@cargo test --release --offline --quiet --manifest-path $(HERE)/Cargo.toml -- --nocapture
 	@python3 $(HERE)/tests/lists.py
 	@python3 $(HERE)/tests/terminal.py
 	@python3 $(HERE)/tests/locked.py

@@ -1,7 +1,7 @@
 // What a Markdown editor does by itself: lists, quotes and tasks go on from one line to the next, and an
 // item moves in and out with what is under it. All of it is typed into the engine as keys, so undo, "."
 // and macros see it as if a person had typed it, and Vim's own keys stay as they are.
-use crate::App;
+use crate::app::App;
 use rustvim_engine::Key;
 
 /// What stands before the words of a line. Each number is a byte in the line.
