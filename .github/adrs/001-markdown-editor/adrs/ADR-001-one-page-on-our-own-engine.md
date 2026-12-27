@@ -24,7 +24,7 @@ Accepted on 2026-12-27: "build now nd use the learnings".
 
 **Reading and editing are one program, in layers:** reading, Vim's normal mode, insert. Escape goes one back, and what is not saved stays. A locked page has the same layout, the same comments and the same keys to move. Which keys it lets through is a list in `App::read`, and all else is refused, with the rest of its command. Comments are boxes in the page itself, under their line.
 
-**Diagrams come from `micro-mermaid`,** the engine in ph, taken at a commit by the Makefile.
+**Diagrams come from `micro-mermaid`,** our own engine for them, taken at a commit by the Makefile.
 
 **Other programs open it** with arguments and get files and one printed line back: comments, keys that end a page, comments that are only shown. It knows nothing of ph or the board. One that draws a screen of its own takes the library, `Reader` in `src/lib.rs`: keys and the mouse go in, pictures of rows come out.
 
