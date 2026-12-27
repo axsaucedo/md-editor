@@ -20,15 +20,15 @@ os.environ["PATH"] = f"{here / 'tmp/bin'}:{os.environ['PATH']}"
 
 
 class Pane:
-    def __init__(self, *args, early=""):
+    def __init__(self, *args, early="", rows=24, cols=100):
         self.seen, self.pid, self.cell = b"", None, (33, 16)
-        self.told = 0
+        self.told, self.rows = 0, rows
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             time.sleep(0.2)
             os.execv(program, ["md-editor", *map(str, args)])
         os.write(self.fd, early.encode())
-        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 1600, 24 * 33))
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, cols * 16, rows * 33))
         # The first start of a new build can take the Mac some seconds.
         end = time.time() + 15
         while b"\x1b[?2026l" not in self.seen and time.time() < end:
@@ -59,8 +59,16 @@ class Pane:
         return self.foot()
 
     def foot(self):
-        last = self.seen[self.seen.rfind(b"\x1b[24;1H"):].split(b"\x1b[?2026l")[0]
+        last = self.seen[self.seen.rfind(b"\x1b[%d;1H" % self.rows):].split(b"\x1b[?2026l")[0]
         return re.sub(rb"\x1b\[[^A-Za-z]*[A-Za-z]", b"", last).decode("utf-8", "replace")
+
+    def ended(self):
+        # Looked at and not collected, so that kill() still can.
+        for _ in range(30):
+            if os.waitid(os.P_PID, self.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+                return True
+            time.sleep(0.1)
+        return False
 
     def kill(self, sig=9):
         try:

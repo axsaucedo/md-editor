@@ -115,6 +115,29 @@ check("empty lines in what is printed", "A page\n\nWords 0.\n\n" + "\n\n".join(f
 check("the labels too", all(w in said for w in ("Write the plan", "Is it clear?", "yes", "Build it")), said)
 check("the source of a wide one", "it is too wide for this page" in said and "flowchart LR" in said and "The end." in said, said)
 p.kill()
+# Each report of the wheel is one row, whatever stands where the cursor is pushed to. The first cell says which of the 4 rows of a picture it shows.
+f.write_text("# A page\n" + "".join(f"\n## Part {i}\n\nWords of part {i}.\n" for i in range(60)))
+row = lambda p: [0x305, 0x30D, 0x30E, 0x310].index(ord(p.seen[p.seen.rfind(b"\x1b[1;1H"):].decode("utf-8", "replace").split(chr(0x10EEEE), 1)[1][0]))
+down, up = "\x1b[<65;900;600M", "\x1b[<64;900;600M"
+talk = "three.md:5: what is this?\n    > gone words\nthree.md:9: " + "more and more words " * 60 + "\n    > also gone\n"
+for rows, words in ((24, ""), (31, ""), (32, ""), (33, ""), (24, talk), (32, talk), (14, talk)):
+    notes.write_text(words)
+    p = Pane("-M", f, "--notes", notes, rows=rows, cols=106)
+    came = []
+    for burst in (down * 30, up * 13, up * 30 + down * 2, down * 5, up * 3):
+        p.type(burst, 0.6)
+        came.append(row(p))
+    check(f"a row for each report of the wheel, {rows} rows, {len(words)} letters of comments", came == [2, 1, 2, 3, 0], came)
+    p.type(up * 40, 0.6)
+    steps = [(p.type(down, 0.2), row(p))[1] for _ in range(34)]
+    check(f"and one by one, {rows} rows", steps == [i % 4 for i in range(1, 35)], steps)
+    p.kill()
+# A report that comes in two pieces, late, types nothing.
+p = Pane("-R", f)
+p.type("\x1b", 0.4)
+p.type("[<65;900;600M", 0.4)
+check("the rest of a report is no key", row(p) == 1 and "READING" in p.foot(), p.foot())
+p.kill()
 # Keys typed before the page is there.
 fast = here / "tmp/fast.md"
 fast.unlink(missing_ok=True)

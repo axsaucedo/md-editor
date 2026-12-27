@@ -33,7 +33,8 @@ fn colours(role: Role, look: Look) -> (Option<Rgb>, Rgb, Rgb) {
         Role::Note => (Some(LINE), BORDER, INK),
         Role::Frame => (None, BORDER, (183, 178, 200)),
         Role::Edge => (Some(DIM), DIM, INK),
-        Role::Life => (None, LINE, INK),
+        // Also to be seen on the colour of what is selected.
+        Role::Life => (None, (84, 72, 120), INK),
     };
     let line = look.line.unwrap_or(own.1);
     // A head and a dot are filled with the colour of their line.
@@ -93,7 +94,7 @@ impl Page {
 
     /// Under the source that one types in, what it draws.
     pub(super) fn below(&mut self, s: &str, l: &Leaf, out: &mut Laid) {
-        let mut d = Laid { rows: vec![], ground: vec![], bullet: None, task: false, said: vec![], boxes: vec![], words: vec![], told: vec![], drawn: false, room: 0.0, height: 0.0 };
+        let mut d = Laid { rows: vec![], ground: vec![], bullet: None, task: false, bare: false, said: vec![], boxes: vec![], words: vec![], told: vec![], drawn: false, room: 0.0, height: 0.0 };
         let right = self.right();
         if !if mermaid(l) { self.lay_diagram(s, l, right, &mut d) } else { self.lay_pictures(l, right, &mut d) } {
             d.height = d.words.last().map_or(0.0, |p| p.base + 9.0 * self.u);

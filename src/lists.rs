@@ -193,6 +193,19 @@ impl App {
         true
     }
 
+    /// In an item with no words yet: what types goes behind its marks, and there is no letter to delete.
+    pub fn change_empty(&mut self, k: &str) -> bool {
+        let (n, _) = self.at();
+        let line = self.line(n).to_string();
+        if !lead(&line).is_some_and(|l| l.is_item() && l.words >= line.len()) || !self.kind_here() {
+            return false;
+        }
+        if matches!(k, "i" | "a" | "I" | "A" | "s" | "C") {
+            self.type_text(if line.ends_with(' ') { "A" } else { "A " });
+        }
+        true
+    }
+
     /// Backspace right behind the mark of an item takes the mark as a whole, as it stands in the margin.
     pub fn backspace(&mut self) -> bool {
         let (n, b) = self.at();

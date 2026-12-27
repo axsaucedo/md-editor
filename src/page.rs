@@ -136,6 +136,8 @@ struct Laid {
     bullet: Option<Piece>,
     /// Its first line is a task.
     task: bool,
+    /// An item or a title with no words yet. The cursor is on the last of its marks, and that is where the words will be.
+    bare: bool,
     /// The words of the comments that hang in it, and the box of each with its number.
     said: Vec<(usize, Piece)>,
     boxes: Vec<(usize, Rect)>,
@@ -714,7 +716,7 @@ impl Page {
     fn lay(&mut self, s: &str, l: &Leaf, r: &Read, here: bool, cursor: usize, insert: bool, blanks: usize, on: &dyn Fn(u32) -> bool) -> Laid {
         let u = self.u;
         let right = self.right();
-        let mut out = Laid { rows: vec![], ground: vec![], bullet: None, task: matches!(l.bullet.as_deref(), Some("☑" | "☐")), said: vec![], boxes: vec![], words: vec![], told: vec![], drawn: false, room: 0.0, height: 0.0 };
+        let mut out = Laid { rows: vec![], ground: vec![], bullet: None, task: matches!(l.bullet.as_deref(), Some("☑" | "☐")), bare: false, said: vec![], boxes: vec![], words: vec![], told: vec![], drawn: false, room: 0.0, height: 0.0 };
         let dim = Style { mark: true, ..Style::default() };
         let letters = |from: usize, to: usize, st: Style| -> Vec<Letter> { s[from..to].char_indices().map(|(i, c)| (if c == '\t' { ' ' } else { c }, from + i - l.from, st)).collect() };
         let in_first = here && cursor <= line_end(s, l.from);
@@ -859,6 +861,11 @@ impl Page {
                     out.rows[0].margin = 1;
                 }
                 out.rows[0].from = 0;
+            } else if row.pieces.is_empty() && !out.drawn {
+                row.from = 0;
+                out.bare = true;
+            }
+            if in_first {
             } else if out.task {
                 let done = l.bullet.as_deref() == Some("☑");
                 let r = Rect { x: l.x - 21.0 * u, y: y + (h - 13.0 * u) / 2.0, w: 13.0 * u, h: 13.0 * u };
@@ -1277,8 +1284,9 @@ impl Page {
     /// The first place from here on in a part of the file that is a letter on the page, or else the last before it.
     pub fn near(&self, at: usize, from: usize, to: usize) -> Option<usize> {
         let shown = self.rows().flat_map(|(p, r)| r.pieces.iter().flat_map(move |q| q.offs.iter().map(move |o| p.from + o))).filter(|o| (from..to).contains(o));
+        let bare = self.placed.iter().filter(|p| p.laid.bare).map(|p| p.from + p.laid.rows[0].to - 1).filter(|o| (from..to).contains(o));
         let (mut before, mut behind) = (None, None);
-        for o in shown {
+        for o in shown.chain(bare) {
             if o < at { before = before.max(Some(o)) } else if behind.is_none_or(|b| o < b) { behind = Some(o) }
         }
         behind.or(before)
@@ -1287,6 +1295,9 @@ impl Page {
     /// The place in the file that is nearest to x in a row, and the row there is if that one is not.
     pub fn at_row(&self, row: usize, x: f64, insert: bool) -> Option<usize> {
         let (p, r) = self.rows().nth(row).or_else(|| self.rows().next_back())?;
+        if p.laid.bare {
+            return Some(p.from + r.to - !insert as usize);
+        }
         let pieces = &r.pieces[r.margin..];
         let Some(last) = pieces.last() else { return Some(p.from + if r.pieces.is_empty() { r.from } else { r.to }) };
         for q in pieces {
@@ -1371,6 +1382,12 @@ impl Page {
 
     pub fn row_at(&self, y: f64) -> usize {
         self.rows().take_while(|(p, r)| p.y + r.y <= y).count().max(1) - 1
+    }
+
+    /// Where a row begins, and where the next one does: what hangs under it is between.
+    pub fn span(&self, row: usize) -> (f64, f64) {
+        let top = |n: usize| self.rows().nth(n).map(|(p, r)| p.y + r.y);
+        (top(row).unwrap_or(0.0), top(row + 1).unwrap_or(self.height))
     }
 
     pub fn row_count(&self) -> usize {
