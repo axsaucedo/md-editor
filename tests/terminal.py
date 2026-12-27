@@ -1,71 +1,33 @@
 # What only a terminal has: the mouse, a paste, the line at the bottom, and saving. Through a real pty.
-#   python3 tests/hands.py
-import fcntl, os, pathlib, pty, re, select, shutil, struct, termios, time
+#   python3 tests/terminal.py
+import re
+from pane import Pane, here, opened
 
-here = pathlib.Path(__file__).resolve().parent.parent
 bad = 0
-notes, opened = here / "tmp/hands.notes.txt", here / "tmp/opened.txt"
+notes = here / "tmp/hands.notes.txt"
 said = lambda p=notes: p.read_text() if p.exists() else ""
-# What a link opens outside is only written down.
-(here / "tmp/open.sh").write_text(f"#!/bin/sh\necho \"$1\" >> '{opened}'\n")
-(here / "tmp/open.sh").chmod(0o755)
-os.environ["PH_VIEW_OPEN"] = str(here / "tmp/open.sh")
 (here / "tmp/other.md").write_text("# Other\n\ntext\n\n## Part Two\n\n[home](hands.md)\n")
 
 
 def session(name, text, steps):
-    """Type each step, and give back the file and the last line at the bottom after each."""
+    """Type each step, and look at the file and the last line at the bottom after each."""
     global bad
     f = here / "tmp/hands.md"
-    f.unlink(missing_ok=True)
-    notes.unlink(missing_ok=True)
-    opened.unlink(missing_ok=True)
+    for old in (f, notes, opened):
+        old.unlink(missing_ok=True)
     if text is not None:
         f.write_text(text)
-    pid, fd = pty.fork()
-    if pid == 0:
-        time.sleep(0.2)
-        os.execv(here / "target/release/md-editor", ["md-editor", str(f)])
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 1600, 24 * 33))
-    seen = b""
-
-    def pump(quiet):
-        nonlocal seen
-        end = time.time() + quiet
-        while time.time() < end:
-            if select.select([fd], [], [], 0.02)[0]:
-                try:
-                    d = os.read(fd, 1 << 16)
-                except OSError:
-                    return
-                if not d:
-                    return
-                seen += d
-                if b"\x1b[16t" in d:
-                    os.write(fd, b"\x1b[6;33;16t\x1b_Gi=1;OK\x1b\\\x1b[?62c")
-
-    pump(1.2)
+    p = Pane(f)
     for keys, look in steps:
         if callable(keys):
             keys(f)
-        else:
-            os.write(fd, keys.encode())
-        pump(0.5)
-        foot = re.sub(rb"\x1b\[[^A-Za-z]*[A-Za-z]", b"", seen[seen.rfind(b"\x1b[24;1H"):].split(b"\x1b[?2026l")[0]).decode("utf-8", "replace")
-        got = look(f.read_text() if f.exists() else None, foot)
-        if not got:
+            keys = ""
+        foot = p.type(keys)
+        now = f.read_text() if f.exists() else None
+        if not look(now, foot):
             bad += 1
-            print(f"{name}: not after {keys!r}: {foot!r} {f.read_text() if f.exists() else None!r}")
-    try:
-        os.write(fd, b"\x1b\x1b:q!\r")
-    except OSError:
-        pass  # it has quit already
-    pump(0.4)
-    try:
-        os.kill(pid, 9)
-    except ProcessLookupError:
-        pass
-    os.waitpid(pid, 0)
+            print(f"{name}: not after {keys!r}: {foot!r} {now!r}")
+    p.close()
 
 
 click = lambda x, y: f"\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m"
@@ -73,7 +35,7 @@ session("a click ticks a task", "- [ ] a\n- [x] b\n", [(click(127, 60) + ":w\r",
 session("a paste is put in as it is", "x\n", [("A\x1b[200~- a\n  - b\n\tc\x1b[201~\x1b:w\r", lambda t, b: t == "x- a\n  - b\n    c\n"), ("u:w\r", lambda t, b: t == "x\n")])
 session("a paste outside of insert mode", "x\n", [("\x1b[200~ab\x1b[201~:w\r", lambda t, b: t == "xab\n")])
 session("the name of the marks is on the screen", "a\n", [("l", lambda t, b: "marks: one at a time" in b), ("\t", lambda t, b: "marks: whole paragraph" in b), ("\t", lambda t, b: "marks: only while typing" in b), ("\t", lambda t, b: "marks: one at a time" in b)])
-session("a file that changed on the disk", "a\n", [("x", lambda t, b: "[+]" in b), (lambda f: f.write_text("other\n"), lambda t, b: True), (":w\r", lambda t, b: t == "other\n" and "changed on the disk" in b), (":w!\r", lambda t, b: t == "\n" and "written" in b)])
+session("a file that changed on the disk", "a\n", [("x", lambda t, b: "[+]" in b), (lambda f: f.write_text("other\n"), lambda t, b: True), (":w\r", lambda t, b: t == "other\n" and "somebody else" in b), (":w!\r", lambda t, b: t == "\n" and "written" in b)])
 session("a new file", None, [("ihello\x1b", lambda t, b: t is None), (":w\r", lambda t, b: t == "hello\n")])
 session(":q does not lose what is not written", "a\n", [("x:q\r", lambda t, b: "not written yet" in b)])
 session("the wheel moves the view and not the cursor", "\n\n".join(f"line {i}" for i in range(80)) + "\n", [("10j", lambda t, b: "11/159" in b), ("\x1b[<65;300;300M", lambda t, b: "11/159" in b), ("\x1b[<65;300;300M" * 20, lambda t, b: "11/159" not in b)])
@@ -98,4 +60,5 @@ session("a link opens another page and Backspace comes back", "a [there](other.m
 session("a click on a link", "[there](other.md) b\n", [("G$", lambda t, b: True), (click(110, 60), lambda t, b: "other.md" in b)])
 session("links that lead outside, or nowhere", "[a](https://x.y/z) [b](no.md)\n", [("\r", lambda t, b: said(opened) == "https://x.y/z\n"), ("]l\r", lambda t, b: "there is no no.md" in b)])
 session("a page that is not written stays", "[a](other.md) b\n", [("A!\x1b]l\r", lambda t, b: "hands.md" in b and "not written" in b)])
-print("all good" if not bad else f"{bad} bad")
+print("in a terminal: all good" if not bad else f"in a terminal: {bad} bad")
+raise SystemExit(bad > 0)

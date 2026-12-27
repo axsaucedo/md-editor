@@ -2,6 +2,7 @@
 mod app;
 mod code;
 mod comments;
+mod disk;
 mod field;
 mod lists;
 mod page;
@@ -64,7 +65,7 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let (mut file, mut keys, mut shot, mut out, mut each, mut marks) = (None, None, None, None, false, Marks::One);
     let (mut trace, mut lines, mut notes) = (false, false, None);
-    let (mut cols, mut rows) = (100, 40);
+    let (mut cols, mut rows, mut line) = (100, 40, 1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--keys" => keys = args.next(),
@@ -81,31 +82,27 @@ fn main() {
                 _ => Marks::One,
             },
             "--size" => (cols, rows) = args.next().and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).unwrap_or((100, 40)),
+            a if a.strip_prefix('+').is_some_and(|n| n.parse::<usize>().is_ok()) => line = a[1..].parse().unwrap_or(1),
             _ => file = Some(PathBuf::from(a)),
         }
     }
     let Some(file) = file else {
-        eprintln!("md-editor FILE\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --marks one|paragraph|typing --notes FILE");
+        eprintln!("md-editor [+LINE] FILE\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --marks one|paragraph|typing --notes FILE");
         std::process::exit(2);
     };
-    let text = match std::fs::read_to_string(&file) {
-        Ok(text) => text,
-        // As in Vim, a name that is not there yet is a new file, which :w writes.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => {
-            eprintln!("{}: {e}", file.display());
-            std::process::exit(1)
-        }
-    };
+    let (disk, text) = disk::Disk::open(file).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(1)
+    });
     let Some(keys) = keys else {
-        if let Err(e) = screen::run(file, text, notes) {
+        if let Err(e) = screen::run(disk, text, notes, line) {
             eprintln!("{e}");
             std::process::exit(1);
         }
         return;
     };
     let size = Size { cols, rows, cell: (16, 33) };
-    let mut a = App::new(file, text, size, notes);
+    let mut a = App::new(disk, text, size, notes);
     a.marks = marks;
     a.by_row = !lines;
     a.show();

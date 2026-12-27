@@ -30,6 +30,8 @@ pub struct Comments {
     rest: String,
     /// The text of the page that the places belong to.
     text: String,
+    /// The one that is being typed.
+    draft: Option<Comment>,
 }
 
 fn line_of(text: &str, at: usize) -> usize {
@@ -116,7 +118,7 @@ impl Comments {
     pub fn write(&mut self) -> Result<(), String> {
         let name = std::env::current_dir().ok().and_then(|d| self.page.strip_prefix(d).ok()).unwrap_or(&self.page).display().to_string();
         let mut out = self.rest.clone();
-        for c in &mut self.all {
+        for c in self.all.iter_mut().chain(&mut self.draft) {
             if c.to > c.from {
                 c.quote = quote(&self.text, c.from, c.to);
             }
@@ -125,13 +127,23 @@ impl Comments {
         if out == self.known {
             return Ok(());
         }
-        if out.is_empty() { std::fs::remove_file(&self.file) } else { std::fs::write(&self.file, &out) }.map_err(|e| format!("cannot keep the comment: {e}"))?;
+        if out.is_empty() { std::fs::remove_file(&self.file) } else { crate::disk::put(&self.file, out.as_bytes(), false) }.map_err(|e| format!("cannot keep the comment: {e}"))?;
         self.known = out;
         Ok(())
     }
 
+    /// Write down what is being typed, or that nothing is.
+    pub fn draft(&mut self, draft: Option<Comment>) -> Result<(), String> {
+        if draft.is_none() && self.draft.is_none() {
+            return Ok(());
+        }
+        self.draft = draft;
+        self.write()
+    }
+
     /// Keep a comment in place of another one, or as a new one. Without words it is taken away.
     pub fn keep(&mut self, was: Option<&Comment>, mut new: Comment) -> Result<(), String> {
+        self.draft = None;
         self.refresh();
         if let Some(i) = was.and_then(|w| self.all.iter().position(|c| c.says == w.says && c.quote == w.quote)) {
             self.all.remove(i);

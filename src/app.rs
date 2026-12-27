@@ -1,6 +1,7 @@
 // One page that is open: the engine holds its text and does the keys, page.rs lays it out, and here is
 // what is between the two: the cursor on the page, the view, comments, links, and the row at the bottom.
 use crate::comments::{Comment, Comments};
+use crate::disk::{Disk, Guard, Left};
 use crate::field::{Did, Field, fit};
 use crate::page::{self, Eye, Marks, Over, Page, Rect};
 use crate::term::Size;
@@ -13,8 +14,13 @@ const END: usize = 2147483647;
 
 pub struct App {
     pub ed: Editor,
-    pub file: PathBuf,
+    pub disk: Disk,
+    /// The text as it is on the disk.
     pub saved: String,
+    /// Where words are kept that are not saved. The tests go without.
+    pub guard: Option<Guard>,
+    /// Words of this page that were never saved, as long as nobody has said what becomes of them.
+    pub left: Option<Left>,
     pub page: Page,
     pub size: Size,
     /// The first row of the terminal that the page shows.
@@ -62,16 +68,26 @@ pub struct Ask {
     pub was: Option<Comment>,
 }
 
+const OTHERS: &str = "somebody else has written this file: :w! writes over it, :e! takes theirs";
+
 /// The rows a comment has at most. In more it scrolls.
 const HIGH: usize = 6;
 
 impl App {
-    pub fn new(file: PathBuf, text: String, size: Size, notes: Option<PathBuf>) -> App {
-        let comments = Comments::new(&file, notes.clone(), Editor::new(&text).lines().join("\n").as_str());
+    pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
+        let comments = Comments::new(&disk.path, notes.clone(), Editor::new(&text).lines().join("\n").as_str());
         let page = Page::new(size.cols * size.cell.0, size.unit());
-        let mut a = App { ed: Editor::new(&text), file, saved: text, page, size, top: 0, marks: Marks::One, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, ask: None, aside: None, foot: (vec![], None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: Editor::new(&text), disk, saved: text, guard: None, left: None, page, size, top: 0, marks: Marks::One, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, ask: None, aside: None, foot: (vec![], None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         a.show();
         a
+    }
+
+    /// Begin at a line, in the middle of the view.
+    pub fn start(&mut self, line: usize) {
+        if line > 1 {
+            self.go(self.offset(line.min(self.ed.lines().len()), 0));
+            self.aim(self.cursor(), self.shown() / 3);
+        }
     }
 
     pub fn offset(&self, line: usize, byte: usize) -> usize {
@@ -173,6 +189,11 @@ impl App {
         let Some(mut ask) = self.ask.take() else { return };
         match ask.field.key(k, wide) {
             Did::Edited => {
+                // Whoever waits for the comments has this one too, whatever happens now.
+                let says = format!("(unfinished) {}", ask.field.text.trim());
+                if let Err(e) = self.comments.draft(Some(Comment { says, ..ask.about.clone() }).filter(|_| !ask.field.text.trim().is_empty())) {
+                    self.says = e;
+                }
                 self.ask = Some(ask);
                 return;
             }
@@ -195,6 +216,7 @@ impl App {
                 self.chosen = self.comments.all.iter().position(|c| c.from == new.from && c.says == new.says);
             }
             Did::Leave => {
+                let _ = self.comments.draft(None);
                 if ask.field.text.trim() != ask.about.says.trim() {
                     self.says = "not kept: Enter on the same place has your words again".into();
                     self.aside = Some((ask.about.from, ask.field.text));
@@ -229,9 +251,9 @@ impl App {
         if path.contains("://") || path.starts_with("mailto:") {
             return self.outside(leads);
         }
-        let back = Back { file: self.file.clone(), at: self.cursor(), top: self.top };
+        let back = Back { file: self.disk.path.clone(), at: self.cursor(), top: self.top };
         if !path.is_empty() {
-            let from = std::path::absolute(&self.file).unwrap_or(self.file.clone());
+            let from = std::path::absolute(&self.disk.path).unwrap_or(self.disk.path.clone());
             // The trial works on copies under a folder that has their whole paths, and copies what a link leads to.
             let trial = std::env::var_os("TRY").map(PathBuf::from);
             let real = trial.as_ref().and_then(|t| from.strip_prefix(t).ok()).map_or(from.clone(), |p| PathBuf::from("/").join(p));
@@ -284,23 +306,82 @@ impl App {
             self.says = "not written yet: :w writes, then the link opens".into();
             return false;
         }
-        let text = match std::fs::read_to_string(file) {
-            Ok(t) => t,
+        let (disk, text) = match Disk::open(file.into()) {
+            Ok(d) if file.exists() => d,
+            Ok(_) => {
+                self.says = format!("{} is gone", file.display());
+                return false;
+            }
             Err(e) => {
-                self.says = format!("{}: {e}", file.display());
+                self.says = e;
                 return false;
             }
         };
-        let new = App::new(file.into(), text, self.size, self.notes.clone());
+        let new = App::new(disk, text, self.size, self.notes.clone());
         let was = std::mem::replace(self, new);
         (self.marks, self.by_row, self.back) = (was.marks, was.by_row, was.back);
+        self.watch(was.guard);
         true
+    }
+
+    // ---- words that are not saved ----
+
+    /// Keep what is typed from here on, and ask about what was left behind.
+    pub fn watch(&mut self, guard: Option<Guard>) {
+        self.guard = guard;
+        self.left = self.guard.as_ref().and_then(|g| g.left(&self.disk.path));
+        if let Some(l) = self.left.take_if(|l| l.text == self.saved) {
+            l.done();
+        }
+    }
+
+    /// After every key, before it is on the screen: what one sees is kept.
+    pub fn keep(&mut self) {
+        let text = self.ed.text();
+        if let Some(g) = &mut self.guard {
+            g.keep(&self.disk.path, (text != self.saved && !self.quit).then_some(&text));
+        }
+    }
+
+    /// Another text in place of this one, with the cursor in the same line.
+    fn put(&mut self, text: &str) {
+        let (line, _) = self.ed.cursor();
+        self.ed = Editor::new(text);
+        let line = line.min(self.ed.lines().len());
+        self.go(self.offset(line, 0));
+        self.want = None;
+    }
+
+    /// With nothing to do: look whether somebody else has written the page or its comments. Says if so.
+    pub fn idle(&mut self) -> bool {
+        if self.ask.is_some() || self.left.is_some() {
+            return false;
+        }
+        let mut news = self.comments.refresh();
+        let quiet = self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() && self.ed.recording().is_none();
+        if quiet && self.disk.changed() {
+            if self.ed.text() == self.saved {
+                match self.disk.read() {
+                    Ok(text) => {
+                        self.put(&text);
+                        self.saved = text;
+                        self.says = "somebody else has written this page: this is how it is now".into();
+                    }
+                    Err(e) => self.says = e,
+                }
+                news = true;
+            } else if self.says.is_empty() {
+                self.says = OTHERS.into();
+                news = true;
+            }
+        }
+        news
     }
 
     /// To the page that a link was followed from.
     pub fn return_back(&mut self) {
         let Some(b) = self.back.pop() else { return };
-        if b.file != self.file && !self.load(&b.file) {
+        if b.file != self.disk.path && !self.load(&b.file) {
             self.back.push(b);
             return;
         }
@@ -473,7 +554,8 @@ impl App {
     /// Put in what was pasted, as it is: no line of it begins a list or an indent of its own.
     pub fn paste(&mut self, text: &str) {
         if let Some(a) = &mut self.ask {
-            return a.field.insert(text);
+            a.field.insert(text);
+            return self.answer("");
         }
         let typing = self.insert();
         if !typing {
@@ -544,6 +626,25 @@ impl App {
 
     pub fn key(&mut self, k: &str) {
         self.says.clear();
+        if let Some(left) = &self.left {
+            match k {
+                "y" => {
+                    let text = left.text.clone();
+                    self.put(&text);
+                    self.keep();
+                    self.says = "here they are, and not saved yet: :w saves, :e! goes back to the file".into();
+                }
+                "n" => self.says = {
+                    let (at, home) = (left.aside().display().to_string(), std::env::var("HOME").unwrap_or_default());
+                    format!("kept in {}", at.strip_prefix(&home).map_or(at.clone(), |r| format!("~{r}")))
+                },
+                _ => return,
+            }
+            if let Some(l) = self.left.take().filter(|_| k == "y") {
+                l.done();
+            }
+            return;
+        }
         if self.ask.is_some() {
             return self.answer(k);
         }
@@ -668,12 +769,11 @@ impl App {
         while let Some(line) = self.ed.host_line().map(str::to_string) {
             let (name, force) = line.trim().strip_suffix('!').map_or((line.trim(), false), |n| (n, true));
             let mut ok = true;
-            let there = std::fs::read_to_string(&self.file).ok();
-            if matches!(name, "w" | "wq" | "x") && !force && there.is_some_and(|t| t != self.saved) {
-                (self.says, ok) = ("the file has changed on the disk: :w! writes over it".into(), false);
+            if matches!(name, "w" | "wq" | "x") && !force && self.disk.changed() {
+                (self.says, ok) = (OTHERS.into(), false);
             } else if matches!(name, "w" | "wq" | "x") {
                 let text = self.ed.text();
-                match std::fs::write(&self.file, &text) {
+                match self.disk.save(&text) {
                     Ok(()) => {
                         self.says = "written".into();
                         self.saved = text;
@@ -682,13 +782,22 @@ impl App {
                             self.says = e;
                         }
                     }
-                    Err(e) => (self.says, ok) = (format!("not written: {e}"), false),
+                    Err(e) => (self.says, ok) = (e, false),
                 }
             }
             match name {
                 "q" if !force && self.ed.text() != self.saved => (self.says, ok) = ("not written yet: :w writes, :q! leaves without".into(), false),
                 "q" | "wq" | "x" => self.quit = ok,
                 "w" => {}
+                "e" if !force && self.ed.text() != self.saved => (self.says, ok) = ("not written yet: :e! takes the file and drops what you changed".into(), false),
+                "e" => match self.disk.read() {
+                    Ok(text) => {
+                        self.put(&text);
+                        self.saved = text;
+                        return;
+                    }
+                    Err(e) => (self.says, ok) = (e, false),
+                },
                 "noh" | "nohlsearch" => self.lit = false,
                 // Commands of one's own begin with a capital in Vim.
                 "Rows" => self.by_row = !self.by_row,
@@ -790,6 +899,11 @@ impl App {
     }
 
     pub fn status(&self) -> (String, Option<usize>) {
+        if let Some(l) = &self.left {
+            let lines = l.text.lines().count();
+            let ask = format!("Words that were never saved, from {} ({lines} lines).  y takes them  n leaves them", l.ago);
+            return (format!("\x1b[38;2;255;94;135m {}", fit(&ask, self.size.cols.saturating_sub(2))), None);
+        }
         if let Some(c) = self.ed.command_line() {
             let n = c.chars().count();
             return (format!("\x1b[38;2;220;217;230m{c}"), Some(n));
@@ -802,7 +916,7 @@ impl App {
             Some('\u{16}') => "V-BLOCK",
             _ => "NORMAL",
         };
-        let file = self.file.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
+        let file = self.disk.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
         let plus = if self.ed.text() == self.saved { "" } else { " [+]" };
         let says = if !self.says.is_empty() {
             self.says.clone()

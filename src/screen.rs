@@ -1,5 +1,6 @@
 // The terminal: the page as pictures of a few rows each, of which only those go out that have changed.
 use crate::app::App;
+use crate::disk::{Disk, Guard};
 use crate::page::Page;
 use crate::term::{self, In, ROWS, Tty};
 use std::collections::HashMap;
@@ -80,7 +81,11 @@ impl Screen {
     }
 }
 
-pub fn run(file: PathBuf, text: String, notes: Option<PathBuf>) -> Result<(), String> {
+/// The screen as it was before.
+const BACK: &str = "\x1b[<u\x1b[?2004l\x1b[?1016l\x1b[?1006l\x1b[?1002l\x1b[?25h\x1b[?1049l";
+
+pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize) -> Result<(), String> {
+    let guard = Guard::new().map_err(|e| format!("there is no place to keep words that are not saved: {e}"))?;
     let mut tty = Tty::open().map_err(|e| format!("no terminal: {e}"))?;
     let (size, shows) = tty.ask();
     if !shows {
@@ -93,7 +98,17 @@ pub fn run(file: PathBuf, text: String, notes: Option<PathBuf>) -> Result<(), St
     let tmp = std::env::temp_dir().join(format!("md-editor-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     tty.write("\x1b[?1049h\x1b[?25l\x1b[?1002h\x1b[?1006h\x1b[?1016h\x1b[?2004h\x1b[>1u");
-    let mut a = App::new(file, text, size, notes);
+    // If it falls over, what it says is to be read on the screen as it was before.
+    let say = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |why| {
+        let _ = std::fs::write("/dev/tty", BACK);
+        say(why);
+        eprintln!("What you typed is kept: open the page again, and it asks whether you want it.");
+    }));
+    let mut a = App::new(disk, text, size, notes);
+    a.start(line);
+    a.watch(Some(guard));
+    a.show();
     let mut s = Screen { tty, strips: HashMap::new(), next: 1, tmp, old: vec![] };
     s.draw(&a);
     while !a.quit && !STOP.load(Relaxed) && s.tty.wait(500) {
@@ -111,8 +126,8 @@ pub fn run(file: PathBuf, text: String, notes: Option<PathBuf>) -> Result<(), St
         }
         let events = s.tty.events();
         if events.is_empty() {
-            // An agent may have answered one, or taken it away.
-            if a.ask.is_none() && a.comments.refresh() {
+            // An agent may have written the page, or answered a comment.
+            if a.idle() {
                 a.show();
                 s.draw(&a);
             }
@@ -129,13 +144,14 @@ pub fn run(file: PathBuf, text: String, notes: Option<PathBuf>) -> Result<(), St
                 break;
             }
         }
+        a.keep();
         s.draw(&a);
     }
     let mut after = String::new();
     for (_, (_, id)) in std::mem::take(&mut s.strips) {
         s.forget(id, &mut after);
     }
-    s.tty.write(&(after + "\x1b[<u\x1b[?2004l\x1b[?1016l\x1b[?1006l\x1b[?1002l\x1b[?25h\x1b[?1049l"));
+    s.tty.write(&(after + BACK));
     let _ = std::fs::remove_dir_all(&s.tmp);
     Ok(())
 }

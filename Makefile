@@ -40,6 +40,7 @@ try: build
 test: build
 	@python3 $(HERE)/tests/lists.py
 	@python3 $(HERE)/tests/terminal.py
+	@python3 $(HERE)/tests/safety.py
 	@python3 $(HERE)/tests/random_keys.py 60 1
 
 # How the engine's project asks Neovim, borrowed as it was at that commit.
