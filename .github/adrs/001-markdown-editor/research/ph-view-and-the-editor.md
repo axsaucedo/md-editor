@@ -2,7 +2,7 @@
 
 **Can it be done in a simple and coherent way? Yes, as long as it stays one program with one set of keys.** There is one page and one drawer. Reading is the editor with a lock, and you go through it in layers: `i` types, each Escape goes one layer back. The board is a list in front of the same reader. It becomes complicated as soon as one of the three has keys or a drawer of its own, so none has.
 
-**What I leave out for that:** scrolling by pixels, selecting words inside a drawn diagram, editing a table as a drawn table, other keys than Vim's, and settings. Code, diffs and entries of the board are only to read. And it is still a program of about 5000 lines with its own drawer, so it is simple to use and not small.
+**What I leave out for that:** scrolling by pixels, selecting words inside a drawn diagram, other keys than Vim's, and settings. Code, diffs and entries of the board are only to read. And it is still a program of about 5000 lines with its own drawer, so it is simple to use and not small.
 
 ```sh
 make -C md-editor try-read
@@ -67,7 +67,7 @@ The same keys everywhere: in `ph view`, in `ph edit` and in an entry of the boar
 | Finish a comment | Enter. It turns blue, and you are on the next line |
 | Remove a comment | `dd` on its row, or Escape twice while you type it |
 | Next comment, next link | `]c`, and Down. While you edit, the next link is `]l` |
-| Open a link, and come back | Enter on it or a click, Backspace |
+| Open a link or a picture, and come back | Tab to it and Enter, or a click, Backspace |
 | Edit, and go back to reading | `i`, then Escape twice. `:w` saves |
 | Close | `q`, and `:q` while you edit |
 
