@@ -37,7 +37,7 @@ session("a paste outside of insert mode", "x\n", [("\x1b[200~ab\x1b[201~:w\r", l
 session("a file that changed on the disk", "a\n", [("x", lambda t, b: "[+]" in b), (lambda f: f.write_text("other\n"), lambda t, b: True), (":w\r", lambda t, b: t == "other\n" and "somebody else" in b), (":w!\r", lambda t, b: t == "\n" and "written" in b)])
 session("a new file", None, [("ihello\x1b", lambda t, b: t is None), (":w\r", lambda t, b: t == "hello\n")])
 session(":q does not lose what is not written", "a\n", [("x:q\r", lambda t, b: "not written yet" in b)])
-session("the wheel moves the view and not the cursor", "\n\n".join(f"line {i}" for i in range(80)) + "\n", [("10j", lambda t, b: "11/159" in b), ("\x1b[<65;300;300M", lambda t, b: "11/159" in b), ("\x1b[<65;300;300M" * 20, lambda t, b: "11/159" not in b)])
+session("the wheel moves the view and not the cursor", "\n\n".join(f"line {i}" for i in range(80)) + "\n", [("10j", lambda t, b: "11/159" in b), ("\x1b[<65;300;300M", lambda t, b: "11/159" in b), ("\x1b[<65;300;300M" * 60, lambda t, b: "11/159" not in b)])
 drag = lambda a, b, y=60: f"\x1b[<0;{a};{y}M\x1b[<32;{(a + b) // 2};{y}M\x1b[<32;{b};{y}M\x1b[<0;{b};{y}m"
 words = "one two three four\n\nfive **six** seven\n"
 

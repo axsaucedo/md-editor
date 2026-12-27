@@ -1,6 +1,6 @@
 # What the owner asked for on 27 December, with real keys: pages that are only to read, links by Tab, drawings that stay.
-import re, shutil, subprocess
-from pane import here, program
+import base64, re, shutil, subprocess
+from pane import Pane, here, program
 
 f, notes, bad = here / "tmp/three.md", here / "tmp/three.notes.txt", 0
 for name in ("square.png", "tall.png"):
@@ -87,5 +87,39 @@ for how in ("-M", "-R"):
     a, b = (float(run("j", how, page, *more)[0][-1][4]) for more in ((), ("--sent", earlier)))
     check(f"three comments from before are drawn, {how}", b - a > 3 * 60, a, b)
 check("a file of them that is not there is no fault", run("j", "-M", page, "--sent", here / "tmp/nothing.txt")[0])
+# A line put in before one with a comment, by somebody else, is not in that comment. And the news goes away by itself.
+list_ = "# List\n\n- first\n- a new task\n- last\n"
+f.write_text(list_)
+notes.unlink(missing_ok=True)
+p = Pane("-M", f, "--notes", notes)
+p.type("jj\rx\r")
+f.write_text(list_.replace("- a new", "- one more\n- a new"))
+p.pump(1.5)
+news = p.foot()
+p.pump(4.5)
+later = p.foot()
+p.type("G\ry\r")
+check("a comment goes with its item", notes.read_text().startswith("three.md:5: x\n    > a new task\n") or "three.md:5: x\n    > a new task\n" in notes.read_text(), notes.read_text())
+check("the news goes away by itself", "somebody else" in news and "somebody else" not in later, news, later)
+# After a drag q closes.
+p.seen = b""
+p.type("\x1b[<0;176;150M\x1b[<32;300;150M\x1b[<32;900;150M\x1b[<0;900;150m")
+p.type("q")
+check("q closes with something selected", b"\x1b[?1049l" in p.seen, p.foot())
+p.kill()
+# Printed as a picture, the text under it is the page: with its empty lines, the labels of a diagram, and the source of one that is too wide.
+f.write_text("# A page\n\n" + "\n\n".join(f"Words {i}." for i in range(12)) + "\n\n```mermaid\nflowchart TD\n    a[Write the plan] --> b{Is it clear?}\n    b -->|yes| c[Build it]\n```\n\n```mermaid\nflowchart LR\n    " + " --> ".join(f"a{i}[box {i}]" for i in range(14)) + "\n```\n\nThe end.\n")
+p = Pane("--print", f)
+said = "\n".join(l.replace(chr(0x2028), "\n") for b in re.findall(rb"\x1b_ph;\d+;([^\x1b]*)\x1b", p.seen) for l in base64.b64decode(b).decode().split("\n") if l)
+check("empty lines in what is printed", "A page\n\nWords 0.\n\n" + "\n\n".join(f"Words {i}." for i in range(1, 12)) + "\n\n" in said, said)
+check("the labels too", all(w in said for w in ("Write the plan", "Is it clear?", "yes", "Build it")), said)
+check("the source of a wide one", "it is too wide for this page" in said and "flowchart LR" in said and "The end." in said, said)
+p.kill()
+# Keys typed before the page is there.
+fast = here / "tmp/fast.md"
+fast.unlink(missing_ok=True)
+p = Pane(fast, early="ihello\x1b:wq\r")
+check("keys typed before the page is there", fast.exists() and fast.read_text().strip() == "hello", fast.exists() and fast.read_text(), p.foot())
+p.kill()
 print("round 3:", f"{bad} bad" if bad else "all good")
 raise SystemExit(bad > 0)

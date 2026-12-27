@@ -38,6 +38,8 @@ fn typed(s: &str) -> Vec<String> {
                 "BS" => "\x7f".into(),
                 "Tab" => "\t".into(),
                 "S-Tab" => "\x1b[Z".into(),
+                "Home" => "\x1b[H".into(),
+                "End" => "\x1b[F".into(),
                 "Del" => "\x1b[3~".into(),
                 "Up" => "\x1b[A".into(),
                 "Down" => "\x1b[B".into(),

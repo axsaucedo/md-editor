@@ -20,13 +20,14 @@ os.environ["PATH"] = f"{here / 'tmp/bin'}:{os.environ['PATH']}"
 
 
 class Pane:
-    def __init__(self, *args):
+    def __init__(self, *args, early=""):
         self.seen, self.pid, self.cell = b"", None, (33, 16)
         self.told = 0
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             time.sleep(0.2)
             os.execv(program, ["md-editor", *map(str, args)])
+        os.write(self.fd, early.encode())
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 1600, 24 * 33))
         # The first start of a new build can take the Mac some seconds.
         end = time.time() + 15

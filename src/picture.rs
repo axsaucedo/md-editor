@@ -93,7 +93,7 @@ impl Page {
 
     /// Under the source that one types in, what it draws.
     pub(super) fn below(&mut self, s: &str, l: &Leaf, out: &mut Laid) {
-        let mut d = Laid { rows: vec![], ground: vec![], bullet: None, task: false, said: vec![], boxes: vec![], words: vec![], drawn: false, room: 0.0, height: 0.0 };
+        let mut d = Laid { rows: vec![], ground: vec![], bullet: None, task: false, said: vec![], boxes: vec![], words: vec![], told: vec![], drawn: false, room: 0.0, height: 0.0 };
         let right = self.right();
         if !if mermaid(l) { self.lay_diagram(s, l, right, &mut d) } else { self.lay_pictures(l, right, &mut d) } {
             d.height = d.words.last().map_or(0.0, |p| p.base + 9.0 * self.u);
@@ -120,6 +120,7 @@ impl Page {
     /// Small words that are not in the file, from a height on. Says where they end.
     pub(super) fn small(&mut self, says: &str, ink: Rgb, x: f64, right: f64, mut y: f64, out: &mut Laid) -> f64 {
         let high = 17.0 * self.u;
+        out.told.push((x, y + high / 2.0, says.into()));
         for (i, mut p) in self.measure(&words(says, Face::Plain, Some(ink)), 12.0 * self.u, right - x, false, x, y, high).into_iter().enumerate() {
             p.base += i as f64 * high;
             y += high;
@@ -160,6 +161,9 @@ impl Page {
         // A line on the border is half outside.
         let (w, h) = (size.0 + 2.0, size.1 + 2.0);
         let fits = ((right - x) / (w * u)).min(1.0);
+        if self.printed && fits < LEAST {
+            return Err("it is too wide for this page".into());
+        }
         let scale = u * fits.max(LEAST);
         out.room = if fits < LEAST { x + w * scale - right } else { 0.0 };
         let moved = if self.slid.0 == l.from { self.slid.1.min(out.room) } else { 0.0 };
@@ -170,6 +174,7 @@ impl Page {
                 Shape::Look(l) => look = *l,
                 Shape::Text { middle, text, face, role } => {
                     let (x, y) = (left + (middle.0 + 1.0) * scale, (middle.1 + 1.0) * scale);
+                    out.told.push((x, y, text.clone()));
                     for mut p in self.measure(&words(text, *face, Some(colours(*role, look).2)), LETTERS * scale, 1e6, false, 0.0, y, 0.0) {
                         p.x = x - p.xs.last().unwrap_or(&0.0) / 2.0;
                         out.words.push(p);

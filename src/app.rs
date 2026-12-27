@@ -77,6 +77,8 @@ pub struct App {
     pub want: Option<f64>,
     /// The view was moved while the cursor was here, and need not show all of a picture.
     calm: Option<usize>,
+    /// Since when it stands there that somebody else has written the page.
+    told: Option<Instant>,
     pub says: String,
     pub quit: bool,
     /// Whether what was searched for is lit.
@@ -135,7 +137,7 @@ const OTHERS: &str = "somebody else has written this file: :w! writes over it, :
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), Editor::new(&text).lines().join("\n").as_str());
-        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
@@ -692,6 +694,11 @@ impl App {
             self.chosen = on.and_then(|on| self.comments.all.iter().position(|c| c.is(&on)));
         }
         news |= self.sent.as_mut().is_some_and(Comments::refresh);
+        // Long enough to read it. Then the row says again where one is and what the keys do.
+        if self.told.is_some_and(|t| t.elapsed() > Duration::from_secs(4)) {
+            (self.told, news) = (None, true);
+            self.says.clear();
+        }
         let quiet = self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() && self.ed.recording().is_none();
         if quiet && self.disk.changed() {
             if self.ed.text() == self.saved {
@@ -700,6 +707,7 @@ impl App {
                         self.follow_page(&text);
                         self.saved = text;
                         self.says = "somebody else has written this page: this is how it is now".into();
+                        self.told = Some(Instant::now());
                     }
                     Err(e) => self.says = e,
                 }
@@ -785,6 +793,10 @@ impl App {
             let from = self.offset(was.0, 0);
             if text.is_empty() || self.page.near(from + was.1, from, from + text.len()) == Some(from + was.1) {
                 return;
+            }
+            // In a table the next word may be none: an empty cell.
+            if matches!(k, Key::Char('w' | 'W')) && text[was.1..].starts_with('|') && self.page.table(from).is_some() && let Some(at) = self.page.near(from + was.1, from, from + text.len()).filter(|at| *at > from + was.1) {
+                return self.go(at);
             }
             // A word ends with its last letter, and not with the marks behind that.
             if matches!(k, Key::Char('e' | 'E')) && let Some(at) = (0..was.1).rev().find(|i| text.is_char_boundary(*i) && self.page.near(from + i, from, from + text.len()) == Some(from + i)).filter(|i| from + i > before) {
@@ -943,7 +955,9 @@ impl App {
             }
             self.ed.key(Key::Char('a'));
         }
-        for c in text.replace("\r\n", "\n").replace('\r', "\n").chars() {
+        self.stay_in_cell();
+        let cell = self.for_cell(text);
+        for c in cell.as_deref().unwrap_or(text).replace("\r\n", "\n").replace('\r', "\n").chars() {
             match c {
                 '\n' => {
                     self.ed.key(Key::Enter);
@@ -1121,7 +1135,7 @@ impl App {
         let stays = matches!(k, "z" | "]" | "[" | "m" | "y" | "Y" | "\"" | ":" | "\x0c" | "\r" | "\t" | "\x1b[Z" | "\x7f") || k.chars().all(|c| c.is_ascii_digit());
         // The keys that close the page are for whoever asked for them.
         let ends = k == "q" || self.locked && self.with.ends.iter().any(|e| e.0 == k);
-        if along || lines || stays || !visual && ends || visual && matches!(k, "i" | "a" | "o") {
+        if along || lines || stays || ends && (!visual || k == "q") || visual && matches!(k, "i" | "a" | "o") {
             return false;
         }
         self.drop_count();
@@ -1225,7 +1239,14 @@ impl App {
             self.asked = None;
         }
         let linkward = std::mem::take(&mut self.at_link);
+        let page = self.disk.path.clone();
+        self.stay_in_cell();
         self.press_key(k, linkward);
+        self.stay_in_cell();
+        // Who comes back stands on the link that led away.
+        if k == "\x7f" && self.disk.path != page {
+            self.at_link = self.link(self.cursor()).is_some();
+        }
         // Who goes elsewhere is no more on the row of the comment.
         if self.chosen.is_some() && self.ask.is_none() && self.chosen == was.0 && (self.cursor() != was.1 || self.ed.mode() != "n") {
             self.chosen = None;
@@ -1234,6 +1255,7 @@ impl App {
 
     fn press_key(&mut self, k: &str, linkward: bool) {
         self.says.clear();
+        self.told = None;
         if let Some(left) = &self.left {
             match k {
                 "y" => {
@@ -1278,7 +1300,9 @@ impl App {
             self.lends = self.with.other.clone();
             return;
         }
-        if idle && k == "q" && (self.locked || self.fixed) && !self.with.ends.iter().any(|e| e.0 == k) {
+        // Also with something selected, as after a drag.
+        let chosen = self.ed.selection().is_some() && waits.is_empty() && self.ed.recording().is_none();
+        if (idle || chosen) && k == "q" && (self.locked || self.fixed) && !self.with.ends.iter().any(|e| e.0 == k) {
             if self.ed.text() == self.saved { self.quit = true } else { self.says = UNSAVED.into() }
             return;
         }
@@ -1299,6 +1323,9 @@ impl App {
         let plain = digits.chars().all(|c| c.is_ascii_digit()) && waits.len() <= digits.len() + 1;
         let g = plain && waits.ends_with('g');
         let half = self.shown() / 2;
+        if mode == "i" && self.type_in_table(k) {
+            return;
+        }
         let rows = match k {
             "j" | "\x1b[B" if moves && plain && (self.by_row || g) => Some(1),
             "k" | "\x1b[A" if moves && plain && (self.by_row || g) => Some(-1),
@@ -1355,6 +1382,7 @@ impl App {
         self.want = None;
         let normal = mode == "n" && waits.chars().all(|c| c.is_ascii_digit()) && self.ed.command_line().is_none();
         let own = match k {
+            "o" | "O" | "C" | "D" | "x" if normal && waits.is_empty() && self.change_table(k) => true,
             "o" | "O" if normal => self.open(k.chars().next().unwrap_or('o')),
             "\r" if mode == "i" => self.enter(),
             "\x7f" if mode == "i" => self.backspace(),
@@ -1477,8 +1505,9 @@ impl App {
             self.says.clear();
         }
         match b {
-            64 => self.scroll(-3),
-            65 => self.scroll(3),
+            // A terminal sends one for each row that the fingers go.
+            64 => self.scroll(-1),
+            65 => self.scroll(1),
             // Two fingers sideways, over something that is wider than the page.
             66 | 67 => {
                 let row = self.page.row_at(y + (self.top * self.size.cell.1 as i64) as f64);

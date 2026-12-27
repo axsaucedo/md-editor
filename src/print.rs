@@ -15,8 +15,10 @@ const WIDEST: usize = 100;
 pub fn pictures(page: &mut Page, text: &str, size: Size, all: bool) -> Result<(), String> {
     let size = Size { cols: size.cols.min(WIDEST), ..size };
     let (wide, high) = (size.cols * size.cell.0, ROWS * size.cell.1);
+    page.printed = true;
     page.show(text, Eye { cursor: 0, insert: false, reads: true }, &[]);
     let rows = (page.height / size.cell.1 as f64).ceil() as usize;
+    let words = page.words(text, size.cell.1 as f64, rows);
     let shown = if all || rows <= MOST + ROWS { rows } else { MOST };
     // Not the numbers of the page printed before, which is still in view. Never 80 as the first byte, or what ph takes for its own.
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_micros() as u32) ^ std::process::id() << 10;
@@ -34,10 +36,8 @@ pub fn pictures(page: &mut Page, text: &str, size: Size, all: bool) -> Result<()
             s += &format!("\x1b_G{head}m={};{part}\x1b\\", !next.is_empty() as u8);
             (head, rest) = (String::new(), next);
         }
-        let row = size.cell.1 as f64;
-        let words: Vec<String> = (0..here).map(|r| page.words(text, top + r as f64 * row, top + (r + 1) as f64 * row)).collect();
         // A command longer than 4 KB may not come through: rather nothing than half.
-        let words = b64(words.join("\n"));
+        let words = b64(words[n * ROWS..n * ROWS + here].join("\n"));
         if words.len() <= 4096 {
             s += &format!("\x1b_ph;{id};{words}\x1b\\");
         }
