@@ -1,130 +1,88 @@
-# Proposed research: a finished page that you edit with Vim's keys
+# Proposed research, second version: the page of `ph view`, edited with Vim
 
-You want to open a Markdown file in the terminal, see the finished page, and edit that page as if it were Vim. There is one view, with no source beside it.
+## What I understood
 
-So far I have only read: our four projects, the documentation of the closest editors, and part of the source of VS Code's editor. I have run none of them for this. What I say about them is what their authors say.
+**You see the page as `ph view` draws it, and you edit that same page. When the cursor comes onto something, its marks appear: on a link its `[...](...)`, on a code block its backticks. It stays styled, so a large title stays large while you edit it. The keys are Vim's, one to one.**
 
-## Something close exists already
+A link, first with the cursor elsewhere and then with the cursor on it:
 
-[edamame](https://github.com/mijowi/edamame) is a Markdown editor for the terminal, written in Rust, with 167 stars and a commit from two days ago. The page stays rendered while you edit, tables are drawn as grids, and it has a Vim mode. **You should try it before we build anything.**
+````text
+  Read the guide before you start.
 
-By its own documentation it differs from what you describe in three ways:
+  Read the [guide](https://example.com/guide) before you start.
+            ^ cursor
+````
 
-- **The line you are on turns back into source.** You see `**bold**` and `[text](address)` there, and the finished page everywhere else.
-- **It has part of Vim.** There is no `.`, no macros, no marks, no named registers and no visual block.
-- **Everything is in the terminal's own letters.** So a heading can be bold and coloured, but not larger.
+A code block, first with the cursor elsewhere and then with the cursor in it:
 
-Our idea is worth building only if those three matter to you in the hand. That is the first thing to find out.
+````text
+  | make test          |
 
-## What the others do
+  | ```sh              |
+  | make test          |
+  |  ^ cursor          |
+  | ```                |
+````
 
-| | What you see where the cursor is | Vim's keys |
+In normal mode you move over the page. With `i` you type into the styled text: letters, deleting, new lines.
+
+It is a project of its own and not a part of `ph view`. edamame does not do this, since it has only one size of letters. The first version has headings, paragraphs, bold, italic, lists, links and code. It has no tables, diagrams or pictures.
+
+## How VS Code's Markdown Editor does it
+
+I read the program that is on your Mac, version 1.134. I have not run it.
+
+- **The file's text is the truth.** Every edit changes that text, and the page is drawn from it again.
+- **The marks appear for the whole paragraph the cursor is in,** and not only for the one link. In a list it is the one item. They are small and grey, and the text keeps its style.
+- **Some things are done so that nothing jumps.** The `##` of a title appears in the left margin, so the title does not move. The lines with the backticks keep their room while they are hidden.
+- **The cursor jumps over hidden marks,** and up and down go by the lines you see.
+
+You wrote that the `[...](...)` appears when you are on the link. So I start with the link alone, and a key in the first trial switches to the whole paragraph, as VS Code has it. I would copy the margin and the kept room as they are.
+
+## Vim, one to one
+
+This fits better than I first thought. If the marks of a thing appear as soon as the cursor is on it, **the cursor never stands on something you cannot see.** So Vim can work on the text of the file with no rules of our own, and Neovim can judge every key.
+
+In four places plain Vim may feel odd on a page:
+
+- **`j` and `k` go by lines of the file.** A paragraph is often one long line there, so `j` jumps over all of it, however many rows you see. For the next row Vim has `gj` and `gk`. Our engine does not have these two yet.
+- **`dd` takes the whole paragraph,** for the same reason.
+- **`w` also stops at the marks,** at `[` and `**`, since to Vim they are text. They appear as you arrive.
+- **One new line does not make a new paragraph in Markdown.** After `o` you type on a line of its own, but without an empty line between them the two flow together once you leave.
+
+## What it is built on
+
+You suggested `engine-2d`, and I had put it aside too quickly. Compared fairly:
+
+| | A small drawer of its own, begun from a copy of `ph view`'s | `engine-2d` |
 |---|---|---|
-| **VS Code's own Markdown Editor**, in the version 1.134 on your Mac | To be seen in the trial. It keeps the source text as the truth, and the page is a view of it | I found none in what I read |
-| **Obsidian**, live preview | The marks appear around the cursor | Yes, and its forum is full of trouble: `j` jumps over tables, and hidden marks surprise people |
-| **Neovim** with `render-markdown.nvim` or `markview.nvim` | The line of the cursor shows its source | All of Vim, since it is Neovim. One size of letters |
-| **mdit** and **markdown-reader**, in the terminal | The whole block turns back into source | None in mdit, a few in the other |
+| Looks like `ph view` | Yes, it is the same drawing | To be built |
+| Bold and links inside a wrapped paragraph | There | Missing: a text has one style, and only for a single line does it say where each letter stands |
+| Movement and light, such as a cursor that glides | To be built | There |
+| Keys, mouse and checking by picture | Partly there | There |
+| From a key to the picture | Not measured. A whole long page takes 65 ms to lay out, so only the changed paragraph may be done again | 7 ms, measured in that project for its own scenes |
+| Size and memory | 1.2 MB, about 55 MB | About 12 MB, 110 to 260 MB |
 
-I think the VS Code editor is the one you mean. It is new this year. To open it: right-click a `.md` file, "Open With...", "Markdown Editor".
+**I would start with the first,** since the hard part here is styled text that wraps, and only that one has it. The second spike tests whether this is right.
 
-Nearly all of them give the same answer to the hard question: near the cursor, show the source. None that I found lets you use Vim on the finished page itself.
+## The spikes
 
-## The hard question: what do Vim's keys mean on a page?
+**1. One page in your hand.** You open it and edit it.
+- **It has** a page with everything of the first version, drawn like `ph view`, with our Vim engine behind it. You move with `h j k l`, `w b`, `0 $`, `gg G` and `gj gk`. You edit with `i a o`, `x`, `dd`, `cw`, `u` and `.`. One key switches the marks between the link alone and the whole paragraph.
+- **It answers** whether this is the thing you mean, and which of the two is better.
+- **It ends the idea** if the text jumps so much when marks appear that you lose your place, in both ways of showing them.
 
-Vim works on lines of text. A page has hidden marks, paragraphs that wrap, and tables. This is what I would try first, and the trial is there to prove it wrong:
+**2. The same paragraph on `engine-2d`.** One wrapped paragraph with bold and a link, and a cursor to type with, beside the same one from spike 1.
+- **It answers** which of the two we build on: how long from a key to the picture, how much memory, how it looks, and what `engine-2d` would have to learn first.
+- **It ends `engine-2d` for this** if a key takes more than 16 ms in more than 5 of 100 cases, or if styled text has to be built around it and not in it. The same 16 ms holds for the other way.
 
-| You press | On the page | Why it is a question |
-|---|---|---|
-| `w`, `l`, `f` | Go over the letters you see. Hidden marks are skipped | Else the cursor stops at places you cannot see |
-| `j`, `k` | One line down as you see it | In the file a paragraph is often one long line, and Vim would jump over all of it |
-| `dd` | Takes the whole heading, list item, table row or paragraph | It is one line in the file, but may be five on the screen |
-| `cw` on a bold word | The new word is bold too | The marks stay, although you cannot see them |
-| `dw` on the only bold word | The word goes, and its empty `****` with it | Else rubbish stays in the file |
-| `ci*` | Changes what is inside the bold | Vim has no such command. It would be ours |
-| `w`, `cw` in a table | Stay in the cell, and the columns fit themselves again | |
-| Visual block | A column as you see it | In the file the columns may not stand in line |
-| `u` | One step of Vim. Marks that appear or hide are never a step | |
+**3. Is it really Vim?** The same keys go into Neovim and into ours, on real Markdown files.
+- **It answers** three things after every key: is the text the same, is the cursor at the same place, and can you see what it stands on?
+- **It ends "one to one"** if the page needs rules of its own after all. Then you get the list of them and decide.
 
-**When do you see the marks?** There are three answers, and I would build all three into the first trial with a key to switch between them:
+Spike 1 comes first and alone, since your hand may change the other two. All of them work on copies in `tmp/`, and the four projects stay as they are. **Nothing has to be downloaded.**
 
-1. **Never.** The page is always finished. Bold is made with a command.
-2. **On the line you are on,** as nearly everyone does it.
-3. **Only while you type.** In normal mode the page is finished, and `i` opens the line you are on.
+## Still open
 
-My guess is the third. Vim already has one mode for moving and one for typing, and the other editors do not use that. The risk is that the text jumps each time you press `i`.
-
-## How it is drawn
-
-| | Real type, as pictures | The terminal's own letters |
-|---|---|---|
-| Looks like | `ph view` | edamame, or Neovim with a plugin |
-| Headings | Truly larger | Bold and coloured |
-| Cursor and selection | We draw them | The terminal does |
-| Works in | Ghostty and kitty, and in ph | Every terminal |
-| Speed | To be measured | Not a worry |
-
-Speed is the risk with pictures. `ph view` was measured at 65 ms to lay out one long page, and 1 to 2 ms to draw a strip of it. For reading that is fine. For typing, 65 ms after each key is too slow, so only the paragraph that changed may be laid out again.
-
-There is a third way on paper, where the terminal itself draws larger letters. Ghostty's [request for it](https://github.com/ghostty-org/ghostty/issues/10333) is still open, so I leave it out.
-
-**I propose pictures.** Letters in the terminal exist already, and the look is what you judge by.
-
-## What we have
-
-- **`rvim`, our Vim engine,** does the keys. It ends as Neovim does in 99.81% of 7,918 cases. It knows lines of text and no page. A host cannot place its cursor yet, and it has no scrolling and no `gq`.
-- **`ph view`** draws the page. It knows where each letter stands on the screen, but only at which line of the file its block starts. An editor needs the exact place in the file for every letter.
-- **`engine-2d`** can draw this too. It is made for things that move, so I would not start there.
-- **`knowledge-base`** already opens pages in the editor you set. This one could be that editor, with no change there.
-
-```mermaid
-flowchart LR
-  K[Your key] --> E[Vim engine]
-  E --> T[Text of the file]
-  T --> P[Finished page]
-  P --> M[Map from letters to places in the file]
-  M --> E
-```
-
-The map is the new part. The rest exists in some form.
-
-**The file stays true** because the text is what we edit, and the page is only a view of it. We never write a file from the page. The check is simple: outside of your change, every byte is the same as before.
-
-## Three spikes
-
-**1. The page in your hand.** This comes first, and you get it to try. One real page, drawn as `ph view` draws it, with a cursor and our engine behind it: moving, `cw`, `dd`, typing, undo, a heading, a list and a table. One key switches between the three answers about the marks. It also measures the time from a key to the new picture. It works on copies in `tmp/` and is thrown away afterwards.
-
-**2. The others, on the same page.** The same ten small tasks in edamame, in Neovim with each plugin, and in VS Code's editor: change a bold word, add a table row, fix a link, move a list item, and so on. I note keys, surprises and pictures. You do as many of them as you like, since the feel is yours to judge.
-
-**3. Can Neovim be the judge?** Take a page, strip its marks, and type the same keys into Neovim on the plain text. What you then see on our page should read the same. If this holds for most commands, we have a judge that is not us. The commands where it fails are the list of things we must decide by hand.
-
-The look has no such judge. For that we keep pictures of pages and compare them, as `ph view` does, and you say when one is right.
-
-Spikes 1 and 2 can run side by side. Spike 3 needs the rules from spike 1.
-
-## How we would know that the idea fails
-
-- **You would rather use edamame or Neovim with a plugin** after a quarter of an hour with each. Then we stop, and perhaps help edamame with its Vim keys.
-- **It feels slow.** The limit I propose is 16 ms from a key to a finished picture in our program, on a long page, in 95 of 100 keys.
-- **The rules do not hold together.** If more than about ten commands need an exception of their own, Vim and the page do not fit, and the source should show on the current line as everyone else does it.
-- **You lose your place** because the page jumps while you edit.
-
-## Downloads that need your yes
-
-| What | From | Size |
-|---|---|---|
-| edamame 0.1.9 for the Mac | its release page on GitHub | 7.3 MB |
-| render-markdown.nvim | GitHub | 0.2 MB |
-| markview.nvim | GitHub | 0.3 MB |
-
-Neovim and VS Code are on your Mac. Spike 1 should need no download, since the packages that `ph view` uses are here already. The two plugins would run in a Neovim with a folder of its own, away from your settings.
-
-edamame is a program by a stranger, so I will not run it in a pane of ph. If the security software on this Mac stopped it and took the terminal along, all your sessions would end.
-
-## Questions for you
-
-1. **Is it VS Code's own "Markdown Editor" that you have in mind,** or an extension, or Typora?
-2. **Which of the three answers about the marks sounds right to you?** The trial has all of them. This only decides which one it starts with, and I would start with "only while you type".
-3. **Is it fine if it works only in Ghostty and kitty?** That is the price of real type. I assume yes.
-4. **Should `j` go down one line as you see it, or one line of the file as Vim does?** I propose as you see it, with `dd` still taking the whole paragraph.
-5. **If edamame turned out to be nearly right, would you want us to stop,** or do you want your own either way?
-6. **May I download the three things above, and where should edamame run?** I propose that you open it yourself in a plain Terminal window, outside of ph. I would prepare the page and the one line to paste.
+1. **Did I get the first paragraph right?** If not, correct that one before anything else.
+2. **Is it fine if it works only in Ghostty and kitty, and in ph inside them?** Real type in a terminal needs pictures, and few terminals show them. I assume yes.
