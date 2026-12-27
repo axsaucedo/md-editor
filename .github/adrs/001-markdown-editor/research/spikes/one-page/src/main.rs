@@ -492,7 +492,7 @@ fn main() {
     };
     let size = Size { cols, rows, cell: (16, 33) };
     let mut a = App::new(file, text, size);
-    let (mut times, mut hidden, mut strips) = (vec![], 0, HashMap::new());
+    let (mut times, mut hidden, mut beside, mut strips) = (vec![], 0, 0, HashMap::new());
     for k in typed(&keys) {
         let t = Instant::now();
         a.key(&k);
@@ -511,8 +511,21 @@ fn main() {
         times.push(t.elapsed().as_secs_f64() * 1000.0);
         let seen = a.page.find(a.cursor()).is_some_and(|c| c.2);
         hidden += !seen as usize;
+        // From the place in the file to the page and back is the same place. Marks in the margin are passed over,
+        // and so are the place behind a line and the spaces before it.
+        let row = a.page.find(a.cursor()).map(|c| (c.0, c.1.x));
+        let back = row.and_then(|(row, x)| a.page.at_row(row, x, a.insert()));
+        let margin = row.and_then(|(row, _)| a.page.at_row(row, 0.0, a.insert())).is_some_and(|text| a.cursor() < text);
+        let (line, byte) = a.ed.cursor();
+        let text = &a.ed.lines()[line - 1];
+        let behind = byte >= text.len() || text[..byte].trim_matches([' ', '>']).is_empty();
+        let off = seen && !margin && !behind && back != Some(a.cursor());
+        beside += off as usize;
+        if off {
+            println!("{k:?} {} {:?} at {} comes back as {back:?} in {:?}", a.ed.mode(), a.ed.cursor(), a.cursor(), a.ed.lines()[line - 1]);
+        }
         if each || !seen {
-            println!("{k:?} {} {:?} {} laid {} in {:.1} ms, {drawn} strips, {:.1} ms{}", a.ed.mode(), a.ed.cursor(), a.ed.unfinished_command(), a.page.anew, laid.as_secs_f64() * 1000.0, times[times.len() - 1], if seen { "" } else { "  HIDDEN" });
+            println!("{k:?} {} {:?} {} laid {} in {:.1} ms, {drawn} strips, {:.1} ms{}", a.ed.mode(), a.ed.cursor(), a.ed.unfinished_command(), a.page.anew, laid.as_secs_f64() * 1000.0, times[times.len() - 1], if seen { String::new() } else { format!("  HIDDEN {:?}", &a.ed.lines()[a.ed.cursor().0.saturating_sub(3)..(a.ed.cursor().0 + 2).min(a.ed.lines().len())]) });
         }
         if a.quit {
             break;
@@ -520,7 +533,7 @@ fn main() {
     }
     times.sort_by(f64::total_cmp);
     let at = |p: f64| times.get(((times.len() as f64 * p) as usize).min(times.len().max(1) - 1)).copied().unwrap_or(0.0);
-    println!("{} keys, half in {:.1} ms, 95 of 100 in {:.1}, the slowest {:.1}; cursor on something hidden {hidden} times; {} {:?} {}", times.len(), at(0.5), at(0.95), at(1.0), a.ed.mode(), a.ed.cursor(), a.says);
+    println!("{} keys, half in {:.1} ms, 95 of 100 in {:.1}, the slowest {:.1}; cursor on something hidden {hidden} times, beside its place {beside} times; {} {:?} {}", times.len(), at(0.5), at(0.95), at(1.0), a.ed.mode(), a.ed.cursor(), a.says);
     if let Some(f) = out {
         let _ = std::fs::write(f, a.ed.text());
     }
