@@ -16,6 +16,7 @@ Accepted on 2026-12-27: "build now nd use the learnings".
 | `src/app.rs` | one open page: cursor, view, comments, links, the row at the bottom |
 | `src/page.rs`, `src/code.rs` | Markdown to a laid out page, and colours for code |
 | `src/picture.rs` | pictures and diagrams, and what is wider than the page |
+| `src/tables.rs` | typing in the cells of a drawn table |
 | `src/print.rs` | a page printed into the terminal |
 | `src/lists.rs` | what goes on by itself in lists, quotes and code |
 | `src/comments.rs`, `src/field.rs` | comments beside the page, in the form of `ph view` |

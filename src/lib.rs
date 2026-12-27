@@ -6,6 +6,7 @@ pub mod comments;
 pub mod disk;
 pub mod field;
 pub mod lists;
+pub mod tables;
 pub mod page;
 pub mod print;
 pub mod screen;

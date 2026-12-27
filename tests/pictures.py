@@ -19,7 +19,7 @@ def high(leads, keys=""):
     """How high the page is: a picture of 120 dots makes it higher than a line of words."""
     (home / "page.md").write_text(f"![a square]({leads})\n")
     p = subprocess.run([program, "-R", home / "page.md", "--keys", "j" + keys, "--trace"], capture_output=True, text=True, timeout=20)
-    return float(next(l for l in reversed(p.stdout.splitlines()) if l.startswith("=")).split("\t")[-1])
+    return float(next(l for l in reversed(p.stdout.splitlines()) if l.startswith("=")).split("\t")[-2])
 
 
 for leads, keys, shown in (("in/a.png", "", True), ("in/a.txt", "", False), ("in/huge.png", "", False), ("in/endless.png", "", False), ("../pictures-far.png", "", False), ("in/link.png", "", False),

@@ -21,21 +21,25 @@ Vim's keys, from our own engine [rustvim](https://github.com/axsaucedo/rustvim).
 |---|---|
 | `j` `k` | go by the rows you see. The row of a comment is one of them |
 | `J` `K` | select line by line, down and up |
-| Enter | begins a comment on the line or on what is selected, and Enter again finishes it. A line can have several. On a link it opens that. If its words do not say where it leads outside, it shows that first and the next Enter opens it. `:/ID` of Joplin opens `ID.md` |
+| Enter | begins a comment on the line or on what is selected, and Enter again finishes it. A line can have several. Pictures and lines with links are commented on the same way |
+| Tab, Shift+Tab | the next and the last link or picture, with a frame around it. Then Enter opens it. If its words do not say where it leads outside, it shows that first and the next Enter opens it. `:/ID` of Joplin opens `ID.md` |
 | on the row of a comment | Enter edits it, `dd` deletes it |
 | Escape in a comment | asks, and a second Escape deletes it. Any other key goes on typing |
 | Backspace | goes back to the page that a link came from |
-| `]l` `[l` | the next and the last link, and Down and Up while you read |
+| `]l` `[l` | the same as Tab and Shift+Tab, and so are Down and Up while you read |
+| `Ctrl-D` `Ctrl-U` | half a window, by height: a tall picture is passed step by step |
 | `]c` `[c` | the next and the last comment |
 | `"+y` `"+p` | the clipboard of the Mac |
-| Tab | in a list while typing: one step in, Shift+Tab one step out |
+| Tab while typing in a list | one step in, Shift+Tab one step out |
+| while typing in a table | Tab or `\|` goes to the next cell, Shift+Tab to the one before, Enter makes a new row, and Enter in an empty last row ends the table |
+| `o` `O` `D` `C` in a table | a new row under or over this one, and delete or change to the end of the cell |
 | Mouse | click on a link, a comment or the box of a task, drag to select, two clicks for a word, three for a line |
 
 A list, a quote or a block of code goes on by itself when you press Enter or `o`, and an empty item ends it.
 
 ## Reading
 
-`md-editor -R notes.md` opens a page to read and comment. `j` and `k` go from paragraph to paragraph, Down and Up from link to link, two clicks on a line comment on it, and `q` closes. All of Vim's keys work from here: what goes sideways or changes something, such as `w` or `dd`, takes you to normal mode, and `i`, `a` or `o` to typing. Escape goes one step back, from typing to normal mode and from there to reading. The marks of Markdown show only while you type. What is not saved stays, and `:w` saves from everywhere. With `-M` in place of `-R` no key changes the page. A table or diagram that is wider than the page moves with the left and right arrow keys or two fingers. What you drag over or copy with `y` is in the clipboard.
+`md-editor -R notes.md` opens a page to read and comment. `j` and `k` go from paragraph to paragraph, Tab from link to link, two clicks on a line comment on it, and `q` closes. All of Vim's keys work from here: what goes sideways or changes something, such as `w` or `dd`, takes you to normal mode, and `i`, `a` or `o` to typing. Escape goes one step back, from typing to normal mode and from there to reading. The marks of Markdown show only while you type. A picture or a diagram has its source above it then, and that stays open for visual mode until you leave it. What is not saved stays, and `:w` saves from everywhere. With `-M` in place of `-R` no key changes the page: `dd` deletes a comment and nothing else, and `--edit "ph edit notes.md"` is what the bottom row then says to who tries. A table or diagram that is wider than the page moves with the left and right arrow keys or two fingers. What you drag over or copy with `y` is in the clipboard.
 
 `md-editor --print notes.md` prints the page into the terminal, and `md-editor` without a file says what else a program can ask for.
 
@@ -52,7 +56,8 @@ Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff
 
 ## What it does not do yet
 
-- Pictures, tables and Mermaid diagrams turn into their text while the cursor is in them. Words in a diagram cannot be searched or selected as drawn.
+- A table has no key for a new column yet. With the head in line 5 it is `:5s/$/ name |/` and `:6s/$/ - |/`.
+- Words in a diagram cannot be searched or selected as drawn.
 - `:d`, `:g`, `Ctrl-A` and `Ctrl-X` are missing, and `Ctrl-O` sometimes lands beside the place where Vim goes. They are being added to rustvim.
 - One page at a time, and no settings.
 

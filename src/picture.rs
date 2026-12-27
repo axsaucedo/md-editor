@@ -15,7 +15,7 @@ const LEAST: f64 = 0.65;
 pub struct Diagram {
     shapes: Vec<Shape>,
     x: f64,
-    y: f64,
+    pub(super) y: f64,
     scale: f64,
 }
 
@@ -62,13 +62,10 @@ impl Page {
     }
 
     /// The pictures of a paragraph that has nothing else, one under the other. Not if one of them is not there.
-    pub(super) fn lay_pictures(&self, l: &Leaf, right: f64, out: &mut Laid) -> bool {
+    pub(super) fn lay_pictures(&mut self, l: &Leaf, right: f64, out: &mut Laid) -> bool {
         let mut y = 0.0;
         for leads in &l.pictures {
-            let data = self.file(leads).and_then(|f| std::fs::read(f).ok());
-            // SAFETY: the data is copied, and there are no options.
-            let image = data.and_then(|b| unsafe { objc2_image_io::CGImageSource::with_data(&CFData::from_bytes(&b), None)?.image_at_index(0, None) });
-            let Some(image) = image else {
+            let Some(image) = self.file(leads).and_then(|f| self.load(f)) else {
                 out.ground.clear();
                 return false;
             };
@@ -81,6 +78,39 @@ impl Page {
         true
     }
 
+    /// A picture from its file, read once as long as that does not change.
+    fn load(&mut self, f: PathBuf) -> Option<CFRetained<CGImage>> {
+        let key = (f.clone(), f.metadata().ok()?.modified().ok()?);
+        if let Some(i) = self.images.get(&key) {
+            return Some(i.clone());
+        }
+        let data = std::fs::read(f).ok()?;
+        // SAFETY: the data is copied, and there are no options.
+        let image = unsafe { objc2_image_io::CGImageSource::with_data(&CFData::from_bytes(&data), None)?.image_at_index(0, None) }?;
+        self.images.insert(key, image.clone());
+        Some(image)
+    }
+
+    /// Under the source that one types in, what it draws.
+    pub(super) fn below(&mut self, s: &str, l: &Leaf, out: &mut Laid) {
+        let mut d = Laid { rows: vec![], ground: vec![], bullet: None, task: false, said: vec![], boxes: vec![], words: vec![], told: vec![], drawn: false, room: 0.0, height: 0.0 };
+        let right = self.right();
+        if !if mermaid(l) { self.lay_diagram(s, l, right, &mut d) } else { self.lay_pictures(l, right, &mut d) } {
+            d.height = d.words.last().map_or(0.0, |p| p.base + 9.0 * self.u);
+        }
+        let y = out.height + 8.0 * self.u;
+        for g in &mut d.ground {
+            match g {
+                Deco::Fill(r, ..) | Deco::Frame(r, ..) | Deco::Image(_, r) => r.y += y,
+                Deco::Diagram(d) => d.y += y,
+            }
+        }
+        d.words.iter_mut().for_each(|p| p.base += y);
+        out.ground.extend(d.ground);
+        out.words.extend(d.words);
+        out.height = y + d.height;
+    }
+
     /// The whole of it is one row of the page.
     fn stands(&self, l: &Leaf, height: f64, out: &mut Laid) {
         out.rows.push(Row { y: 0.0, h: height, x: l.x, from: 0, to: l.to - l.from, pieces: vec![], margin: 0 });
@@ -90,6 +120,7 @@ impl Page {
     /// Small words that are not in the file, from a height on. Says where they end.
     pub(super) fn small(&mut self, says: &str, ink: Rgb, x: f64, right: f64, mut y: f64, out: &mut Laid) -> f64 {
         let high = 17.0 * self.u;
+        out.told.push((x, y + high / 2.0, says.into()));
         for (i, mut p) in self.measure(&words(says, Face::Plain, Some(ink)), 12.0 * self.u, right - x, false, x, y, high).into_iter().enumerate() {
             p.base += i as f64 * high;
             y += high;
@@ -130,6 +161,9 @@ impl Page {
         // A line on the border is half outside.
         let (w, h) = (size.0 + 2.0, size.1 + 2.0);
         let fits = ((right - x) / (w * u)).min(1.0);
+        if self.printed && fits < LEAST {
+            return Err("it is too wide for this page".into());
+        }
         let scale = u * fits.max(LEAST);
         out.room = if fits < LEAST { x + w * scale - right } else { 0.0 };
         let moved = if self.slid.0 == l.from { self.slid.1.min(out.room) } else { 0.0 };
@@ -140,6 +174,7 @@ impl Page {
                 Shape::Look(l) => look = *l,
                 Shape::Text { middle, text, face, role } => {
                     let (x, y) = (left + (middle.0 + 1.0) * scale, (middle.1 + 1.0) * scale);
+                    out.told.push((x, y, text.clone()));
                     for mut p in self.measure(&words(text, *face, Some(colours(*role, look).2)), LETTERS * scale, 1e6, false, 0.0, y, 0.0) {
                         p.x = x - p.xs.last().unwrap_or(&0.0) / 2.0;
                         out.words.push(p);

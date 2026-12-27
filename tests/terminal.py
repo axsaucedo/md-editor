@@ -37,7 +37,7 @@ session("a paste outside of insert mode", "x\n", [("\x1b[200~ab\x1b[201~:w\r", l
 session("a file that changed on the disk", "a\n", [("x", lambda t, b: "[+]" in b), (lambda f: f.write_text("other\n"), lambda t, b: True), (":w\r", lambda t, b: t == "other\n" and "somebody else" in b), (":w!\r", lambda t, b: t == "\n" and "written" in b)])
 session("a new file", None, [("ihello\x1b", lambda t, b: t is None), (":w\r", lambda t, b: t == "hello\n")])
 session(":q does not lose what is not written", "a\n", [("x:q\r", lambda t, b: "not written yet" in b)])
-session("the wheel moves the view and not the cursor", "\n\n".join(f"line {i}" for i in range(80)) + "\n", [("10j", lambda t, b: "11/159" in b), ("\x1b[<65;300;300M", lambda t, b: "11/159" in b), ("\x1b[<65;300;300M" * 20, lambda t, b: "11/159" not in b)])
+session("the wheel moves the view and not the cursor", "\n\n".join(f"line {i}" for i in range(80)) + "\n", [("10j", lambda t, b: "11/159" in b), ("\x1b[<65;300;300M", lambda t, b: "11/159" in b), ("\x1b[<65;300;300M" * 60, lambda t, b: "11/159" not in b)])
 drag = lambda a, b, y=60: f"\x1b[<0;{a};{y}M\x1b[<32;{(a + b) // 2};{y}M\x1b[<32;{b};{y}M\x1b[<0;{b};{y}m"
 words = "one two three four\n\nfive **six** seven\n"
 
@@ -54,19 +54,19 @@ session("a comment is changed and removed", words, [("wviw\rfirst\r", notes_are(
 session("words that are gone and come back keep their comment", words, [("wviw\rx\r", lambda t, b: True), ("dd:w\r", notes_are("p:1: x", "    > two")), ("u:w\r", notes_are("p:1: x", "    > two")), ("]c\r y\r", notes_are("p:1: x y", "    > two"))])
 session("next and back", words, [("viw\ra\r3Gviw\rb\r", lambda t, b: True), ("gg]c", lambda t, b: "3/3" in b), ("]c", lambda t, b: "1/3" in b), ("[c", lambda t, b: "3/3" in b)])
 session("somebody else writes the comments", words, [(lambda f: notes.write_text("hands.md:3: from an agent\n    > six\nother.md:1: elsewhere\n    > text\n"), lambda t, b: True), ("j", lambda t, b: "1 comment" in b), ("ggviw\rmine\r", lambda t, b: "other.md:1: elsewhere\n    > text\n" in said() and "from an agent" in said() and "mine" in said())])
-session("a link opens another page and Backspace comes back", "a [there](other.md#part-two) b\n", [("w\r", lambda t, b: "other.md" in b and "5/7" in b), ("\x7f", lambda t, b: "hands.md" in b and "1/1" in b), ("]l\r", lambda t, b: "other.md" in b)])
+session("a link opens another page and Backspace comes back", "a [there](other.md#part-two) b\n", [("w\r", lambda t, b: "COMMENT" in b and "hands.md" in b), ("\x1b", lambda t, b: True), ("\t\r", lambda t, b: "other.md" in b and "5/7" in b), ("\x7f", lambda t, b: "hands.md" in b and "1/1" in b), ("]l\r", lambda t, b: "other.md" in b)])
 session("a click on a link", "[there](other.md) b\n", [("G$", lambda t, b: True), (click(110, 60), lambda t, b: "other.md" in b)])
-session("links that lead outside, or nowhere", "[a](https://x.y/z) [b](no.md)\n", [("\r", lambda t, b: said(opened) == "" and "once more opens https://x.y/z" in b), ("\r", lambda t, b: said(opened) == "https://x.y/z\n"), ("]l\r", lambda t, b: "there is no no.md" in b)])
-session("asked once more only right after", "[aa](https://x.y/z) b\n", [("\r", lambda t, b: "once more" in b), ("l\r", lambda t, b: said(opened) == ""), ("\r", lambda t, b: said(opened) == "https://x.y/z\n")])
+session("links that lead outside, or nowhere", "[a](https://x.y/z) [b](no.md)\n", [("\t\r", lambda t, b: said(opened) == "" and "once more opens https://x.y/z" in b), ("\r", lambda t, b: said(opened) == "https://x.y/z\n"), ("\t\r", lambda t, b: "there is no no.md" in b)])
+session("asked once more only right after", "[aa](https://x.y/z) b\n", [("\t\r", lambda t, b: "once more" in b), ("l\t\r", lambda t, b: said(opened) == ""), ("\r", lambda t, b: said(opened) == "https://x.y/z\n")])
 session("by mouse it is the same", "[x.y](https://bad.y/z) b\n", [(click(110, 60), lambda t, b: said(opened) == "" and "once more opens https://bad.y/z" in b), (lambda f: time.sleep(0.5), lambda t, b: True), (click(110, 60), lambda t, b: said(opened) == "https://bad.y/z\n")])
-session("words that say where it leads", "<https://x.y/z> <a@b.c>\n", [("\r", lambda t, b: said(opened) == "https://x.y/z\n"), ("]l\r", lambda t, b: "mailto:a@b.c" in said(opened))])
+session("words that say where it leads", "<https://x.y/z> <a@b.c>\n", [("\t\r", lambda t, b: said(opened) == "https://x.y/z\n"), ("\t\r", lambda t, b: "mailto:a@b.c" in said(opened))])
 for leads in ("file:///etc/hosts", "FILE:///etc/hosts", "javascript:alert(1)", "x-apple.systempreferences:a", "ssh://a", "http2:a"):
-    session(f"never opened: {leads}", f"[a]({leads}) b\n", [("\r\r", lambda t, b: said(opened) == "" and ("not opened" in b or "there is no" in b) and "hands.md" in b)])
-session("nor a folder or a program", "[a](/Applications) [b](/bin/ls)\n", [("\r\r", lambda t, b: said(opened) == "" and "not a file" in b), ("]l\r\r", lambda t, b: said(opened) == "" and "not text" in b)])
+    session(f"never opened: {leads}", f"[a]({leads}) b\n", [("\t\r\r", lambda t, b: said(opened) == "" and ("not opened" in b or "there is no" in b) and "hands.md" in b)])
+session("nor a folder or a program", "[a](/Applications) [b](/bin/ls)\n", [("\t\r\r", lambda t, b: said(opened) == "" and "not a file" in b), ("\t\r\r", lambda t, b: said(opened) == "" and "not text" in b)])
 far = here / "tmp/far"
 far.mkdir(exist_ok=True)
 (far / "square.png").write_bytes((here / "tests/looks/square.png").read_bytes())
-session("a file for a viewer is asked about too", "[a](far/square.png) b\n", [("\r", lambda t, b: said(opened) == "" and "once more opens" in b), ("\r", lambda t, b: said(opened).endswith("tmp/far/square.png\n"))])
+session("a file for a viewer is asked about too", "[a](far/square.png) b\n", [("\t\r", lambda t, b: said(opened) == "" and "once more opens" in b), ("\r", lambda t, b: said(opened).endswith("tmp/far/square.png\n"))])
 session("a comment stays with its words when somebody else writes the page", words, [("3Gwviw\rx\r", notes_are("p:3: x", "    > six")), (lambda f: f.write_text("# new\n\n" + words), lambda t, b: True), ("", lambda t, b: "somebody else" in b), ("]c", lambda t, b: "5/5" in b), (":w\r", notes_are("p:5: x", "    > six"))])
 holds = lambda what: lambda t, b: clip.read_text() == what
 session("the clipboard", "one é two\n\nb\n", [('"+yy', holds("one é two\n")), ('w"+yiw', holds("é")), ('viw"*d', holds("é")), ('G"+yl', holds("b")), ("yy", holds("b"))])
@@ -74,6 +74,6 @@ session("words from elsewhere", "a\n", [(lambda f: clip.write_text("x é"), lamb
 session("a page that is not written stays", "[a](other.md) b\n", [("A!\x1b]l\r", lambda t, b: "hands.md" in b and "not written" in b)])
 note = "0123456789abcdef" * 2
 (here / f"tmp/{note}.md").write_text("words\n\n# My **first** note\n")
-session("a link of Joplin's form opens the note, which is called by its title", f"[a](:/{note}) [b](:/{'f' * 32})\n", [("\r", lambda t, b: "My first note" in b and note not in b), ("\x7f", lambda t, b: "hands.md" in b), ("]l\r", lambda t, b: f"there is no {'f' * 32}.md" in b)])
+session("a link of Joplin's form opens the note, which is called by its title", f"[a](:/{note}) [b](:/{'f' * 32})\n", [("\t\r", lambda t, b: "My first note" in b and note not in b), ("\x7f", lambda t, b: "hands.md" in b), ("\t\r", lambda t, b: f"there is no {'f' * 32}.md" in b)])
 print("in a terminal: all good" if not bad else f"in a terminal: {bad} bad")
 raise SystemExit(bad > 0)

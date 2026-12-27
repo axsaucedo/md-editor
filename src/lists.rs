@@ -18,7 +18,7 @@ pub struct Lead<'a> {
     pub words: usize,
 }
 
-fn blanks(s: &str) -> usize {
+pub fn blanks(s: &str) -> usize {
     s.bytes().take_while(|b| *b == b' ' || *b == b'\t').count()
 }
 
@@ -92,11 +92,11 @@ pub fn fence(line: &str) -> Option<&str> {
 }
 
 impl App {
-    fn at(&self) -> (usize, usize) {
+    pub fn at(&self) -> (usize, usize) {
         self.ed.cursor()
     }
 
-    fn line(&self, n: usize) -> &str {
+    pub fn line(&self, n: usize) -> &str {
         n.checked_sub(1).and_then(|i| self.ed.lines().get(i)).map_or("", |l| l)
     }
 
@@ -110,7 +110,7 @@ impl App {
     }
 
     /// Backspace as far as a byte of the line. In the indent one key takes several blanks.
-    fn back_to(&mut self, byte: usize) {
+    pub fn back_to(&mut self, byte: usize) {
         while self.at().1 > byte {
             let was = self.at();
             self.ed.key(Key::Backspace);
@@ -129,7 +129,7 @@ impl App {
     }
 
     /// Type what a new line begins with, but for the indent that Vim gave it.
-    fn begin(&mut self, start: &str) {
+    pub fn begin(&mut self, start: &str) {
         let (n, b) = self.at();
         let has = self.line(n)[..b].to_string();
         match start.strip_prefix(&has) {

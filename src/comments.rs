@@ -248,6 +248,12 @@ impl Comments {
         while !self.text.is_char_boundary(end) || !text.is_char_boundary(now) {
             (end, now) = (end + 1, now + 1);
         }
+        // A line put in before one that begins as it does is a line of its own, and not the middle of that one.
+        let begins = text[..now].rfind('\n').map_or(0, |i| i + 1);
+        let back = now - begins;
+        if end == a && back <= a && begins > a - back && old[a - back..a] == new[begins..now] && (a == back || old[a - back - 1] == b'\n') {
+            (a, end, now) = (a - back, end - back, begins);
+        }
         self.text = text.into();
         for c in self.all.iter_mut().chain(&mut self.draft) {
             let gone = c.from == c.to;
