@@ -183,6 +183,7 @@ fn main() {
     let mut a = App::new(disk, text, size, notes);
     a.marks = marks;
     a.by_row = !lines;
+    a.layers = read;
     a.open_to(read, fixed);
     a.with(with);
     a.show();
@@ -230,7 +231,7 @@ fn main() {
         if each || !seen {
             println!("{k:?} {} {:?} {} laid {} in {:.1} ms, {drawn} strips, {:.1} ms{}", a.ed.mode(), a.ed.cursor(), a.ed.unfinished_command(), a.page.anew, laid.as_secs_f64() * 1000.0, times[times.len() - 1], if seen { String::new() } else { format!("  HIDDEN {:?}", &a.ed.lines()[a.ed.cursor().0.saturating_sub(3)..(a.ed.cursor().0 + 2).min(a.ed.lines().len())]) });
         }
-        if read && a.ed.text() != a.saved && a.locked {
+        if read && a.ed.text() != a.saved {
             println!("changed by key {} {k:?}", times.len());
             read = false;
         }

@@ -74,7 +74,7 @@ impl Page {
     }
 
     /// Small words that are not in the file, from a height on. Says where they end.
-    fn small(&mut self, says: &str, ink: Rgb, x: f64, right: f64, mut y: f64, out: &mut Laid) -> f64 {
+    pub fn small(&mut self, says: &str, ink: Rgb, x: f64, right: f64, mut y: f64, out: &mut Laid) -> f64 {
         let high = 17.0 * self.u;
         for (i, mut p) in self.measure(&words(says, Face::Plain, Some(ink)), 12.0 * self.u, right - x, false, x, y, high).into_iter().enumerate() {
             p.base += i as f64 * high;

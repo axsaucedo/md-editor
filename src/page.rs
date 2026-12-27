@@ -933,7 +933,8 @@ impl Page {
     }
 
     /// The columns share the width as in ph view: each wants its longest cell and needs its longest word, and what
-    /// is left after the needs goes to each by how much more it wants.
+    /// is left after the needs goes to each by how much more it wants. If the needs are more than there is, the table
+    /// is wider than the page and moves sideways.
     fn lay_table(&mut self, s: &str, l: &Leaf, r: &Read, right: f64, out: &mut Laid) {
         let (u, n) = (self.u, l.align.len().max(1));
         let (high, size) = (21.0 * u, |row: usize| if row == 0 { 12.0 } else { 14.0 } * u);
@@ -958,19 +959,17 @@ impl Page {
                 }
             }
         }
-        let room = right - l.x - 2.0 * pad * n as f64;
-        need.iter_mut().zip(&want).for_each(|(a, w)| *a = a.min(room / 3.0).min(*w));
-        // The needs may be more than there is: then the longest give way, and break their words.
-        let (mut left, mut sorted) = (room, need.clone());
-        sorted.sort_by(f64::total_cmp);
-        for (i, a) in sorted.iter().enumerate() {
-            let share = left / (n - i) as f64;
-            if *a > share {
-                need.iter_mut().for_each(|a| *a = a.min(share));
-                break;
-            }
-            left -= a;
+        let mut room = right - l.x - 2.0 * pad * n as f64;
+        // A word that is longer than half the page is broken, as an address.
+        need.iter_mut().zip(&want).for_each(|(a, w)| *a = a.min(room / 2.0).min(*w));
+        if need.iter().sum::<f64>() > room {
+            // Then each has room for a few words too.
+            need.iter_mut().zip(&want).for_each(|(a, w)| *a = a.max(w.min(130.0 * u)));
+            out.room = need.iter().sum::<f64>() - room;
+            room += out.room;
         }
+        let left = l.x - if self.slid.0 == l.from { self.slid.1.min(out.room) } else { 0.0 };
+        let right = right + out.room - (l.x - left);
         let (needs, wants): (f64, f64) = (need.iter().sum(), want.iter().sum());
         let widths: Vec<f64> = if wants <= room {
             want.iter().map(|w| w + (room - wants) * if wants > 0.0 { w / wants } else { 1.0 / n as f64 }).collect()
@@ -984,10 +983,10 @@ impl Page {
             at += line.len() + 1;
             // The line of dashes under the head has a place, and no height.
             let Some(row) = (if k == 0 { l.cells.first() } else { l.cells.get(k - 1) }).filter(|_| k != 1) else {
-                out.rows.push(Row { y, h: 0.0, x: l.x + pad, from, to, pieces: vec![], margin: 0 });
+                out.rows.push(Row { y, h: 0.0, x: left + pad, from, to, pieces: vec![], margin: 0 });
                 continue;
             };
-            let (i, first, mut x) = (k.saturating_sub(1), out.rows.len(), l.x);
+            let (i, first, mut x) = (k.saturating_sub(1), out.rows.len(), left);
             for (c, range) in row.iter().enumerate().take(n) {
                 let pieces = self.measure(&cell(i, *range), size(i), widths[c] + u, false, x + pad, y + 8.0 * u, high);
                 for (j, mut p) in pieces.into_iter().enumerate() {
@@ -1008,10 +1007,10 @@ impl Page {
                 x += widths[c] + 2.0 * pad;
             }
             if out.rows.len() == first {
-                out.rows.push(Row { y: y + 8.0 * u, h: high, x: l.x + pad, from, to, pieces: vec![], margin: 0 });
+                out.rows.push(Row { y: y + 8.0 * u, h: high, x: left + pad, from, to, pieces: vec![], margin: 0 });
             }
             let end = y + (out.rows.len() - first) as f64 * high + 16.0 * u;
-            let ground = Rect { x: l.x, y, w: right - l.x, h: end - y };
+            let ground = Rect { x: left, y, w: right - left, h: end - y };
             if i == 0 {
                 out.ground.push(Deco::Fill(ground, (23, 17, 40), 9.0 * u));
             } else {
@@ -1022,7 +1021,10 @@ impl Page {
             }
             y = end;
         }
-        out.ground.push(Deco::Frame(Rect { x: l.x, y: 0.0, w: right - l.x, h: y }, LINE, 9.0 * u));
+        out.ground.push(Deco::Frame(Rect { x: left, y: 0.0, w: right - left, h: y }, LINE, 9.0 * u));
+        if out.room > 0.0 {
+            y = self.small("wider than the page: the left and right arrow keys move it", DIM, l.x, self.right(), y + 4.0 * u, out);
+        }
         out.height = y;
     }
 
@@ -1338,11 +1340,22 @@ impl Page {
         let mut rows = self.rows().filter(|(p, r)| p.from + r.to >= from && p.from + r.from <= to).map(|(p, r)| (p.y + r.y, p.y + r.y + r.h));
         let (y, first) = rows.next()?;
         let end = rows.next_back().map_or(first, |r| r.1);
-        // Beside a picture is only the line at the left, so that it keeps its colours.
-        if self.drawn(from) {
-            return Some(Rect { x: 14.0 * self.u, y, w: 3.0 * self.u, h: end - y });
-        }
         Some(Rect { x: 14.0 * self.u, y, w: self.right() - 2.0 * self.u, h: end - y })
+    }
+
+    /// The mark at the far left that says where one is. In code of one line it is as high as the box of that.
+    pub fn mark(&self, from: usize, to: usize) -> Option<Rect> {
+        let r = self.band(from, to)?;
+        let p = self.placed.iter().rfind(|p| p.from <= from)?;
+        let one = matches!(p.kind, Kind::Code { fenced, closed } if p.laid.rows.len() == 1 + fenced as usize + closed as usize);
+        let ground = p.laid.ground.iter().find_map(|d| if let Deco::Fill(g, ..) = d { Some(*g) } else { None }).filter(|_| one);
+        let (y, h) = ground.map_or((r.y, r.h), |g| (p.y + g.y, g.h));
+        Some(Rect { x: r.x, y, w: 3.0 * self.u, h })
+    }
+
+    /// Whether what is at a place is wider than the page.
+    pub fn wide(&self, at: usize) -> bool {
+        self.placed.iter().rfind(|p| p.from <= at).is_some_and(|p| p.laid.room > 0.0)
     }
 
     /// Where a part of the file is shown.
@@ -1436,10 +1449,7 @@ impl Page {
             }
         }
         if let Some(r) = band {
-            CGContext::set_alpha(Some(&ctx), 0.5);
-            fill(*r, PICKED, 0.0);
-            CGContext::set_alpha(Some(&ctx), 1.0);
-            fill(Rect { w: 3.0 * self.u, ..*r }, lead()[0], 0.0);
+            fill(*r, lead()[0], 1.5 * self.u);
         }
         for (r, on) in notes {
             CGContext::set_alpha(Some(&ctx), if *on { 0.34 } else { 0.18 });

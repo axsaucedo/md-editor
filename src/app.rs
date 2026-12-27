@@ -31,8 +31,8 @@ pub struct App {
     pub saved: String,
     /// Only to read: the keys go over the page, and none of them changes it.
     pub locked: bool,
-    /// It was opened to read, so Escape goes back to that.
-    pub reader: bool,
+    /// From normal mode Escape goes back to reading. Not where the tests ask for Vim alone.
+    pub layers: bool,
     /// Only to read, and i does not change that.
     pub fixed: bool,
     pub with: With,
@@ -123,10 +123,10 @@ const OTHERS: &str = "somebody else has written this file: :w! writes over it, :
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), Editor::new(&text).lines().join("\n").as_str());
-        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, reader: false, fixed: false, word: false, eats: 0, guard: None, clip: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, marks: Marks::One, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, ask: None, aside: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, word: false, eats: 0, guard: None, clip: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, marks: Marks::One, along: None, by_row: true, want: None, says: String::new(), quit: false, lit: false, comments, chosen: None, ask: None, aside: None, foot: (String::new(), None), back: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
-        (a.locked, a.reader, a.fixed) = (code, code, code);
+        (a.locked, a.fixed) = (code, code);
         a.resize(size);
         a
     }
@@ -135,7 +135,7 @@ impl App {
     pub fn open_to(&mut self, read: bool, fixed: bool) {
         self.how = (read, fixed);
         if self.page.code.is_none() {
-            (self.locked, self.reader, self.fixed) = (read, read, fixed);
+            (self.locked, self.fixed) = (read, fixed);
         }
     }
 
@@ -257,7 +257,7 @@ impl App {
         }
         let cursor = self.page.find(self.cursor()).map(|c| (c.1, !self.insert())).filter(|_| self.ed.command_line().is_none());
         let line = self.locked && !self.word && self.ed.selection().is_none();
-        let band = line.then(|| self.stop()).and_then(|(from, to)| self.page.band(from, to));
+        let band = line.then(|| self.stop()).and_then(|(from, to)| self.page.mark(from, to));
         Over { bare: false, band, picked: self.picked(), found: self.found(), notes, cursor: cursor.filter(|_| !line) }
     }
 
@@ -469,12 +469,12 @@ impl App {
         let new = App::new(disk, text, self.size, self.notes.clone());
         let was = std::mem::replace(self, new);
         (self.marks, self.by_row, self.back) = (was.marks, was.by_row, was.back);
-        self.how = was.how;
+        (self.how, self.layers) = (was.how, was.layers);
         self.with(was.with);
         if was.page.code.is_some() {
             self.open_to(was.how.0, was.how.1);
         } else if self.page.code.is_none() {
-            (self.locked, self.reader, self.fixed) = (was.locked, was.reader, was.fixed);
+            (self.locked, self.fixed) = (was.locked, was.fixed);
         }
         self.watch(was.guard);
         true
@@ -810,13 +810,12 @@ impl App {
 
     // ---- a page that is locked ----
 
-    /// Back to reading, in the same place.
+    /// Back to reading, in the same place. What is not written yet stays, and one reads it as it is now.
     pub fn lock(&mut self) {
+        (self.locked, self.word) = (true, false);
         if self.ed.text() != self.saved {
-            self.says = "not written yet: :w writes, then Escape goes back to reading".into();
-            return;
+            self.says = "not written yet: :w writes".into();
         }
-        (self.locked, self.reader, self.word) = (true, true, false);
     }
 
     /// Up or down by paragraphs, titles, items and lines of code. In one that is longer than the view it goes on first.
@@ -878,7 +877,7 @@ impl App {
         self.eats = 0;
         if let Some(c) = self.ed.command_line() {
             let what = c.trim_start_matches(':').trim();
-            let fine = what.chars().all(|c| c.is_ascii_digit() || c == '$') || matches!(what, "q" | "q!" | "e" | "e!" | "noh" | "nohlsearch");
+            let fine = what.chars().all(|c| c.is_ascii_digit() || c == '$') || matches!(what, "q" | "q!" | "e" | "e!" | "noh" | "nohlsearch") || !self.fixed && matches!(what, "w" | "w!" | "wq" | "x");
             if k == "\r" && c.starts_with(':') && !fine {
                 self.ed.key(Key::Esc);
                 self.says = LOCKED.into();
@@ -912,6 +911,7 @@ impl App {
         let visual = self.ed.selection().is_some();
         let count = waits.parse::<i64>().unwrap_or(1);
         let at = self.cursor();
+        let unsaved = self.ed.text() != self.saved;
         let mut end = || {
             if !waits.is_empty() {
                 self.ed.key(Key::Char('g'));
@@ -921,6 +921,10 @@ impl App {
         match k {
             "\r" if visual => self.ask(),
             _ if !visual && waits.is_empty() && !(k == "n" && self.lit) && self.with.ends.iter().any(|e| e.0 == k) => {
+                if unsaved {
+                    self.says = "not written yet: :w writes".into();
+                    return true;
+                }
                 self.ended = Some(format!("{k} {}", self.ed.cursor().0));
                 self.quit = true;
             }
@@ -949,6 +953,10 @@ impl App {
                 }
             }
             "\x1b[C" | "\x1b[D" if !visual && self.page.slide(at, if k == "\x1b[C" { 0.3 } else { -0.3 }) => end(),
+            "q" if !visual && unsaved => {
+                end();
+                self.says = "not written yet: :w writes, :q! closes without".into();
+            }
             "q" if !visual => self.quit = true,
             "\x7f" if !visual => {
                 end();
@@ -1009,10 +1017,15 @@ impl App {
         if self.ask.is_some() {
             return self.answer(k);
         }
+        // Escape and a letter in one go are two keys, as in Vim.
+        if let Some(rest) = k.strip_prefix('\x1b').filter(|r| r.chars().count() == 1) {
+            self.key("\x1b");
+            return self.key(rest);
+        }
         if self.locked && self.read(k) {
             return;
         }
-        if k == "\x1b" && self.reader && !self.locked && self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() {
+        if k == "\x1b" && self.layers && !self.locked && self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() {
             return self.lock();
         }
         let mode = self.ed.mode();
@@ -1168,7 +1181,7 @@ impl App {
                 let text = self.ed.text();
                 match self.disk.save(&text) {
                     Ok(()) => {
-                        self.says = if self.reader { "written. Escape goes back to reading" } else { "written" }.into();
+                        self.says = "written".into();
                         self.saved = text;
                         // Its lines may have other numbers by now.
                         if let Err(e) = self.comments.write() {
@@ -1205,6 +1218,13 @@ impl App {
         match b {
             64 => self.scroll(-3),
             65 => self.scroll(3),
+            // Two fingers sideways, over something that is wider than the page.
+            66 | 67 => {
+                let row = self.page.row_at(y + (self.top * self.size.cell.1 as i64) as f64);
+                if let Some(at) = self.page.at_row(row, 0.0, false) {
+                    self.page.slide(at, if b == 67 { 0.04 } else { -0.04 });
+                }
+            }
             0 if press && self.ask.is_some() => {
                 let (down, number) = (y + (self.top * self.size.cell.1 as i64) as f64, self.on().unwrap_or(0));
                 if self.page.box_of(|i, r| i == number && down >= r.y && down < r.y + r.h).is_some()
@@ -1326,6 +1346,7 @@ impl App {
                 _ if self.ask.as_ref().is_some_and(|a| a.was.is_some()) => "Enter keeps it   alt+Enter new line   Ctrl-U Enter removes it   Esc leaves   ".into(),
                 _ if self.ask.is_some() => "Enter keeps it   alt+Enter new line   Esc leaves   ".into(),
                 _ if self.ed.selection().is_some() => "Enter comments   ".into(),
+                _ if self.locked && self.page.wide(self.cursor()) => "← → move it   ".into(),
                 _ if link.is_some() => format!("Enter opens {}   ", link.unwrap_or_default().chars().take(self.size.cols / 3).collect::<String>()),
                 _ if on.is_some() => format!("{}   comment {} of {all_of}   ", "Enter changes", on.unwrap_or(0) + 1),
                 _ if !self.back.is_empty() => "Backspace goes back   ".into(),
