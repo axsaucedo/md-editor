@@ -1423,6 +1423,25 @@ impl Page {
         Some(Rect { x: 14.0 * self.u, w: 3.0 * self.u, ..r })
     }
 
+    /// The commands of the block for a shell that a place is in, as they are written. Not of one that is not closed: more may follow.
+    pub fn shell(&self, s: &str, at: usize) -> Option<String> {
+        let p = self.placed.iter().rfind(|p| p.from <= at)?;
+        let Kind::Code { fenced: true, closed: true } = p.kind else { return None };
+        let block = s.get(p.from..)?;
+        let mut lines = block.lines();
+        let open = lines.next()?;
+        let mark = open.trim_start_matches([' ', '>']);
+        let fence: String = mark.chars().take_while(|c| *c == mark.chars().next().unwrap_or(' ')).collect();
+        if !["sh", "bash", "zsh", "shell"].contains(&mark[fence.len()..].split_whitespace().next()?) {
+            return None;
+        }
+        // In a list the block is set in, and that is not part of the command.
+        let inset = p.from - line_start(s, p.from) + open.len() - mark.len();
+        let ends = |l: &str| l.trim_start_matches([' ', '>']).trim_end().strip_prefix(&fence).is_some_and(|r| r.chars().all(|c| fence.starts_with(c)));
+        let all: Vec<&str> = lines.take_while(|l| !ends(l)).map(|l| l.get(l.bytes().take(inset).take_while(|b| b" >".contains(b)).count()..).unwrap_or(l)).collect();
+        Some(all.join("\n")).filter(|c| !c.trim().is_empty())
+    }
+
     /// Whether what is at a place is wider than the page.
     pub fn wide(&self, at: usize) -> bool {
         self.placed.iter().rfind(|p| p.from <= at).is_some_and(|p| p.laid.room > 0.0)
