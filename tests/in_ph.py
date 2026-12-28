@@ -47,11 +47,16 @@ try:
         if sock.exists():
             break
         time.sleep(0.1)
+    # The number of its protocol, which it says to a window that speaks another.
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect(str(sock))
+        window(b"J", json.dumps({"op": "ui", "cols": 80, "rows": 24, "v": 0}).encode())
+        speaks = json.loads(s.recv(1 << 16)[5:])["v"]
     for name, moved in (("still", 0), ("with a hand that shakes", 8)):
         s = socket.socket(socket.AF_UNIX)
         s.connect(str(sock))
         facts = {"fg": "", "bg": "", "cursor": "", "palette": [], "cell_w": wide, "cell_h": high}
-        window(b"J", json.dumps({"op": "ui", "cols": 130, "rows": 50, "pane": "", "ascii": False, "kitty": True, "shader": False, "other_shader": False, "pictures": True, "tty": "", "hint": None, "cwd": str(folder), "facts": facts, "v": 4}).encode())
+        window(b"J", json.dumps({"op": "ui", "cols": 130, "rows": 50, "pane": "", "ascii": False, "kitty": True, "shader": False, "other_shader": False, "pictures": True, "tty": "", "hint": None, "cwd": str(folder), "facts": facts, "v": speaks}).encode())
         rest(1)
         run("new", "-n", "page", here / "target/release/md-editor", "-M", folder / "one.md")
         rest(2)
