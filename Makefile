@@ -1,15 +1,18 @@
-# md-editor: make, make run FILE=..., make test. Nothing here is downloaded, and only make install writes outside of this folder.
+# md-editor: make setup once, then make run FILE=..., make test. Only make setup downloads, and only make install writes outside of this folder.
 HERE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
-VIM := rustvim
-VIM_AT := f44fed1
-MERMAID := micro-mermaid
-MERMAID_AT := 6c1dd1e
+VIM := $(HERE)/tmp/from/rustvim
+VIM_FROM := https://github.com/axsaucedo/rustvim.git
+VIM_AT := f44fed1c8a649e25dbd9d636266ee642d18f3975
+MERMAID := $(HERE)/tmp/from/micro-mermaid
+MERMAID_FROM := https://github.com/axsaucedo/micro-mermaid.git
+MERMAID_AT := 6c1dd1eb11f80bf94c7b45e5b3bb5ee117eb0f74
 BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 TRY := $(HERE)/tmp/try
 
-.PHONY: help build run try try-read test lint neovim speed install clean
+.PHONY: help setup build run try try-read test lint neovim speed install clean
 help:
+	@echo "make setup               once: fetch our two engines and the crates"
 	@echo "make run FILE=page.md    edit a file"
 	@echo "make try                 try it on a copy of a sample, PAGE=page.md for a copy of another one"
 	@echo "make try-read            the same, opened to read and comment: i edits, Escape goes back"
@@ -20,14 +23,21 @@ help:
 	@echo "make speed               from a key to the finished screen"
 	@echo "make install             put md-editor into ~/.local/bin"
 
+# Only the one commit of each. Whoever has the repositories already names them: make VIM=... MERMAID=...
+fetched = [ -e $(1) ] || { echo "fetching $(2)"; git init -q $(1) && git -C $(1) fetch -q --depth 1 $(2) $(3) && git -C $(1) update-ref HEAD FETCH_HEAD || { rm -rf $(1); exit 1; }; }
+setup: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
+	@cargo fetch --locked --manifest-path $(HERE)/Cargo.toml
+
 # Our Vim engine as it was at this commit.
 $(HERE)/tmp/engine/Cargo.toml: $(HERE)/Makefile
 	@rm -rf $(HERE)/tmp/engine && mkdir -p $(HERE)/tmp
+	@$(call fetched,$(VIM),$(VIM_FROM),$(VIM_AT))
 	@git -C $(VIM) archive $(VIM_AT) engine | tar -x -m -C $(HERE)/tmp
 
 # Our engine for diagrams, as it was at this commit.
 $(HERE)/tmp/micro-mermaid/Cargo.toml: $(HERE)/Makefile
 	@rm -rf $(HERE)/tmp/micro-mermaid && mkdir -p $(HERE)/tmp
+	@$(call fetched,$(MERMAID),$(MERMAID_FROM),$(MERMAID_AT))
 	@git -C $(MERMAID) archive --prefix=micro-mermaid/ $(MERMAID_AT) | tar -x -m -C $(HERE)/tmp
 
 build: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
