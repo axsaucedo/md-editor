@@ -22,6 +22,10 @@ pub struct With {
     pub ends: Vec<(String, String)>,
     /// What Tab runs in place of the page.
     pub other: Option<String>,
+    /// What the last row says of that, in place of "Tab switches".
+    pub switches: Option<String>,
+    /// The key by which the program itself closes the page, and a word for it, in place of "q closes". Then q does nothing.
+    pub closes: Option<(String, String)>,
     /// What changes the page, for one that is only to read: a command, as it is said to the person.
     pub edit: Option<String>,
 }
@@ -863,12 +867,17 @@ impl App {
         let edit = self.with.edit.as_deref().unwrap_or_default();
         let command: Vec<&str> = edit.split(' ').take_while(|w| !w.contains('/')).collect();
         let name = edit.rsplit_once('/').map_or("", |p| p.1).trim_end_matches(['\'', '"']);
-        let brief = "only to read   q closes".to_string();
-        [self.only_to_read(), if edit.is_empty() { brief.clone() } else { format!("only to read: {}   q closes", [&command[..], &[name]].concat().join(" ").trim()) }, brief]
+        let brief = format!("only to read   {}", self.way_out());
+        [self.only_to_read(), if edit.is_empty() { brief.clone() } else { format!("only to read: {}   {}", [&command[..], &[name]].concat().join(" ").trim(), self.way_out()) }, brief]
+    }
+
+    /// How one leaves the page, as the last row says it.
+    fn way_out(&self) -> String {
+        self.with.closes.as_ref().map_or("q closes".into(), |(k, w)| format!("{k} {w}"))
     }
 
     fn only_to_read(&self) -> String {
-        self.with.edit.as_ref().map_or(FIXED.into(), |e| format!("only to read here: {e} changes it")) + "   q closes"
+        self.with.edit.as_ref().map_or(FIXED.into(), |e| format!("only to read here: {e} changes it")) + "   " + &self.way_out()
     }
 
     /// Whether the cursor is on a letter that is on the page, or on a line that has none.
@@ -1387,7 +1396,7 @@ impl App {
         }
         if free && k == "\x03" {
             self.eats = 0;
-            self.says = if self.locked || self.fixed { "q closes" } else { ":q closes" }.into();
+            self.says = if self.locked || self.fixed || self.with.closes.is_some() { self.way_out() } else { ":q closes".into() };
             return;
         }
         if self.on_comment(k) || self.fixed && self.refuse(k) {
@@ -1410,7 +1419,7 @@ impl App {
         // Also with something selected, as after a drag.
         let chosen = self.ed.selection().is_some() && waits.is_empty() && self.ed.recording().is_none();
         if (idle || chosen) && k == "q" && (self.locked || self.fixed) && !self.with.ends.iter().any(|e| e.0 == k) {
-            self.quit = !self.unsaved();
+            self.quit = self.with.closes.is_none() && !self.unsaved();
             return;
         }
         if idle && matches!(k, "\x0f" | "\x1b[i") {
@@ -1755,7 +1764,11 @@ impl App {
             // How far down the cursor is, as Vim's ruler says it.
             let (n, all) = (self.ed.cursor().0, self.ed.lines().len());
             let link = self.link(self.cursor()).filter(|_| self.ed.mode() == "n");
-            let tab = if self.with.other.is_some() { "Down" } else { "Tab" };
+            let tab = match (&self.with.other, self.locked) {
+                (None, _) => "Tab",
+                (_, true) => "Down",
+                _ => "]l",
+            };
             let (on, all_of) = (self.comment(), self.comments.all.len());
             let few = match all_of {
                 _ if self.ed.selection().is_some() => "Enter comments   ".into(),
@@ -1776,8 +1789,8 @@ impl App {
                 Some(_) => "Enter finishes it   alt+Enter new line   Escape deletes it".into(),
                 None if self.locked => {
                     let ends: String = self.with.ends.iter().map(|(k, w)| format!("{k} {w}   ")).collect();
-                    let other = if self.with.other.is_some() { "Tab switches   " } else { "" };
-                    format!("{few}{ends}{other}{}q closes   {n}/{all}", if self.fixed { "" } else { "i types   " })
+                    let other = self.with.other.as_ref().map_or(String::new(), |_| format!("{}   ", self.with.switches.as_deref().unwrap_or("Tab switches")));
+                    format!("{few}{ends}{other}{}{}   {n}/{all}", if self.fixed { "" } else { "i types   " }, self.way_out())
                 }
                 None if self.insert() => format!("Escape ends typing   {n}/{all}"),
                 None => format!("{few}{}   {n}/{all}", if self.ed.selection().is_some() { "Escape lets go" } else { "Escape goes back to reading" }),

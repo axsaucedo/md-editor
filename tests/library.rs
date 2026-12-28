@@ -55,3 +55,34 @@ fn a_page_in_another_program() {
     (0..100).for_each(|_| drop(std::hint::black_box(r.picture(0, 29))));
     println!("a screen of 80 by 29 in {:.2} ms", start.elapsed().as_secs_f64() * 10.0);
 }
+
+/// The program closes the page by a key of its own, and has a word of its own for Tab.
+#[test]
+fn a_program_with_keys_of_its_own() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/library-keys");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = dir.join("one.md");
+    std::fs::write(&page, "[there](two.md) and words\n\nsecond\n").unwrap();
+    std::fs::write(dir.join("two.md"), "# Two\n").unwrap();
+    let own = With { closes: Some(("Backspace".into(), "back".into())), other: Some("x".into()), switches: Some("Tab yes, no, parts".into()), ..With::default() };
+    let open = |with: With| Reader::open(page.clone(), None, 1, Size { cols: 140, rows: 30, cell: (16, 33) }, with).unwrap();
+
+    let mut r = open(own.clone());
+    let row = r.foot().0.to_string();
+    assert!(row.contains("Down, then Enter opens two.md") && row.contains("Tab yes, no, parts   Backspace back") && !row.contains("closes"), "{row}");
+    for k in ["q", "V", "q", "\x1b", "d", "q", "\x03", "q"] {
+        assert!(!r.key(k), "{k:?} closes it: {}", r.foot().0);
+    }
+    // In normal mode Down goes a line down, and ]l to the link.
+    let mut r = open(own);
+    r.key("l");
+    assert!(r.foot().0.contains("]l, then Enter opens two.md"), "{}", r.foot().0);
+    ["]", "l", "\r"].iter().for_each(|k| assert!(!r.key(k)));
+    assert!(r.foot().0.contains("two.md") && r.foot().0.contains("1/1"), "{}", r.foot().0);
+
+    // Without them it is as ever.
+    let mut r = open(With { other: Some("x".into()), ..With::default() });
+    assert!(r.foot().0.contains("Tab switches   q closes"), "{}", r.foot().0);
+    assert!(r.key("q"));
+}
