@@ -908,7 +908,8 @@ impl App {
     /// Something for another program. Where it leads stands in the last row as soon as one is on the link.
     fn outside(&mut self, what: &str) {
         let with = std::env::var("PH_VIEW_OPEN").unwrap_or("open".into());
-        let ok = std::process::Command::new(&with).arg(what).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+        // Not from the folder of the page: "open" may take a file there that has the name of the address.
+        let ok = std::process::Command::new(&with).arg(what).current_dir("/").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
         self.says = match ok {
             Ok(_) => format!("opened {what}"),
             Err(e) => format!("cannot run {with}: {e}"),
