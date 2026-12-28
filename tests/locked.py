@@ -77,7 +77,12 @@ def session(name, text, steps, kind=".md", how="-R"):
     p = Pane(how, f)
     for typed, look in steps:
         foot = p.type(typed)
-        if not look(f.read_text(), foot):
+        # A busy Mac draws later.
+        for _ in range(40):
+            if look(f.read_text(), foot):
+                break
+            foot = p.type("", 0.3)
+        else:
             bad += 1
             print(f"{name}: not after {typed!r}: {foot!r} {f.read_text()!r} {said()}")
     p.close()
