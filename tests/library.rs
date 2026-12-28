@@ -2,6 +2,11 @@
 use md_editor::{Reader, Size, With};
 use std::path::PathBuf;
 
+/// The last row without its colours.
+fn words(r: &Reader) -> String {
+    r.foot().0.split('\x1b').enumerate().map(|(i, p)| if i == 0 { p } else { p.split_once('m').map_or("", |p| p.1) }).collect()
+}
+
 #[test]
 fn a_page_in_another_program() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/library");
@@ -24,10 +29,10 @@ fn a_page_in_another_program() {
     let was = r.sign(0, 29);
     r.mouse(0, 130.0, 60.0, true);
     r.mouse(0, 130.0, 60.0, false);
-    assert!(r.foot().0.contains("two.md"), "{}", r.foot().0);
+    assert!(words(&r).contains("two.md"), "{}", words(&r));
     assert_ne!(was, r.sign(0, 29));
     r.key("\x7f");
-    assert!(r.foot().0.contains("one.md"), "{}", r.foot().0);
+    assert!(words(&r).contains("one.md"), "{}", words(&r));
 
     // To a line, and whether a key is the board's own.
     r.go(3);
@@ -69,20 +74,20 @@ fn a_program_with_keys_of_its_own() {
     let open = |with: With| Reader::open(page.clone(), None, 1, Size { cols: 140, rows: 30, cell: (16, 33) }, with).unwrap();
 
     let mut r = open(own.clone());
-    let row = r.foot().0.to_string();
+    let row = words(&r);
     assert!(row.contains("Down, then Enter opens two.md") && row.contains("Tab yes, no, parts   Backspace back") && !row.contains("closes"), "{row}");
     for k in ["q", "V", "q", "\x1b", "d", "q", "\x03", "q"] {
-        assert!(!r.key(k), "{k:?} closes it: {}", r.foot().0);
+        assert!(!r.key(k), "{k:?} closes it: {}", words(&r));
     }
     // In normal mode Down goes a line down, and ]l to the link.
     let mut r = open(own);
     r.key("l");
-    assert!(r.foot().0.contains("]l, then Enter opens two.md"), "{}", r.foot().0);
+    assert!(words(&r).contains("]l, then Enter opens two.md"), "{}", words(&r));
     ["]", "l", "\r"].iter().for_each(|k| assert!(!r.key(k)));
-    assert!(r.foot().0.contains("two.md") && r.foot().0.contains("1/1"), "{}", r.foot().0);
+    assert!(words(&r).contains("two.md") && words(&r).contains("1/1"), "{}", words(&r));
 
     // Without them it is as ever.
     let mut r = open(With { other: Some("x".into()), ..With::default() });
-    assert!(r.foot().0.contains("Tab switches   q closes"), "{}", r.foot().0);
+    assert!(words(&r).contains("Tab switches   q closes"), "{}", words(&r));
     assert!(r.key("q"));
 }

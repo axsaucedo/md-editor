@@ -1726,15 +1726,39 @@ impl App {
     }
 
     /// The row under the page, and the cursor in it.
+    /// The last row on the colour of its mode, so that one sees it without reading: typing is orange, selecting blue,
+    /// normal mode purple, and reading goes through all that lead. The first letters are the name of the mode.
+    fn painted(&self, mode: &str, text: &str, name: usize) -> String {
+        const ORANGE: page::Rgb = (255, 122, 0);
+        let [purple, blue, pink] = page::lead();
+        let many: &[page::Rgb] = match mode {
+            "READING" => &[purple, blue, pink],
+            "INSERT" | "REPLACE" | "COMMENT" => &[ORANGE],
+            "NORMAL" => &[purple],
+            _ => &[blue],
+        };
+        let (mut out, mut was) = (String::new(), None);
+        for (i, c) in text.chars().enumerate() {
+            let along = i as f64 / self.size.cols.max(1) as f64 * (many.len() - 1) as f64;
+            let (a, b) = (many[along as usize], many[(along as usize + 1).min(many.len() - 1)]);
+            // So much of it that the row is seen, and so little that the words on it are read.
+            let tint = page::mix(page::BG, page::mix(a, b, along.fract()), 0.28);
+            let ink = if i < name { (1, page::mix(a, (255, 255, 255), 0.55)) } else { (22, (200, 196, 214)) };
+            if was != Some((tint, ink)) {
+                let (weight, k) = ink;
+                out += &format!("\x1b[{weight};38;2;{};{};{};48;2;{};{};{}m", k.0, k.1, k.2, tint.0, tint.1, tint.2);
+                was = Some((tint, ink));
+            }
+            out.push(c);
+        }
+        out
+    }
+
     pub fn status(&self) -> (String, Option<usize>) {
         if let Some(l) = &self.left {
             let lines = l.text.lines().count();
             let ask = format!("Words that were never saved, from {} ({lines} lines).  y takes them  n leaves them", l.ago);
             return (format!("\x1b[38;2;255;94;135m {}", fit(&ask, self.size.cols.saturating_sub(2))), None);
-        }
-        if let Some(c) = self.ed.command_line() {
-            let n = c.chars().count();
-            return (format!("\x1b[38;2;220;217;230m{c}"), Some(n));
         }
         let name = match self.ed.mode().chars().next() {
             _ if self.ask.is_some() => "COMMENT",
@@ -1746,6 +1770,9 @@ impl App {
             Some('\u{16}') => "V-BLOCK",
             _ => "NORMAL",
         };
+        if let Some(c) = self.ed.command_line() {
+            return (self.painted(name, &c, 0), Some(c.chars().count()));
+        }
         let mut file = self.disk.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
         // An ID says nothing to a person, and the title of the page does.
         if file.strip_suffix(".md").is_some_and(hex) && let Some(at) = self.page.first_title() {
@@ -1796,7 +1823,6 @@ impl App {
                 None => format!("{few}{}   {n}/{all}", if self.ed.selection().is_some() { "Escape lets go" } else { "Escape goes back to reading" }),
             }
         };
-        let lead = page::lead()[0];
         let line = format!(" {name}  {file}{plus}  {}", self.ed.unfinished_command());
         let room = self.size.cols.saturating_sub(line.chars().count() + 1);
         // In a narrow pane the last hints stay: how to close, and where one is.
@@ -1807,6 +1833,6 @@ impl App {
         }
         // What stands in a page never reaches the terminal as a command.
         let says: String = says.chars().filter(|c| !c.is_control()).take(room).collect();
-        (format!("\x1b[1;38;2;{};{};{}m {name}\x1b[0;38;2;143;138;163m{}{:>room$}", lead.0, lead.1, lead.2, &line[1 + name.len()..], says), None)
+        (self.painted(name, &format!("{line}{says:>room$}"), 1 + name.len()), None)
     }
 }

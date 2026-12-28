@@ -61,7 +61,7 @@ try-read:
 	@$(MAKE) --no-print-directory -f $(HERE)/Makefile try HOW=-R PAGE=$(if $(filter file,$(origin PAGE)),$(HERE)/.github/adrs/001-markdown-editor/research/ph-view-and-the-editor.md,$(PAGE))
 
 # Beside each other, since most of their time is waiting for a terminal.
-TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 closes tables safety random_keys round_trip
+TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 modes closes tables safety random_keys round_trip
 random_keys: ARGS := 60 1
 round_trip: ARGS := $(HERE)
 
