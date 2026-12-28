@@ -1,6 +1,6 @@
 # A real click on a link inside of ph: a daemon of our own with a folder and a socket of its own, and a window that sends
 # what a terminal sends. The ph that is used now is not touched, and what is started here is ended by its process id.
-import json, os, pathlib, select, shutil, signal, socket, subprocess, time
+import base64, json, os, pathlib, re, select, shutil, signal, socket, subprocess, time
 from pane import here
 
 ph, folder, sock = shutil.which("ph"), here / "tmp/ph", pathlib.Path(f"/tmp/md-editor-{os.getpid()}.s")
@@ -24,10 +24,12 @@ def window(kind, data):
 
 
 def rest(seconds):
-    end = time.time() + seconds
+    """What ph sends to the window in that time."""
+    end, got = time.time() + seconds, b""
     while time.time() < end:
         if select.select([s], [], [], 0.05)[0]:
-            s.recv(1 << 16)
+            got += s.recv(1 << 16)
+    return got
 
 
 def pane():
@@ -71,6 +73,16 @@ try:
         if "two.md" not in foot:
             bad += 1
             print(f"a click on a link inside of ph, {name}:", repr(foot[-300:]))
+        # What is copied goes through ph to the terminal around it, each time.
+        copied = lambda out: [base64.b64decode(w).decode() for w in re.findall(rb"\x1b\]52;c;([^\x1b\x07]*)", out)]
+        window(b"I", b"\x7f")
+        rest(0.7)
+        for way, keys in (("V and y", b"ggVy"), ("V and y, again", b"ggVy"), ("v and y", b"ggv$y"), ("yy", b"ggyy")):
+            window(b"I", keys)
+            out = copied(rest(1))
+            if out != ["there and more words"]:
+                bad += 1
+                print(f"copied inside of ph, {way}:", out, repr(run("read", "page").stdout[-200:]))
         run("close", "page")
         rest(0.5)
         s.close()
