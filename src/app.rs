@@ -1414,7 +1414,9 @@ impl App {
             self.says = if self.locked || self.fixed { "q closes" } else { ":q closes" }.into();
             return;
         }
-        if self.on_comment(k) || self.fixed && self.refuse(k) {
+        // In Vim r changes a letter. On a block that can be run it does not.
+        let runs = k == "r" && free && self.locked && self.eats == 0 && self.block().is_some();
+        if self.on_comment(k) || self.fixed && !runs && self.refuse(k) {
             return;
         }
         let waits = self.ed.unfinished_command();
