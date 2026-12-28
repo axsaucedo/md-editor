@@ -360,7 +360,7 @@ impl App {
         let place = |c: &Comment| if c.to > c.from { App::end(text, c) } else { c.from.min(text.trim_end().len()) };
         let mut all: Vec<Said> = self.comments.all.iter().enumerate().map(|(i, c)| Said { at: place(c), text: c.says.clone(), under: line(c), on: Some(i) == on, caret: None, sent: false }).collect();
         if let Some(a) = &self.ask {
-            let under = if a.sure { "delete this comment? Escape again deletes it, any other key goes on" } else { "you are typing a comment: Enter finishes it" };
+            let under = if a.sure && a.was.is_some() { "leave it as it was? Escape again drops what you changed, any other key goes on" } else if a.sure { "delete this comment? Escape again deletes it, any other key goes on" } else { "you are typing a comment: Enter finishes it" };
             let typed = Said { at: place(&a.about), text: a.field.text.clone(), under: under.into(), on: true, caret: Some(a.field.caret()), sent: false };
             match on.filter(|_| a.was.is_some()) {
                 Some(i) => all[i] = typed,
@@ -490,11 +490,11 @@ impl App {
                     return;
                 } else {
                     let _ = self.comments.draft(None, ask.was.as_ref());
-                    if let Some(w) = &ask.was {
-                        let _ = self.comments.keep(Some(w), Comment { says: String::new(), ..w.clone() });
+                    if ask.was.is_some() {
+                        self.says = "the comment is as it was".into();
+                    } else {
+                        (self.chosen, self.says) = (None, "the comment is deleted".into());
                     }
-                    self.chosen = None;
-                    self.says = "the comment is deleted".into();
                 }
             }
             Did::Enter => {
@@ -2040,6 +2040,7 @@ impl App {
                 n => format!("]c {n} comments   Enter comments   "),
             };
             match &self.ask {
+                Some(a) if a.sure && a.was.is_some() => "Escape again leaves it as it was   any other key goes on".into(),
                 Some(a) if a.sure => "Escape again deletes it   any other key goes on".into(),
                 Some(_) => "Enter finishes it   alt+Enter new line   Escape deletes it".into(),
                 None if self.locked => {
