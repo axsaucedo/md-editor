@@ -145,13 +145,13 @@ p.type("j\t", 1.5)
 check("Tab runs a program", b"it runs" in p.seen and "3/9" in p.type("\x0c"), p.foot())
 p.close()
 
-# Copied: a line that was broken to fit is one, and lines are those of the file.
+# Copied: a line that was broken to fit is one, and an empty line between two stays.
 from pane import clip
 long = " ".join(["word"] * 60)
 f.write_text(long + "\n\nnext\n")
 p = Pane("-M", f)
 p.type("VGy")
-check("copied as the file has it", clip.read_text() == long + "\n\nnext\n", clip.read_text())
+check("copied with its lines", clip.read_text() == long + "\n\nnext", clip.read_text())
 p.type("\x1b[<0;150;60M\x1b[<32;1500;60M\x1b[<32;1500;110M\x1b[<0;1500;110m")
 now = clip.read_text()
 check("a drag copies what one reads", "\n" not in now and now == now.strip() and set(now.split()[1:-1]) == {"word"} and len(now) > 100, now)

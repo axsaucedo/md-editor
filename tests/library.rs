@@ -99,3 +99,30 @@ fn a_program_with_keys_of_its_own() {
     assert!(words(&r).contains("Tab switches   q closes"), "{}", words(&r));
     assert!(r.key("q"));
 }
+
+/// Tab belongs to the program, and the reader takes it as long as there is a link in the paragraph.
+#[test]
+fn a_program_shares_tab() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/library-tab");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = dir.join("one.md");
+    std::fs::write(&page, "no link here\n\n[a](two.md) and [b](three.md) in one\n\n- a point\n  with [c](two.md)\n\nend\n").unwrap();
+    std::fs::write(dir.join("two.md"), "# Two\n").unwrap();
+    let with = With { other: Some("x".into()), ..With::default() };
+    let mut r = Reader::open(page, None, 1, Size { cols: 140, rows: 30, cell: (16, 33) }, with).unwrap();
+    assert!(!r.tab(true) && !r.tab(false), "there is no link in the first line");
+    r.key("j");
+    assert!(r.tab(true) && words(&r).contains("Enter opens two.md"), "{}", words(&r));
+    assert!(r.tab(true) && words(&r).contains("Enter opens three.md"), "{}", words(&r));
+    assert!(!r.tab(true) && words(&r).contains("Enter opens three.md"), "it stays: {}", words(&r));
+    assert!(r.tab(false) && words(&r).contains("Enter opens two.md"), "{}", words(&r));
+    assert!(!r.tab(false));
+    r.key("j");
+    assert!(r.tab(true) && words(&r).contains("Enter opens two.md") && r.line() == 6, "{} {}", r.line(), words(&r));
+    r.key("\r");
+    assert!(words(&r).contains("two.md") && words(&r).contains("1/1"), "{}", words(&r));
+    // A comment is typed, so Tab is not a way to a link.
+    r.key("\r");
+    assert!(!r.tab(true));
+}

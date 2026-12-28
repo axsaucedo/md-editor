@@ -70,6 +70,14 @@ impl Reader {
         self.0.ended.as_deref()
     }
 
+    /// Tab, for a program that has a use of its own for that key: it goes to the next link of the paragraph one is at, or with
+    /// false to the one before, and says whether there was one. If not, the key is the program's.
+    pub fn tab(&mut self, on: bool) -> bool {
+        let went = self.0.tab(on);
+        self.0.show();
+        went
+    }
+
     /// Whether a key of With::ends would count now, so that the program can take it, or another key of its own, itself.
     pub fn reading(&self, k: &str) -> bool {
         self.0.free(k)
