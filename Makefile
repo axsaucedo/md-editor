@@ -1,7 +1,7 @@
 # md-editor: make, make run FILE=..., make test. Nothing here is downloaded, and only make install writes outside of this folder.
 HERE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 VIM := rustvim
-VIM_AT := f7a7897
+VIM_AT := f44fed1
 MERMAID := micro-mermaid
 MERMAID_AT := 6c1dd1e
 BIN := $(HERE)/target/release/md-editor
@@ -19,11 +19,10 @@ help:
 	@echo "make speed               from a key to the finished screen"
 	@echo "make install             put md-editor into ~/.local/bin"
 
-# Our Vim engine as it was at this commit, with what Markdown needs, until it has that itself.
-$(HERE)/tmp/engine/Cargo.toml: $(HERE)/engine.patch $(HERE)/Makefile
+# Our Vim engine as it was at this commit.
+$(HERE)/tmp/engine/Cargo.toml: $(HERE)/Makefile
 	@rm -rf $(HERE)/tmp/engine && mkdir -p $(HERE)/tmp
-	@git -C $(VIM) archive $(VIM_AT) engine | tar -x -C $(HERE)/tmp
-	@patch -s -p1 -d $(HERE)/tmp/engine < $(HERE)/engine.patch
+	@git -C $(VIM) archive $(VIM_AT) engine | tar -x -m -C $(HERE)/tmp
 
 # Our engine for diagrams, as it was at this commit.
 $(HERE)/tmp/micro-mermaid/Cargo.toml: $(HERE)/Makefile
