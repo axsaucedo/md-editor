@@ -669,6 +669,29 @@ pub struct Said {
     pub sent: bool,
 }
 
+/// Told of each place between letters: how far along, at which unit, and whether that is where it begins.
+type Caret<'a> = block2::DynBlock<dyn Fn(f64, isize, u8, ptr::NonNull<u8>) + 'a>;
+
+/// Where each letter of a line begins, and where the last one ends. Core Text walks the whole line for one letter, so it is
+/// asked for all of them at once, and by itself only for those that share a sign with the one before.
+fn carets(line: &CTLine, units: &[isize], end: isize) -> Vec<f64> {
+    let known = std::cell::RefCell::new(HashMap::new());
+    // A bool of C is a byte, and that a closure can take.
+    let each = block2::StackBlock::new(|x: f64, at: isize, leads: u8, _: ptr::NonNull<u8>| {
+        if leads != 0 {
+            known.borrow_mut().entry(at).or_insert(x);
+        }
+    });
+    // SAFETY: the block takes what Core Text gives it, is called before this returns, and an index beyond the line is allowed.
+    unsafe {
+        let block: &Caret = &each;
+        line.enumerate_caret_offsets(&*ptr::from_ref(block).cast());
+        let known = known.borrow();
+        let one = |at: isize| line.offset_for_string_index(at, ptr::null_mut());
+        units.iter().map(|at| known.get(at).copied().unwrap_or_else(|| one(*at))).chain([one(end)]).collect()
+    }
+}
+
 /// What lies on the page and does not belong to its text.
 #[derive(Default)]
 pub struct Over {
@@ -1329,8 +1352,7 @@ impl Page {
                 let ct = setter.line(CFRange { location: at, length: len });
                 let (mut up, mut down, mut lead) = (0.0, 0.0, 0.0);
                 ct.typographic_bounds(&mut up, &mut down, &mut lead);
-                let mut xs: Vec<f64> = units[c..to].iter().map(|v| x + ct.offset_for_string_index(*v, ptr::null_mut())).collect();
-                xs.push(x + ct.offset_for_string_index(at + len, ptr::null_mut()));
+                let xs = carets(&ct, &units[c..to], at + len).into_iter().map(|v| x + v).collect();
                 out.push(Piece { ct, x, base: y + (height + up - down) / 2.0, offs: text[c..to].iter().map(|t| t.1).collect(), xs, rainbow: false });
                 c = to;
             }
@@ -1736,5 +1758,27 @@ impl Page {
         let p = unsafe { CGPath::with_rounded_rect(r, round, round, ptr::null()) };
         CGContext::begin_path(Some(ctx));
         CGContext::add_path(Some(ctx), Some(&p));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_places_at_once_are_those_one_by_one() {
+        for text in ["", "a", "office waffle fjord -> != <=", "Ägypten naïve e\u{301}te\u{301}", "🙂 a 👩‍👩‍👧 b 🇩🇪🇬🇷 c", "שלום and مرحبا بكم 12", "日本語 and かな", "a\u{ad}b\u{200b}c\tq", "नमस्ते क्षत्रिय"] {
+            for size in [15.0, 34.0] {
+                let mut p = Page::new(4000, 2.0);
+                let st = Style::default();
+                let all: Vec<Letter> = text.char_indices().map(|(i, c)| (c, i, st)).collect();
+                for q in p.measure(&all, size, 3000.0, false, 0.0, 0.0, 40.0) {
+                    let mut at = 0;
+                    let units: Vec<isize> = text.chars().map(|c| { at += c.len_utf16() as isize; at - c.len_utf16() as isize }).collect();
+                    let one: Vec<f64> = units.iter().chain([&at]).map(|u| unsafe { q.ct.offset_for_string_index(*u, ptr::null_mut()) }).collect();
+                    assert!(q.xs.iter().zip(&one).all(|(a, b)| (a - b).abs() < 0.01) && q.xs.len() == one.len(), "{text:?}: {:?} and {one:?}", q.xs);
+                }
+            }
+        }
     }
 }
