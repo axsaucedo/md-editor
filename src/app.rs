@@ -26,6 +26,8 @@ pub struct With {
     pub switches: Option<String>,
     /// The key by which the program itself closes the page, and a word for it, in place of "q closes". Then q does nothing.
     pub closes: Option<(String, String)>,
+    /// What `r` on a block for a shell runs while one reads, with the block on its input. It says in one line what became of it.
+    pub run: Option<String>,
     /// What changes the page, for one that is only to read: a command, as it is said to the person.
     pub edit: Option<String>,
 }
@@ -145,6 +147,13 @@ const UNFINISHED: &str = "(unfinished) ";
 const FIXED: &str = "this page is only to read";
 const UNSAVED: &str = "not written yet: :w writes, :q! closes without";
 const OTHERS: &str = "somebody else has written this file: :w! writes over it, :e! takes theirs";
+
+/// Whether a person sees a character as what it is. A blank of another kind, one with no width and one that turns the
+/// direction do not look like what a shell gets.
+fn seen(c: char) -> bool {
+    let hidden = matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}');
+    matches!(c, ' ' | '\n' | '\t') || !c.is_whitespace() && !c.is_control() && !hidden
+}
 
 /// What closes the page, after a colon.
 fn closes(what: &str) -> bool {
@@ -847,6 +856,42 @@ impl App {
         };
     }
 
+    /// Hand the block that one is on to who runs it, who shows it where one sees it. It never has this terminal, and the
+    /// page does not wait for it for long.
+    fn run(&mut self, command: &str, block: &str) {
+        use std::process::{Command, Stdio};
+        let (tell, told) = std::sync::mpsc::channel();
+        let (command, block) = (command.to_string(), block.to_string());
+        std::thread::spawn(move || {
+            let go = || {
+                let mut c = Command::new("/bin/sh").args(["-c", &command]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+                if let Some(mut i) = c.stdin.take() {
+                    let _ = std::io::Write::write_all(&mut i, block.as_bytes());
+                }
+                c.wait_with_output()
+            };
+            let _ = tell.send(go());
+        });
+        self.says = match told.recv_timeout(Duration::from_secs(10)) {
+            Ok(Ok(o)) => String::from_utf8_lossy(if o.status.success() { &o.stdout } else { &o.stderr }).lines().next().unwrap_or(if o.status.success() { "it runs" } else { "it did not run" }).into(),
+            Ok(Err(e)) => format!("cannot run it: {e}"),
+            Err(_) => "no answer after 10 s: look whether it runs before you try again".into(),
+        };
+    }
+
+    /// The block for a shell that one is on, if there is somebody who runs it, or why it is not run. One reads first what
+    /// runs: so it is in view from its first line to its last, and nothing in it looks like something else or like nothing.
+    fn block(&self) -> Option<(String, Result<String, &'static str>)> {
+        let command = self.with.run.clone()?;
+        let (block, y, end) = self.page.shell(&self.ed.lines().join("\n"), self.cursor())?;
+        let (top, high) = (self.top as f64, self.size.cell.1 as f64);
+        Some((command, match () {
+            _ if !block.chars().all(seen) => Err("not run: it has characters that cannot be seen"),
+            _ if y < top * high || end > (top + self.shown() as f64) * high => Err("not run: r runs a block that is in view from its first line to its last"),
+            _ => Ok(block),
+        }))
+    }
+
     /// To the next link on the page, or the one before.
     pub fn step_link(&mut self, on: bool, linkward: bool) {
         self.drop_count();
@@ -1374,7 +1419,7 @@ impl App {
         // A d on a comment counts for the very next key only.
         let doomed = std::mem::take(&mut self.doomed);
         self.says.clear();
-        self.told = None;
+        let fresh = std::mem::take(&mut self.told).is_some();
         if let Some(left) = &self.left {
             match k {
                 "y" => {
@@ -1424,7 +1469,19 @@ impl App {
             self.says = if self.locked || self.fixed || self.with.closes.is_some() { self.way_out() } else { ":q closes".into() };
             return;
         }
-        if self.on_comment(k, doomed) || self.fixed && self.refuse(k) {
+        if self.on_comment(k, doomed) {
+            return;
+        }
+        // In Vim r changes a letter. On a block that can be run it does not.
+        if k == "r" && free && self.locked && self.eats == 0 && let Some((command, block)) = self.block() {
+            match block {
+                Err(why) => self.says = why.into(),
+                Ok(_) if fresh => self.says = "somebody else has just changed this page: look at it, then r again".into(),
+                Ok(block) => self.run(&command, &block),
+            }
+            return;
+        }
+        if self.fixed && self.refuse(k) {
             return;
         }
         let waits = self.ed.unfinished_command();
@@ -1827,6 +1884,7 @@ impl App {
             let few = match all_of {
                 _ if self.ed.selection().is_some() => "Enter comments   ".into(),
                 _ if on.is_some() => format!("comment {} of {all_of}   Enter edits it   dd deletes it   ", on.unwrap_or(0) + 1),
+                _ if self.locked && self.block().is_some_and(|b| b.1.is_ok()) => "r runs it   Enter comments   ".into(),
                 _ if self.locked && self.page.wide(self.cursor()) => "← → move it   Enter comments   ".into(),
                 _ if let Some(l) = link => {
                     let leads: String = l.leads.chars().take(self.size.cols / 3).collect();

@@ -122,6 +122,8 @@ fn main() {
             "--ends" => with.ends = args.next().unwrap_or_default().split(',').filter_map(|e| e.split_once('=')).map(|(k, w)| (k.into(), w.into())).collect(),
             // What Tab runs in place of the page, while one reads.
             "--tab" => with.other = args.next(),
+            // What r on a block for a shell runs, while one reads, with the block on its input.
+            "--run" => with.run = args.next(),
             // What the bottom row names when a page that is only to read would be changed.
             "--edit" => with.edit = args.next(),
             "--print" => print = true,
@@ -137,7 +139,7 @@ fn main() {
         return printed(file, all);
     }
     let Some(file) = file else {
-        eprintln!("md-editor [-R | -M] [+LINE] FILE\n\n-R opens it to read and comment, and any key of Vim that moves along a line or changes something goes on to editing. -M opens it only to read and comment.\n--print [--all] prints it, also what comes through a pipe.\n--notes FILE is where comments go, --sent FILE has comments that are only shown, --theme A,B,C are colours as rrggbb.\n--ends y=yes,o=send are keys that close the page while one reads, and are printed with the line. --tab COMMAND is what Tab runs. --edit WORDS says how the page can be changed when it is only to read.\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --notes FILE");
+        eprintln!("md-editor [-R | -M] [+LINE] FILE\n\n-R opens it to read and comment, and any key of Vim that moves along a line or changes something goes on to editing. -M opens it only to read and comment.\n--print [--all] prints it, also what comes through a pipe.\n--notes FILE is where comments go, --sent FILE has comments that are only shown, --theme A,B,C are colours as rrggbb.\n--ends y=yes,o=send are keys that close the page while one reads, and are printed with the line. --tab COMMAND is what Tab runs. --run COMMAND is what r on a block for a shell runs, with the block on its input. --edit WORDS says how the page can be changed when it is only to read.\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --notes FILE");
         std::process::exit(2);
     };
     if !read && code::language(&file).is_some() {
