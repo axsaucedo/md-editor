@@ -6,7 +6,7 @@ use crate::disk::{Disk, Guard, Left};
 use crate::field::{Did, Field, fit};
 use crate::page::{self, Eye, Link, Over, Page, Rect, Said};
 use crate::term::Size;
-use rustvim_engine::{Editor, Key, cells};
+use rustvim_engine::{Editor, Key};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -145,10 +145,17 @@ fn closes(what: &str) -> bool {
     matches!(what.strip_suffix('!').unwrap_or(what), "q" | "quit" | "qa" | "qall" | "wq" | "wqa" | "wqall" | "x" | "xa" | "xall" | "exit")
 }
 
+/// Vim's engine as Markdown wants it: a step of 4 columns, in blanks and never a tab.
+fn editor(text: &str) -> Editor {
+    let mut ed = Editor::new(text);
+    ed.set_indent_step(4, true);
+    ed
+}
+
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
-        let comments = Comments::new(&disk.path, notes.clone(), Editor::new(&text).lines().join("\n").as_str());
-        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let comments = Comments::new(&disk.path, notes.clone(), editor(&text).lines().join("\n").as_str());
+        let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
@@ -717,7 +724,7 @@ impl App {
     /// Another text in place of this one, with the cursor in the same line.
     fn put(&mut self, text: &str) {
         let (line, _) = self.ed.cursor();
-        self.ed = Editor::new(text);
+        self.ed = editor(text);
         let line = line.min(self.ed.lines().len());
         self.go(self.offset(line, 0));
         self.want = None;
@@ -729,7 +736,7 @@ impl App {
         let (old, was) = (self.ed.lines().join("\n"), self.cursor());
         let row = |a: &App, at: usize| a.page.find(at).map(|f| (f.1.y / a.size.cell.1 as f64) as i64);
         let below = row(self, was).unwrap_or(0) - self.top;
-        self.ed = Editor::new(text);
+        self.ed = editor(text);
         if self.lit && !self.sought.is_empty() {
             self.sought.clone().chars().chain(['\r']).for_each(|c| self.ed.key(if c == '\r' { Key::Enter } else { Key::Char(c) }));
         }
@@ -932,7 +939,7 @@ impl App {
         let (a, b) = if s.start <= s.cursor { (s.start, s.cursor) } else { (s.cursor, s.start) };
         let lines = self.ed.lines();
         let mut out = vec![];
-        let columns = |p: (usize, usize)| cells(&lines[p.0 - 1]).find(|c| c.0 >= p.1).map_or((p.1, p.1), |c| (c.1, c.1 + c.2 - 1));
+        let columns = |p: (usize, usize)| self.ed.cells(&lines[p.0 - 1]).find(|c| c.0 >= p.1).map_or((p.1, p.1), |c| (c.1, c.1 + c.2 - 1));
         let (ca, cb) = (columns(s.start), columns(s.cursor));
         if s.mode == 'V' {
             return self.page.band(self.offset(a.0, 0), self.offset(b.0, lines[b.0 - 1].len())).into_iter().collect();
@@ -944,7 +951,7 @@ impl App {
                 'v' => (if l == a.0 { a.1 } else { 0 }, if l == b.0 { next(b.1) } else { text.len() }),
                 _ => {
                     let (left, right) = (ca.0.min(cb.0), if self.ed.wanted_column() == END { END } else { ca.1.max(cb.1) });
-                    let mut of = cells(text).filter(|c| c.1 + c.2 > left && c.1 <= right).map(|c| c.0);
+                    let mut of = self.ed.cells(text).filter(|c| c.1 + c.2 > left && c.1 <= right).map(|c| c.0);
                     let Some(first) = of.next() else { continue };
                     (first, next(of.last().unwrap_or(first)))
                 }
@@ -964,23 +971,7 @@ impl App {
             start += self.ed.lines()[line - 1].len() + 1;
             line += 1;
         }
-        let byte = (to - start).min(self.ed.lines()[line - 1].len());
-        let from = self.ed.cursor().0;
-        let far = line.abs_diff(from);
-        if self.insert() {
-            (0..far).for_each(|_| self.ed.key(if line > from { Key::Down } else { Key::Up }));
-            self.ed.key(Key::Home);
-            let n = self.ed.lines()[line - 1][..byte].chars().count();
-            (0..n).for_each(|_| self.ed.key(Key::Right));
-            return;
-        }
-        let mut keys = String::new();
-        if far > 0 {
-            keys = format!("{far}{}", if line > from { 'j' } else { 'k' });
-        }
-        let column = cells(&self.ed.lines()[line - 1]).find(|c| c.0 >= byte).map_or(0, |c| c.1);
-        keys += &format!("{}|", column + 1);
-        keys.chars().for_each(|c| self.ed.key(Key::Char(c)));
+        self.ed.set_cursor(line, to - start);
     }
 
     /// Up or down by rows of the page.
