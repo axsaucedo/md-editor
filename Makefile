@@ -8,13 +8,14 @@ BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 TRY := $(HERE)/tmp/try
 
-.PHONY: help build run try try-read test neovim speed install clean
+.PHONY: help build run try try-read test lint neovim speed install clean
 help:
 	@echo "make run FILE=page.md    edit a file"
 	@echo "make try                 try it on a copy of a sample, PAGE=page.md for a copy of another one"
 	@echo "make try-read            the same, opened to read and comment: i edits, Escape goes back"
 	@echo "make build               target/release/md-editor"
-	@echo "make test                all checks, about four minutes"
+	@echo "make test                all checks, some minutes"
+	@echo "make lint                clippy, no warning allowed"
 	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
 	@echo "make speed               from a key to the finished screen"
 	@echo "make install             put md-editor into ~/.local/bin"
@@ -60,6 +61,10 @@ test: build
 
 $(TESTS):
 	@python3 $(HERE)/tests/$@.py $(ARGS)
+
+lint: build
+	@cargo clippy --release --offline --quiet --all-targets --manifest-path $(HERE)/Cargo.toml -- -D warnings
+	@echo "lint: all good"
 
 # How the engine's project asks Neovim, borrowed as it was at that commit.
 neovim: build

@@ -982,6 +982,7 @@ impl Page {
     /// The columns share the width as in ph view: each wants its longest cell and needs its longest word, and what
     /// is left after the needs goes to each by how much more it wants. If the needs are more than there is, the table
     /// is wider than the page and moves sideways.
+    #[allow(clippy::too_many_arguments)] // all of what lay() knows
     fn lay_table(&mut self, s: &str, l: &Leaf, r: &Read, right: f64, cursor: Option<usize>, on: &dyn Fn(u32) -> bool, out: &mut Laid) {
         let (u, n) = (self.u, l.align.len().max(1));
         let (high, size) = (21.0 * u, |row: usize| if row == 0 { 12.0 } else { 14.0 } * u);
