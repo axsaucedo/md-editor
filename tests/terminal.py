@@ -23,8 +23,13 @@ def session(name, text, steps):
             keys(f)
             keys = ""
         foot = p.type(keys)
-        now = f.read_text() if f.exists() else None
-        if not look(now, foot):
+        # What another program is asked to do may take a moment, more so when the scripts run beside each other.
+        for _ in range(10):
+            now = f.read_text() if f.exists() else None
+            if look(now, foot):
+                break
+            foot = p.type("", 0.3)
+        else:
             bad += 1
             print(f"{name}: not after {keys!r}: {foot!r} {now!r}")
     p.close()
