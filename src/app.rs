@@ -887,11 +887,15 @@ impl App {
     /// To the next link on the page, or the one before.
     pub fn step_link(&mut self, on: bool, linkward: bool) {
         self.drop_count();
-        let at = self.cursor();
+        // While one reads, a bar shows the line, and at which letter of it the cursor is nobody sees: so it goes from the
+        // beginning of the line, if a link has not just been chosen. In normal mode it goes from the cursor.
+        let at = if self.locked && !linkward { self.stop().0 } else { self.cursor() };
         let links = &self.page.links;
-        // First the one that the cursor is in, if it is not there because of this key.
-        let here = links.iter().rfind(|l| (l.from..l.to).contains(&at)).filter(|_| !linkward);
-        let next = here.or_else(|| if on { links.iter().find(|l| l.from > at).or(links.first()) } else { links.iter().rfind(|l| l.to <= at).or(links.last()) });
+        let next = if on {
+            links.iter().find(|l| if linkward { l.from > at } else { l.to > at }).or(links.first())
+        } else {
+            links.iter().rfind(|l| l.to <= at).or(links.last())
+        };
         let Some((from, to)) = next.map(|l| (l.from, l.to)) else {
             self.says = "no links on this page".into();
             return;

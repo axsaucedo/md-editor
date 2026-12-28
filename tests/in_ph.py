@@ -8,7 +8,7 @@ if not ph:
     raise SystemExit("in ph: not here, not tried")
 shutil.rmtree(folder, ignore_errors=True)
 folder.mkdir(parents=True)
-env = {k: v for k, v in os.environ.items() if not k.startswith("PH_")} | {"PH_DIR": str(folder), "PH_SOCK": str(sock), "PH_NOTIFY_DRY": str(folder / "banners"), "PH_CAFFEINATE": "/usr/bin/true", "PH_DEFAULT_CMD": "/bin/sh", "PH_VIEW_OPEN": str(here / "tmp/open.sh")}
+env = {k: v for k, v in os.environ.items() if not k.startswith("PH_")} | {"PH_DIR": str(folder), "PH_SOCK": str(sock), "PH_NOTIFY_DRY": str(folder / "banners"), "PH_CAFFEINATE": "/usr/bin/true", "PH_NO_PHANTOM": "1", "PH_DEFAULT_CMD": "/bin/sh", "PH_VIEW_OPEN": str(here / "tmp/open.sh")}
 (folder / "one.md").write_text("[there](two.md) and more words\n\nend\n")
 (folder / "two.md").write_text("# Two\n\nwords\n")
 wide, high, bad = 16, 33, 0
