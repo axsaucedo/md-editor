@@ -1,5 +1,4 @@
-// The box a comment is typed into: the keys that edit it, and its rows on the screen. A copy of
-// that in ph view (view/src/field.rs).
+// The box a comment is typed into: the keys that edit it, and its rows on the screen.
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 

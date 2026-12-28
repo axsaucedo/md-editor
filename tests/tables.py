@@ -87,7 +87,7 @@ for i in range(int(sys.argv[1]) if len(sys.argv) > 1 else 60):
     for n in range(1, len(steps)):
         at = int(steps[n - 1][2].split()[0]) - 1
         was, now = lines[n - 1], lines[n]
-        table = "| --- | ---: |" in was and "" not in was[2:at]
+        table = "| --- | ---: |" in was and "" not in [l.strip() for l in was[2:at]]
         if table and at < len(was) and row(was[at]) and (sum(map(row, now)) < sum(map(row, was)) - (not re.sub(r"[| ]", "", was[at])) or "| --- | ---: |" not in now):
             bad += 1
             print(f"seed {seed + i}: {ks}")

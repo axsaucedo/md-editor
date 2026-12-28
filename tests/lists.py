@@ -8,7 +8,7 @@ CASES = [
     ("o makes the next item", "- a\n", "ob<Esc>", "- a\n- |b\n"),
     ("O makes one before it", "- a\n", "Ob<Esc>", "- |b\n- a\n"),
     ("Enter makes the next item", "* a\n", "A<CR>b<Esc>", "* a\n* |b\n"),
-    ("Enter in the middle parts an item", "- ab\n", "0lla<CR><Esc>", "- a\n-| b\n"),
+    ("Enter in the middle parts an item", "- ab\n", "0a<CR><Esc>", "- a\n- |b\n"),
     ("a number counts on", "1. a\n2. b\n", "Goc<Esc>", "1. a\n2. b\n3. |c\n"),
     ("a number with a bracket", "9) a\n", "A<CR>b<Esc>", "9) a\n10) |b\n"),
     ("a list of only ones stays so", "1. a\n1. b\n", "Goc<Esc>", "1. a\n1. b\n1. |c\n"),

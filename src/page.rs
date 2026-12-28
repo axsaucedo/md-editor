@@ -1,6 +1,6 @@
 // The page: the text of the file itself, with its marks hidden where the cursor is not. Every
 // letter on the page is a letter of the file and carries its place in it, so there is nothing to
-// translate back. The way it looks, and how Core Text is asked for it, is borrowed from ph view.
+// translate back.
 use crate::code::Lines;
 use crate::lists::fence;
 use objc2_core_foundation::*;
