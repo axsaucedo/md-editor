@@ -10,14 +10,15 @@ BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 TRY := $(HERE)/tmp/try
 
-.PHONY: help build run try try-read test neovim speed install clean
+.PHONY: help setup build run try try-read test lint neovim speed install clean
 help:
 	@echo "make setup               once: fetch our two engines and the crates"
 	@echo "make run FILE=page.md    edit a file"
 	@echo "make try                 try it on a copy of a sample, PAGE=page.md for a copy of another one"
 	@echo "make try-read            the same, opened to read and comment: i edits, Escape goes back"
 	@echo "make build               target/release/md-editor"
-	@echo "make test                all checks, about four minutes"
+	@echo "make test                all checks, some minutes"
+	@echo "make lint                clippy, no warning allowed"
 	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
 	@echo "make speed               from a key to the finished screen"
 	@echo "make install             put md-editor into ~/.local/bin"
@@ -59,24 +60,21 @@ try: build
 try-read:
 	@$(MAKE) --no-print-directory -f $(HERE)/Makefile try HOW=-R PAGE=$(if $(filter file,$(origin PAGE)),$(HERE)/.github/adrs/001-markdown-editor/research/ph-view-and-the-editor.md,$(PAGE))
 
+# Beside each other, since most of their time is waiting for a terminal.
+TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 run_a_block closes tables safety random_keys round_trip
+random_keys: ARGS := 60 1
+round_trip: ARGS := $(HERE)
+
 test: build
 	@cargo test --release --offline --quiet --manifest-path $(HERE)/Cargo.toml -- --nocapture
-	@python3 $(HERE)/tests/lists.py
-	@python3 $(HERE)/tests/comments.py
-	@python3 $(HERE)/tests/terminal.py
-	@python3 $(HERE)/tests/locked.py
-	@python3 $(HERE)/tests/reader.py
-	@python3 $(HERE)/tests/in_ph.py
-	@python3 $(HERE)/tests/look.py
-	@python3 $(HERE)/tests/pictures.py
-	@python3 $(HERE)/tests/round_3.py
-	@python3 $(HERE)/tests/round_4.py
-	@python3 $(HERE)/tests/run_a_block.py
-	@python3 $(HERE)/tests/closes.py
-	@python3 $(HERE)/tests/tables.py
-	@python3 $(HERE)/tests/safety.py
-	@python3 $(HERE)/tests/random_keys.py 60 1
-	@python3 $(HERE)/tests/round_trip.py $(HERE)
+	@$(MAKE) --no-print-directory -f $(HERE)/Makefile -k -j5 $(TESTS)
+
+$(TESTS):
+	@python3 $(HERE)/tests/$@.py $(ARGS)
+
+lint: build
+	@cargo clippy --release --offline --quiet --all-targets --manifest-path $(HERE)/Cargo.toml -- -D warnings
+	@echo "lint: all good"
 
 # How the engine's project asks Neovim, borrowed as it was at that commit.
 neovim: build

@@ -263,14 +263,13 @@ impl Page {
                     (*role, *stroke)
                 }
             };
-            let part = |c: Rgb| (c.0 as f64 / 255.0, c.1 as f64 / 255.0, c.2 as f64 / 255.0);
             let (fill, line, _) = colours(role, look);
-            let fill = fill.filter(|_| !matches!(shape, Shape::Path { .. })).map(part);
-            if let Some((r, g, b)) = fill {
-                CGContext::set_rgb_fill_color(c, r, g, b, 1.0);
+            let fill = fill.filter(|_| !matches!(shape, Shape::Path { .. })).map(glass);
+            if let Some([r, g, b, a]) = fill {
+                CGContext::set_rgb_fill_color(c, r, g, b, a);
             }
-            let (r, g, b) = part(line);
-            CGContext::set_rgb_stroke_color(c, r, g, b, 1.0);
+            let [r, g, b, a] = glass(line);
+            CGContext::set_rgb_stroke_color(c, r, g, b, a);
             CGContext::set_line_width(c, if stroke == Stroke::Thick { 2.5 } else if look.wide { 2.0 } else if role == Role::Edge { 1.25 } else { 1.0 });
             let dash = [4.0, 3.0];
             // SAFETY: two numbers, or none.

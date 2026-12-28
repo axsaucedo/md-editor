@@ -162,6 +162,10 @@ fn main() {
     let mut a = App::new(disk, text, size, notes);
     a.by_row = !lines;
     a.layers = read;
+    if lines {
+        // Beside Neovim, so from the first letter: opening the page has put the cursor behind the mark of a title.
+        a.ed.set_cursor(1, 0);
+    }
     a.open_to(read, fixed);
     a.with(with);
     a.show();
@@ -225,7 +229,7 @@ fn main() {
     }
     if let Some(f) = same {
         let (w, h) = (cols * 16, a.shown() as usize * 33);
-        let px = a.page.strip((a.top * 33) as f64, h, &a.over());
+        let px = page::grounded(a.page.strip((a.top * 33) as f64, h, &a.over()));
         match apart(&f, &px, w, h) {
             Some(n) if n < 2 => {}
             n => {
@@ -236,7 +240,7 @@ fn main() {
     }
     if let Some(f) = shot {
         let (w, h) = (cols * 16, a.shown() as usize * 33);
-        let px = a.page.strip((a.top * 33) as f64, h, &a.over());
+        let px = page::grounded(a.page.strip((a.top * 33) as f64, h, &a.over()));
         let _ = std::fs::write(f, png(px, w, h).unwrap_or_default());
     }
 }
