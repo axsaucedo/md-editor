@@ -27,7 +27,7 @@ def fresh():
 def links(how, start):
     fresh()
     p = Pane(how, page)
-    says = lambda what, *words: check(f"{how} {what}", all(w in p.foot() for w in words), p.foot())
+    says = lambda what, *words: check(f"{how} {what}", all(w in p.until(lambda foot: all(w in foot for w in words), 6) for w in words), p.foot())
     p.type(start)
     p.type("7G")
     says("on a link it says how it opens", "Tab, then Enter opens other.md#south")
@@ -71,7 +71,7 @@ links("-M", "")
 # With words that are not written yet the link opens all the same, and they are there when one comes back.
 fresh()
 p = Pane("-R", page)
-says = lambda what, *words: check(what, all(w in p.foot() for w in words), p.foot())
+says = lambda what, *words: check(what, all(w in p.until(lambda foot: all(w in foot for w in words), 6) for w in words), p.foot())
 p.type("3Gx")
 p.type("7G" + TAB + "\r")
 says("with words not written", "other.md", "9/11")

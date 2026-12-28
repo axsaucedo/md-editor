@@ -897,11 +897,12 @@ impl App {
         }))
     }
 
-    /// Where the next link is, or the one before. While one reads, a bar shows the line, and at which letter of it the cursor
-    /// is nobody sees: so it counts from the beginning of the line, if a link has not just been chosen. In normal mode, and
-    /// with something selected, it counts from the cursor.
+    /// Where the next link is, or the one before: the one under the cursor, or the first after it. While one reads, a bar or a
+    /// selection shows a whole paragraph, and at which letter of it the cursor is nobody sees: so it counts from the beginning
+    /// of the paragraph that the cursor is in, if a link has not just been chosen.
     fn next_link(&self, on: bool, linkward: bool) -> Option<(usize, usize)> {
-        let at = if self.locked && !linkward && self.ed.selection().is_none() { self.stop().0 } else { self.cursor() };
+        let whole = self.locked && !linkward && self.ed.selection().is_none_or(|s| s.mode == 'V');
+        let at = if whole { self.stop().0 } else { self.cursor() };
         let links = &self.page.links;
         let next = if on {
             links.iter().find(|l| if linkward { l.from > at } else { l.to > at }).or(links.first())
@@ -1880,25 +1881,25 @@ impl App {
     }
 
     /// The row under the page, and the cursor in it.
-    /// The last row on the colours of its mode, so that one sees it without reading: a rainbow while one reads, and else
-    /// one colour that changes a little along the row. The first letters are the name of the mode.
+    /// The last row on the colours of its mode, so that one sees it without reading: the three that lead while one reads, as
+    /// in the frames of ph, and else one colour that changes a little along the row. The first letters are the name of the mode.
     ///
-    /// Each colour is so dark that the letters have a contrast of 5.5 at least. The rainbow begins in green, which no other
-    /// mode has, so it differs from the first letter on.
+    /// Each colour is so dark that the letters have a contrast of 5.5 at least.
     fn painted(&self, mode: &str, text: &str, name: usize) -> String {
+        const INK: page::Rgb = (236, 233, 245);
         let along: &[page::Rgb] = match mode {
-            "READING" => &[(0, 106, 53), (0, 101, 119), (38, 84, 195), (121, 54, 188), (173, 34, 82), (148, 70, 0), (105, 92, 0)],
+            "READING" => &page::lead().map(|k| page::under(k, INK)),
             "NORMAL" => &[(67, 33, 141), (93, 60, 140)],
             "INSERT" | "REPLACE" => &[(106, 85, 0), (105, 57, 0)],
             "COMMENT" => &[(141, 55, 17), (136, 19, 58)],
-            _ => &[(0, 85, 144), (0, 77, 86)],
+            _ => &[(0, 72, 140), (0, 84, 84)],
         };
         let (mut out, mut was) = (String::new(), None);
         for (i, c) in text.chars().enumerate() {
             let at = i as f64 / self.size.cols.max(1) as f64 * (along.len() - 1) as f64;
             let (a, b) = (along[at as usize], along[(at as usize + 1).min(along.len() - 1)]);
             let ground = page::mix(a, b, at.fract());
-            let ink = if i < name { (1, (255, 255, 255)) } else { (22, (236, 233, 245)) };
+            let ink = if i < name { (1, (255, 255, 255)) } else { (22, INK) };
             if was != Some((ground, ink)) {
                 let (weight, k) = ink;
                 out += &format!("\x1b[{weight};38;2;{};{};{};48;2;{};{};{}m", k.0, k.1, k.2, ground.0, ground.1, ground.2);
