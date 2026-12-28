@@ -1,0 +1,6 @@
+md-editor
+Copyright 2026 Alejandro Saucedo
+
+The Vim engine is rustvim (https://github.com/axsaucedo/rustvim) and the diagrams are drawn by micro-mermaid
+(https://github.com/axsaucedo/micro-mermaid), both under the Apache License 2.0. make setup fetches them, and they are built in.
+All other crates and their versions are in Cargo.lock.
