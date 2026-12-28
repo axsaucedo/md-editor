@@ -32,7 +32,8 @@ for how in ("-M", "-R"):
     p = Pane(how, page, "--notes", d / "n.txt")
     for again in ("", ", again"):
         clip.write_text("from elsewhere")
-        p.type(drag.format(y=150), 0.2)
+        p.type("\x1b\x1b", 0.6)  # not a second click of the one before
+        p.type(drag.format(y=190), 0.2)
         p.until(lambda f: "copied" in f, 3)
         check(f"{how} a drag{again}", "two" in clip.read_text() and "*" not in clip.read_text(), repr(clip.read_text()))
         clip.write_text("from elsewhere")
