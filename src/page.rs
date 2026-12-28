@@ -25,7 +25,7 @@ pub fn lead() -> [Rgb; 3] {
 }
 /// Nearly black. The page paints no ground of its own, so that the one of the terminal and its wallpaper are seen: this is
 /// what the tones below are made for, and what a picture for a test stands on.
-pub const BG: Rgb = (11, 9, 18);
+const BG: Rgb = (11, 9, 18);
 const INK: Rgb = (220, 217, 230);
 const DIM: Rgb = (143, 138, 163);
 const LINE: Rgb = (42, 35, 64);
