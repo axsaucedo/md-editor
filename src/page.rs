@@ -107,8 +107,8 @@ enum Kind {
     Heading(u8),
     Code { fenced: bool, closed: bool },
     Rule,
-    /// Front matter that nobody edits now: it takes no room.
-    Front,
+    /// Front matter or a comment of HTML that nobody edits now: it takes no room.
+    Hidden,
     /// Its text shows while the cursor is in it.
     Table,
     /// Shown as it is written, as HTML is.
@@ -309,8 +309,8 @@ pub fn front(s: &str) -> Option<usize> {
 }
 
 /// What the parser reads in place of the file is as long, letter for letter. The front matter is not for it: that is one
-/// leaf without any room, or its lines as they are written.
-fn read(s: &str, parsed: &str, shut: bool, u: f64, left: f64) -> Read {
+/// leaf without any room, or its lines as they are written. So is a comment of HTML, if the cursor that edits is not in it.
+fn read(s: &str, parsed: &str, shut: bool, edited: Option<usize>, u: f64, left: f64) -> Read {
     let mut r = Read { bytes: vec![Byte::default(); s.len() + 1], things: vec![], leaves: vec![], links: vec![] };
     let masked = front(s).map(|end| parsed[..end].bytes().map(|b| if b == b'\n' { '\n' } else { ' ' }).collect::<String>() + &parsed[end..]);
     let parsed = masked.as_deref().unwrap_or(parsed);
@@ -454,7 +454,15 @@ fn read(s: &str, parsed: &str, shut: bool, u: f64, left: f64) -> Read {
                 }
                 Tag::HtmlBlock | Tag::FootnoteDefinition(_) | Tag::MetadataBlock(_) => {
                     close(&mut r, &mut open);
-                    let l = leaf!(Kind::Raw, at.start, line_start(s, at.start), trimmed(s, at.start, at.end));
+                    let mut l = leaf!(Kind::Raw, at.start, line_start(s, at.start), trimmed(s, at.start, at.end));
+                    let text = s[l.from..l.to].trim();
+                    if bullet.is_none() && text.starts_with("<!--") && text.find("-->") == Some(text.len() - 3) {
+                        // The empty line behind it goes along, or there would be two.
+                        let to = if s[l.to..].starts_with("\n\n") { l.to + 1 } else { l.to };
+                        if !edited.is_some_and(|c| (l.from..=to).contains(&c)) {
+                            (l.kind, l.to) = (Kind::Hidden, to);
+                        }
+                    }
                     r.leaves.push(l);
                     skip = 1;
                 }
@@ -512,6 +520,14 @@ fn read(s: &str, parsed: &str, shut: bool, u: f64, left: f64) -> Read {
                 mark(&mut r, s, at.start, at.start + n, of);
                 mark(&mut r, s, at.end - n, at.end, of);
             }
+            Event::InlineHtml(_) if s[at.clone()].starts_with("<!--") => {
+                gap!(at);
+                // With one of the two blanks around it.
+                let to = at.end + (s[..at.start].ends_with(' ') && s[at.end..].starts_with(' ')) as usize;
+                r.things.push((at.start, to));
+                let of = r.things.len() as u32;
+                mark(&mut r, s, at.start, to, of);
+            }
             Event::Text(_) | Event::InlineHtml(_) => {
                 gap!(at);
                 let dim = matches!(e, Event::InlineHtml(_));
@@ -552,7 +568,7 @@ fn read(s: &str, parsed: &str, shut: bool, u: f64, left: f64) -> Read {
         let mut from = 0;
         while from <= end {
             let to = if shut { end } else { line_end(s, from) };
-            let kind = if shut { Kind::Front } else { Kind::Raw };
+            let kind = if shut { Kind::Hidden } else { Kind::Raw };
             r.leaves.push(Leaf { kind, from, to, first: from, x: left, bars: vec![], bullet: None, language: String::new(), align: vec![], pictures: vec![] });
             from = to + 1;
         }
@@ -609,12 +625,12 @@ fn level_of(l: HeadingLevel) -> u8 {
 
 /// The letters one sees when the cursor is elsewhere, each with its place in the file.
 pub fn plain(s: &str) -> Vec<(char, usize)> {
-    let r = read(s, s, true, 1.0, LEFT);
+    let r = read(s, s, true, None, 1.0, LEFT);
     let mut out: Vec<(char, usize)> = vec![];
     for l in &r.leaves {
         let (mut from, mut to) = (l.first, l.to);
         match l.kind {
-            Kind::Blank | Kind::Rule | Kind::Front => continue,
+            Kind::Blank | Kind::Rule | Kind::Hidden => continue,
             Kind::Code { fenced: true, closed } => {
                 from = (line_end(s, l.from) + 1).min(l.to);
                 to = if closed { line_start(s, l.to).max(from + 1) - 1 } else { to };
@@ -642,7 +658,7 @@ pub fn letters(s: &str, code: bool) -> Vec<(char, usize)> {
 
 /// The title that a link to #name means, by the name that GitHub gives it.
 pub fn title(s: &str, name: &str) -> Option<usize> {
-    let titles = read(s, s, true, 1.0, LEFT).leaves.into_iter().filter(|l| matches!(l.kind, Kind::Heading(_)));
+    let titles = read(s, s, true, None, 1.0, LEFT).leaves.into_iter().filter(|l| matches!(l.kind, Kind::Heading(_)));
     let letters = plain(s);
     let mut seen: HashMap<String, usize> = HashMap::new();
     titles.map(|l| {
@@ -740,7 +756,7 @@ impl Page {
                 }
                 lines(s, &self.starts.1, u, self.left)
             }
-            None => read(s, masked.as_deref().unwrap_or(s), eye.shut || front(s).is_some_and(|end| eye.cursor > end), u, self.left),
+            None => read(s, masked.as_deref().unwrap_or(s), eye.shut || front(s).is_some_and(|end| eye.cursor > end), (!eye.reads).then_some(eye.cursor), u, self.left),
         };
         if opening {
             r.bytes[line].iter_mut().for_each(|b| b.style = Style { mark: true, ..Style::default() });
@@ -805,7 +821,7 @@ impl Page {
             let after = match (l.kind, next.map(|n| n.kind)) {
                 (Kind::Blank, _) | (_, Some(Kind::Blank) | None) => if l.kind == Kind::Heading(1) { 5.0 } else { 0.0 },
                 (Kind::Heading(n), _) => [18.0, 13.0, 8.0, 5.0, 5.0, 5.0][n as usize - 1],
-                (Kind::Line { .. } | Kind::Front, _) => 0.0,
+                (Kind::Line { .. } | Kind::Hidden, _) => 0.0,
                 _ => 4.5,
             } * u;
             let bars_to = y + laid.height + if next.is_some_and(|n| n.bars.len() >= l.bars.len()) { after } else { 0.0 };
@@ -845,7 +861,7 @@ impl Page {
                 out.height = h;
             }
             // A row without height, by which the cursor goes into it from below.
-            Kind::Front => out.rows.push(Row { y: 0.0, h: 0.0, x: l.x, from: line_start(s, l.to), to: l.to, pieces: vec![], margin: 0 }),
+            Kind::Hidden => out.rows.push(Row { y: 0.0, h: 0.0, x: l.x, from: line_start(s, l.to), to: l.to, pieces: vec![], margin: 0 }),
             Kind::Rule => {
                 let mut row = Row { y: 0.0, h: 20.0 * u, x: l.x, from: 0, to: l.to - l.from, pieces: vec![], margin: 0 };
                 if here {
