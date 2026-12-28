@@ -16,7 +16,7 @@ pub fn pictures(page: &mut Page, text: &str, size: Size, all: bool) -> Result<()
     let size = Size { cols: size.cols.min(WIDEST), ..size };
     let (wide, high) = (size.cols * size.cell.0, ROWS * size.cell.1);
     page.printed = true;
-    page.show(text, Eye { cursor: 0, insert: false, reads: true }, &[]);
+    page.show(text, Eye { cursor: 0, insert: false, reads: true, shut: true }, &[]);
     let rows = (page.height / size.cell.1 as f64).ceil() as usize;
     let words = page.words(text, size.cell.1 as f64, rows);
     let shown = if all || rows <= MOST + ROWS { rows } else { MOST };

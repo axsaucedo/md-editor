@@ -73,6 +73,10 @@ pub struct App {
     pub size: Size,
     /// The first row of the terminal that the page shows.
     pub top: i64,
+    /// How many rows from the top the cursor is to be, once the page is laid out.
+    aims: Option<i64>,
+    /// The page was opened, and no key has gone into its front matter yet.
+    shut: bool,
     /// The key that came last, if it is one that goes along a line and nothing waits for more, and where the cursor was before.
     pub along: Option<(Key, usize)>,
     /// j and k go by the rows one sees.
@@ -171,11 +175,13 @@ fn editor(text: &str) -> Editor {
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), editor(&text).lines().join("\n").as_str());
-        let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, came: 1, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, aims: None, shut: false, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, came: 1, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
-        a.resize(size);
+        a.fit(size);
+        a.shut = true;
+        a.pass_front(false);
         a
     }
 
@@ -190,22 +196,26 @@ impl App {
     pub fn with(&mut self, with: With) {
         self.sent = with.sent.clone().map(|f| Comments::new(&self.disk.path, Some(f), &self.ed.lines().join("\n")));
         self.with = with;
-        self.show();
     }
 
     pub fn resize(&mut self, size: Size) {
+        self.fit(size);
+        self.show();
+    }
+
+    fn fit(&mut self, size: Size) {
         self.size = size;
         self.page = Page::new(size.cols * size.cell.0, size.unit());
         self.page.code = language(&self.disk.path);
         self.page.allowed = self.allowed.clone();
         self.page.dir = self.real().parent().unwrap_or("/".as_ref()).into();
-        self.show();
     }
 
     /// Begin at a line, in the middle of the view.
     pub fn start(&mut self, line: usize) {
         if line > 1 {
             self.to_line(line);
+            self.pass_front(false);
         }
     }
 
@@ -215,7 +225,7 @@ impl App {
             self.end_selection();
             (self.chosen, self.at_link) = (None, false);
             self.go(self.offset(line.clamp(1, self.ed.lines().len()), 0));
-            self.aim(self.cursor(), self.shown() / 3);
+            self.aims = Some(self.shown() / 3);
         }
     }
 
@@ -243,6 +253,42 @@ impl App {
         (self.size.rows as i64 - 1).max(1)
     }
 
+    fn lay(&mut self, text: &str) {
+        let eye = Eye { cursor: self.cursor(), insert: self.insert(), reads: self.locked, shut: self.shut(text) };
+        self.page.show(text, eye, &self.said(text));
+    }
+
+    /// Whether the front matter stays hidden also with the cursor in it: while one only reads, and on a page that has nothing
+    /// else, until a key goes into it.
+    fn shut(&self, text: &str) -> bool {
+        self.locked || self.fixed || self.shut && page::front(text) == Some(text.len())
+    }
+
+    /// A line below the front matter, to type in.
+    fn below_front(&mut self) {
+        self.go(self.offset(self.ed.lines().len(), 0));
+        self.ed.key(Key::Char('o'));
+    }
+
+    /// Whether the cursor is in front matter that nobody sees, since the page has nothing else.
+    fn in_front(&self) -> bool {
+        let text = self.ed.lines().join("\n");
+        self.page.code.is_none() && page::front(&text) == Some(text.len()) && self.shut(&text) && self.ed.mode() == "n" && self.ed.command_line().is_none() && self.ed.unfinished_command().is_empty()
+    }
+
+    /// From the front matter to the first words behind it, or to the line behind it if there are none. When one only reads
+    /// that is so after each key, and else when a page is opened.
+    fn pass_front(&mut self, reads: bool) {
+        if self.page.code.is_some() || reads && !(self.locked || self.fixed) {
+            return;
+        }
+        let text = self.ed.lines().join("\n");
+        if let Some(end) = page::front(&text).filter(|end| self.cursor() <= *end) {
+            let words = text[end..].find(|c: char| !c.is_whitespace()).map(|n| end + n);
+            self.go(words.map_or((end + 1).min(text.len()), |at| text[..at].rfind('\n').map_or(0, |n| n + 1)));
+        }
+    }
+
     /// Lay out what is there now, and bring the cursor into view.
     pub fn show(&mut self) {
         // The lines and not the text, which cannot say whether an empty line at its end is one.
@@ -257,15 +303,27 @@ impl App {
         }
         // Who has moved the view keeps it so, also if the cursor goes on from an empty line.
         let calm = self.calm == Some(self.cursor());
+        self.pass_front(true);
+        // Where the cursor may be only the page knows, so one that is new is laid out first.
+        let new = self.page.row_count() == 0;
+        if new {
+            self.lay(&text);
+        }
+        let was = self.cursor();
         self.land(&text);
-        let eye = Eye { cursor: self.cursor(), insert: self.insert(), reads: self.locked };
-        self.page.show(&text, eye, &self.said(&text));
+        // While one reads only the comments look different by where the cursor is.
+        if !new || self.cursor() != was && !(self.comments.all.is_empty() && self.sent.is_none()) {
+            self.lay(&text);
+        }
         self.off_dashes();
         self.settle();
         self.calm = calm.then(|| self.cursor());
         self.foot = self.status();
         let Some((row, r, _)) = self.page.find(self.cursor()) else { return };
         let high = self.size.cell.1 as f64;
+        if let Some(below) = self.aims.take() {
+            self.top = ((r.y / high) as i64 - below).max(0);
+        }
         // The comment on it is to be seen too.
         let on = self.on();
         let low = self.page.box_of(|i, _| Some(i) == on).map_or(r.y + r.h, |b| b.1.y + b.1.h);
@@ -640,7 +698,7 @@ impl App {
         match place.filter(|_| !name.is_empty()) {
             Some(at) => {
                 self.go(at);
-                self.aim(at, 1);
+                self.aims = Some(1);
             }
             None if !name.is_empty() => self.says = format!("there is no title #{name}"),
             None => {}
@@ -651,14 +709,6 @@ impl App {
 
     fn here(&self) -> Back {
         Back { file: self.disk.path.clone(), at: self.cursor(), top: self.top }
-    }
-
-    /// Lay out the page and bring a place of it so many rows below the top.
-    pub fn aim(&mut self, at: usize, below: i64) {
-        self.show();
-        if let Some((_, r, _)) = self.page.find(at) {
-            self.top = ((r.y / self.size.cell.1 as f64) as i64 - below).max(0);
-        }
     }
 
     /// Another file in place of this one, which must have been written.
@@ -706,7 +756,7 @@ impl App {
         }
         let mut was = std::mem::replace(self, new);
         (self.back, self.ahead, self.aside) = (std::mem::take(&mut was.back), std::mem::take(&mut was.ahead), std::mem::take(&mut was.aside));
-        self.resize(was.size);
+        self.fit(was.size);
         self.with(was.with.clone());
         if was.ed.text() != was.saved {
             was.keep();
@@ -782,7 +832,7 @@ impl App {
         }
         self.go(at);
         self.want = None;
-        self.aim(at, below);
+        self.aims = Some(below);
     }
 
     /// With nothing to do: look whether somebody else has written the page or its comments. Says if so.
@@ -1131,13 +1181,14 @@ impl App {
             self.says = self.only_to_read();
             return;
         }
+        let in_front = self.in_front();
         (self.locked, self.chosen) = (false, None);
         let typing = self.insert();
         if !typing {
             if self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty() || self.ed.mode() != "n" {
                 return;
             }
-            self.ed.key(Key::Char('a'));
+            if in_front { self.below_front() } else { self.ed.key(Key::Char('a')) }
         }
         self.stay_in_cell();
         let cell = self.for_cell(text);
@@ -1555,7 +1606,17 @@ impl App {
         if (idle || chosen) && matches!(k, "\t" | "\x1b[Z") {
             return self.step_link(k == "\t", linkward);
         }
+        let (in_front, locked) = (self.in_front(), self.locked);
         if self.locked && self.read(k, linkward) {
+            return;
+        }
+        // Words go below the front matter. To change it one goes into it first.
+        if in_front && !self.locked && !self.fixed && !matches!(k, ":" | "/" | "?" | "\x1b" | "q" | "Z") {
+            match k {
+                "i" | "I" | "a" | "A" | "o" | "O" => self.below_front(),
+                "h" | "j" | "k" | "l" | "w" | "b" | "e" | "0" | "^" | "$" | "g" | "G" | "v" | "V" => self.shut = false,
+                _ => (self.locked, self.says) = (locked, "i types below the front matter, k goes into it".into()),
+            }
             return;
         }
         if k == "\x1b" && self.layers && !self.locked && self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() {

@@ -168,6 +168,7 @@ fn main() {
     }
     a.open_to(read, fixed);
     a.with(with);
+    a.start(line);
     a.show();
     let (mut times, mut hidden, mut beside, mut strips) = (vec![], 0, 0, HashMap::new());
     for k in typed(&keys) {

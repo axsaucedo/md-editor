@@ -107,6 +107,8 @@ enum Kind {
     Heading(u8),
     Code { fenced: bool, closed: bool },
     Rule,
+    /// Front matter that nobody edits now: it takes no room.
+    Front,
     /// Its text shows while the cursor is in it.
     Table,
     /// Shown as it is written, as HTML is.
@@ -216,6 +218,8 @@ pub struct Eye {
     pub insert: bool,
     /// One reads, and no source stays open.
     pub reads: bool,
+    /// The front matter stays hidden also with the cursor in it.
+    pub shut: bool,
 }
 
 pub struct Page {
@@ -244,6 +248,8 @@ pub struct Page {
     cache: HashMap<u64, Rc<Laid>>,
     /// How many leaves were laid out anew the last time.
     pub anew: usize,
+    /// How often the page was laid out.
+    pub times: usize,
     fonts: HashMap<(u32, bool, bool, bool), CFRetained<CTFont>>,
     space: CFRetained<CGColorSpace>,
 }
@@ -282,9 +288,32 @@ fn trimmed(s: &str, from: usize, to: usize) -> usize {
     from + s[from..to].trim_end_matches(['\n', '\r']).len()
 }
 
-/// What the parser reads in place of the file is as long, letter for letter.
-fn read(s: &str, parsed: &str, u: f64, left: f64) -> Read {
+/// Where the front matter ends, before the line break: what stands between two lines of --- at the very top, as Joplin and
+/// kb write it. Each line has to look like it, so that nothing of a page that begins with a rule is hidden.
+pub fn front(s: &str) -> Option<usize> {
+    let key = |l: &str| l.split_once(':').is_some_and(|(k, v)| !k.is_empty() && k.chars().all(|c| c.is_alphanumeric() || "_-.".contains(c)) && (v.is_empty() || v.starts_with(' ')));
+    let mut at = 0;
+    for (n, l) in s.split('\n').enumerate() {
+        let fine = match (n, l.trim_end()) {
+            (0, l) => l == "---",
+            (1, l) => key(l),
+            (_, "---" | "...") => return Some(at + l.len()),
+            (_, t) => t.is_empty() || l.starts_with([' ', '\t', '#']) || t == "-" || l.starts_with("- ") || key(t),
+        };
+        if !fine {
+            return None;
+        }
+        at += l.len() + 1;
+    }
+    None
+}
+
+/// What the parser reads in place of the file is as long, letter for letter. The front matter is not for it: that is one
+/// leaf without any room, or its lines as they are written.
+fn read(s: &str, parsed: &str, shut: bool, u: f64, left: f64) -> Read {
     let mut r = Read { bytes: vec![Byte::default(); s.len() + 1], things: vec![], leaves: vec![], links: vec![] };
+    let masked = front(s).map(|end| parsed[..end].bytes().map(|b| if b == b'\n' { '\n' } else { ' ' }).collect::<String>() + &parsed[end..]);
+    let parsed = masked.as_deref().unwrap_or(parsed);
     let mut st = Style::default();
     let mut lists: Vec<Option<u64>> = vec![];
     let mut quotes: Vec<f64> = vec![];
@@ -519,6 +548,15 @@ fn read(s: &str, parsed: &str, u: f64, left: f64) -> Read {
         }
     }
     close(&mut r, &mut open);
+    if let Some(end) = front(s) {
+        let mut from = 0;
+        while from <= end {
+            let to = if shut { end } else { line_end(s, from) };
+            let kind = if shut { Kind::Front } else { Kind::Raw };
+            r.leaves.push(Leaf { kind, from, to, first: from, x: left, bars: vec![], bullet: None, language: String::new(), align: vec![], pictures: vec![] });
+            from = to + 1;
+        }
+    }
     r.leaves.sort_by_key(|l| l.from);
     for l in r.leaves.iter_mut().filter(|l| l.kind == Kind::Text) {
         let all: Vec<&Link> = r.links.iter().filter(|p| (l.first..l.to).contains(&p.from) && s[p.from..].starts_with("![")).collect();
@@ -571,12 +609,12 @@ fn level_of(l: HeadingLevel) -> u8 {
 
 /// The letters one sees when the cursor is elsewhere, each with its place in the file.
 pub fn plain(s: &str) -> Vec<(char, usize)> {
-    let r = read(s, s, 1.0, LEFT);
+    let r = read(s, s, true, 1.0, LEFT);
     let mut out: Vec<(char, usize)> = vec![];
     for l in &r.leaves {
         let (mut from, mut to) = (l.first, l.to);
         match l.kind {
-            Kind::Blank | Kind::Rule => continue,
+            Kind::Blank | Kind::Rule | Kind::Front => continue,
             Kind::Code { fenced: true, closed } => {
                 from = (line_end(s, l.from) + 1).min(l.to);
                 to = if closed { line_start(s, l.to).max(from + 1) - 1 } else { to };
@@ -604,7 +642,7 @@ pub fn letters(s: &str, code: bool) -> Vec<(char, usize)> {
 
 /// The title that a link to #name means, by the name that GitHub gives it.
 pub fn title(s: &str, name: &str) -> Option<usize> {
-    let titles = read(s, s, 1.0, LEFT).leaves.into_iter().filter(|l| matches!(l.kind, Kind::Heading(_)));
+    let titles = read(s, s, true, 1.0, LEFT).leaves.into_iter().filter(|l| matches!(l.kind, Kind::Heading(_)));
     let letters = plain(s);
     let mut seen: HashMap<String, usize> = HashMap::new();
     titles.map(|l| {
@@ -648,7 +686,7 @@ pub struct Over {
 
 impl Page {
     pub fn new(width: usize, u: f64) -> Page {
-        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), slid: (usize::MAX, 0.0), cache: HashMap::new(), anew: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
+        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), slid: (usize::MAX, 0.0), cache: HashMap::new(), anew: 0, times: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
     }
 
     fn right(&self) -> f64 {
@@ -679,7 +717,7 @@ impl Page {
                 }
                 lines(s, &self.starts.1, u, self.left)
             }
-            None => read(s, masked.as_deref().unwrap_or(s), u, self.left),
+            None => read(s, masked.as_deref().unwrap_or(s), eye.shut || front(s).is_some_and(|end| eye.cursor > end), u, self.left),
         };
         if opening {
             r.bytes[line].iter_mut().for_each(|b| b.style = Style { mark: true, ..Style::default() });
@@ -687,6 +725,7 @@ impl Page {
         let mut kept = HashMap::new();
         self.placed.clear();
         self.anew = 0;
+        self.times += 1;
         let mut y = 18.0 * u;
         let mut blanks = 0;
         let open = self.open.take();
@@ -743,7 +782,7 @@ impl Page {
             let after = match (l.kind, next.map(|n| n.kind)) {
                 (Kind::Blank, _) | (_, Some(Kind::Blank) | None) => if l.kind == Kind::Heading(1) { 5.0 } else { 0.0 },
                 (Kind::Heading(n), _) => [18.0, 13.0, 8.0, 5.0, 5.0, 5.0][n as usize - 1],
-                (Kind::Line { .. }, _) => 0.0,
+                (Kind::Line { .. } | Kind::Front, _) => 0.0,
                 _ => 4.5,
             } * u;
             let bars_to = y + laid.height + if next.is_some_and(|n| n.bars.len() >= l.bars.len()) { after } else { 0.0 };
@@ -782,6 +821,8 @@ impl Page {
                 out.rows.push(row);
                 out.height = h;
             }
+            // A row without height, by which the cursor goes into it from below.
+            Kind::Front => out.rows.push(Row { y: 0.0, h: 0.0, x: l.x, from: line_start(s, l.to), to: l.to, pieces: vec![], margin: 0 }),
             Kind::Rule => {
                 let mut row = Row { y: 0.0, h: 20.0 * u, x: l.x, from: 0, to: l.to - l.from, pieces: vec![], margin: 0 };
                 if here {

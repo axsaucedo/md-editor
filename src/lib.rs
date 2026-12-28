@@ -145,3 +145,24 @@ pub fn png(mut px: Vec<u8>, w: usize, h: usize) -> Option<Vec<u8>> {
         to.finalize().then(|| data.to_vec())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How often the page is laid out cannot be seen from outside, only felt.
+    #[test]
+    fn a_page_is_laid_out_once_to_open_it() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/once");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("one.md");
+        let size = Size { cols: 100, rows: 40, cell: (16, 33) };
+        for front in ["", "\n\n", "---\ntitle: x\n---\n", "---\ntitle: x\n---\n\n"] {
+            std::fs::write(&file, format!("{front}# One\n\n{}", "Some words and [a link](b.md).\n\n".repeat(300))).unwrap();
+            for line in [1, 200] {
+                let r = Reader::open(file.clone(), None, line, size, With::default()).unwrap();
+                assert_eq!((r.0.page.times, r.line() >= line), (1, true), "{front:?} at line {line}");
+            }
+        }
+    }
+}

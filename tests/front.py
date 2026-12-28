@@ -1,0 +1,97 @@
+"""Front matter, the lines between --- at the top of a page: unseen while one reads, and text when the cursor goes into it to edit."""
+import pathlib, subprocess, sys
+
+root = pathlib.Path(__file__).resolve().parents[1]
+program, tmp = root / "target/release/md-editor", root / "tmp/front"
+tmp.mkdir(parents=True, exist_ok=True)
+page, plain, notes, bad = tmp / "page.md", tmp / "plain.md", tmp / "notes.txt", 0
+FRONT = '---\ntitle: "Tides"\ntags:\n  - sea\nupdated: 2026-12-01\n---\n'
+REST = "High water. [there](x.md)\n\n| Day | Time |\n|---|---|\n| Monday | 06:10 |\n\nThe end.\n"
+
+def check(what, good, *saw):
+    global bad
+    if not good:
+        bad += 1
+        print(f"{what}: {' '.join(str(s) for s in saw)}")
+
+def run(file, how, keys, shot=None):
+    """The line, the height of the page and the mode after each key."""
+    notes.unlink(missing_ok=True)
+    said = subprocess.run([program, *how, file, "--notes", notes, "--keys", keys, "--trace", "--out", tmp / "out.md", *(["--shot", shot] if shot else [])], capture_output=True, text=True, timeout=60).stdout
+    rows = [l.split("\t") for l in said.splitlines() if l.startswith("=\t")]
+    return [(int(r[2].split()[0]), int(r[4]), r[1]) for r in rows], said
+
+plain.write_text(REST)
+for name, front in ((n, f) for n, f in [("front", FRONT), ("a blank line behind it", FRONT + "\n"), ("closed by dots", FRONT[:-4] + "...\n"), ("one key", "---\ntitle: x\n---\n"), ("a long value", "---\ntitle: >-\n  two lines\n  of it\n\nid: 0a\n---\n")]):
+    page.write_text(front + REST)
+    first = (front + REST).split("\n").index(REST.split("\n")[0]) + 1
+    bare = "\n\n" not in front[-3:]
+    for how in (["-M"], ["-R"]):
+        # What one sees is the page without it, to the pixel.
+        seen, _ = run(page, how, "gg", tmp / "a.png")
+        want, _ = run(plain, how, "gg", tmp / "b.png")
+        check(f"{name} {how}: it begins at the first words", seen[-1][0] == first, seen)
+        if bare:
+            check(f"{name} {how}: nothing of it is drawn", seen[-1][1] == want[-1][1], seen, want)
+            check(f"{name} {how}: the same picture", (tmp / "a.png").read_bytes() == (tmp / "b.png").read_bytes())
+        for keys in ("j" * 9 + "k" * 12, "Ggg", "G1G", "GH", "V" + "k" * 3, "<C-d><C-u>", "/title<CR>", "/Tides<CR>", "/end<CR>gg", "<Tab>k", "Gd", "<Up>", "zt", "}{", "[["):
+            lines = [r[0] for r in run(page, how, keys)[0]]
+            check(f"{name} {how} {keys}: the cursor stays out of it", min(lines) >= first, lines)
+    # Where nothing can be changed, also with a cursor of its own.
+    for keys in ("wgg", "vgg", "wk", "w0kkk", "wH", "w1G"):
+        lines = [r[0] for r in run(page, ["-M"], keys)[0]]
+        check(f"{name} -M {keys}: the cursor stays out of it", min(lines) > front.rstrip("\n").count("\n") + 1, lines)
+    # A comment is on the first words, with their line in the file.
+    run(page, ["-M"], "gg<CR>why<CR>")
+    check(f"{name}: a comment says the line of the file", f"page.md:{first}: why" in notes.read_text(), notes.read_text() if notes.exists() else "no comment")
+
+    # To edit: out of it at first, k and gg go into it and it is text, and j leaves it again.
+    ends = front.rstrip("\n").count("\n") + 1
+    start = run(page, [], "<Esc>")[0][-1]
+    check(f"{name}: an editor opens behind it", start[0] == first, start)
+    if bare:
+        up = run(page, [], "k")[0][-1]
+        check(f"{name}: k goes to its last line", up[0] == ends and up[1] > start[1] + 40, up, start)
+        check(f"{name}: and j out of it", run(page, [], "kj")[0][-1][:2] == start[:2], run(page, [], "kj")[0])
+    top = run(page, [], "gg")[0][-1]
+    check(f"{name}: gg goes to its first line", top[0] == 1 and top[1] > start[1] + 40, top, start)
+    run(page, [], "ggjA!<Esc>G:w<CR>")
+    lines = (front + REST).split("\n")
+    lines[1] += "!"
+    check(f"{name}: it can be changed, and nothing else is", page.read_text() == "\n".join(lines), page.read_text())
+    page.write_text(front + REST)
+    check(f"{name}: a way through it and back changes nothing", run(page, [], "ggjjjjjjjjkkkkkkkkG")[0] and (tmp / "out.md").read_text() == front + REST)
+
+# What only looks like it stays on the page.
+for name, text in [("a rule and a sentence", "---\nNote: this stays.\n\nAnd this too.\n\n---\n\nEnd.\n"), ("a rule and a blank line", "---\n\ntitle: x\n\n---\n"), ("no end", "---\ntitle: x\n\nwords\n"), ("not at the top", "words\n\n---\ntitle: x\n---\n"), ("two rules", "---\n---\nwords\n")]:
+    page.write_text(text)
+    lines = [r[0] for r in run(page, ["-M"], "Ggg")[0]]
+    first = min(n for n, l in enumerate(text.split("\n"), 1) if l.strip("- "))
+    check(f"{name}: is read", min(lines) <= first, lines)
+
+# A page with nothing else: empty, and nothing falls over.
+for text in (FRONT, FRONT.rstrip("\n"), FRONT + "\n\n"):
+    page.write_text(text)
+    for how in (["-M"], ["-R"], []):
+        for keys in ("jkgGgg", "V<Esc>", "<CR>x<CR>", "<Tab>", "Go", "/x<CR>", "wkj"):
+            rows, said = run(page, how, keys)
+            check(f"only front matter {how} {keys}", rows and " keys, half in" in said, said[-300:])
+    check("only front matter: nothing is drawn", run(page, ["-M"], "g")[0][-1][1] < 170, run(page, ["-M"], "g")[0])
+
+# So is each new note of kb. What one types stands below, however the page was opened, and the title stays.
+for text, last in ((FRONT + "\n", 8), (FRONT, 7), (FRONT.rstrip("\n"), 7)):
+    for how in ([], ["-R"], ["+8"], ["-R", "+8"], ["+1"]):
+        for key in "iaoIAO":
+            page.write_text(text)
+            run(page, how, key + "Hello<Esc>:w<CR>")
+            got = page.read_text()
+            check(f"{text[-6:]!r} {how}: {key} types below it", got.startswith(FRONT) and got[len(FRONT):].strip("\n") == "Hello", repr(got))
+        for key in ("x", "dd", "p", "D", "rX", "J", "~", "cc"):
+            page.write_text(text)
+            run(page, how, key + "<Esc>:w<CR>")
+            check(f"{text[-6:]!r} {how}: {key} leaves it", page.read_text().rstrip("\n") == FRONT.rstrip("\n"), repr(page.read_text()))
+    page.write_text(text)
+    check("and k shows it to edit", run(page, [], "kk")[0][-1][1] > 150, run(page, [], "kk")[0])
+
+print("front:", f"{bad} bad" if bad else "all good")
+sys.exit(bad > 0)
