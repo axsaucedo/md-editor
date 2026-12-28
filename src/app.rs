@@ -1838,6 +1838,12 @@ impl App {
         out
     }
 
+    /// Whether something that is selected is between two heights of the page. ph looks for its colour only in rows whose
+    /// picture cells are bold, and who draws the rows makes them so.
+    pub fn picked_in(&self, from: f64, to: f64) -> bool {
+        self.picked().iter().any(|p| p.y < to && p.y + p.h > from)
+    }
+
     pub fn status(&self) -> (String, Option<usize>) {
         if let Some(l) = &self.left {
             let lines = l.text.lines().count();

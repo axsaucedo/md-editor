@@ -58,7 +58,7 @@ impl Screen {
             let place = term::place(self.strips[&n].1, r as usize, a.size.cols);
             // ph looks for what is selected only in rows whose cells are bold. A cell of a picture has no letter that shows it.
             let from = (a.top + y) as f64 * a.size.cell.1 as f64;
-            let bold = if over.picked.iter().any(|p| p.y < from + a.size.cell.1 as f64 && p.y + p.h > from) { "\x1b[1m" } else { "" };
+            let bold = if a.picked_in(from, from + a.size.cell.1 as f64) { "\x1b[1m" } else { "" };
             s += &format!("\x1b[{};1H\x1b[0m{bold}{place}", y + 1);
         }
         s += &format!("\x1b[{};1H\x1b[0m{foot}\x1b[K\x1b[0m", a.size.rows);
