@@ -62,6 +62,13 @@ session("somebody else writes the comments", words, [(lambda f: notes.write_text
 session("a link opens another page and Backspace comes back", "a [there](other.md#part-two) b\n", [("w\r", lambda t, b: "COMMENT" in b and "hands.md" in b), ("\x1b", lambda t, b: True), ("\t\r", lambda t, b: "other.md" in b and "5/7" in b), ("\x7f", lambda t, b: "hands.md" in b and "1/1" in b), ("]l\r", lambda t, b: "other.md" in b)])
 session("a click on a link", "[there](other.md) b\n", [("G$", lambda t, b: True), (click(110, 60), lambda t, b: "other.md" in b)])
 session("links that lead outside, or nowhere", "[a](https://x.y/z) [b](no.md)\n", [("\t", lambda t, b: said(opened) == "" and "Enter opens https://x.y/z" in b), ("\r", lambda t, b: said(opened) == "https://x.y/z\n" and "opened https://x.y/z" in b), ("\t\r", lambda t, b: "there is no no.md" in b)])
+(here / "tmp/hands.md").write_text("[a](https://x.y/\N{RIGHT-TO-LEFT OVERRIDE}" + "a" * 60 + ") b\n")
+p = Pane("-R", here / "tmp/hands.md")
+foot = p.type("\t")
+if "Enter opens https://x.y/aaa" not in foot or "aaa..." not in foot:
+    bad += 1
+    print(f"a long address is cut and says so: {foot!r}")
+p.close()
 session("a link is opened from no folder of the page", "[a](https://x.y/z) b\n", [("\t\r", lambda t, b: said(opened) == "https://x.y/z\n" and said(where) == "/\n")])
 session("Enter opens only right after Tab", "[aa](https://x.y/z) b\n", [("\tl\r", lambda t, b: said(opened) == "" and "COMMENT" in b)])
 session("by mouse it is the same", "[x.y](https://bad.y/z) b\n", [(click(110, 60), lambda t, b: said(opened) == "https://bad.y/z\n" and "opened https://bad.y/z" in b)])

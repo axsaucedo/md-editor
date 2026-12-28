@@ -2034,7 +2034,10 @@ impl App {
                 _ if self.locked && self.block().is_some_and(|b| b.1.is_ok()) => "r runs it   Enter comments   ".into(),
                 _ if self.locked && self.page.wide(self.cursor()) => "← → move it   Enter comments   ".into(),
                 _ if let Some(l) = link => {
-                    let leads: String = l.leads.chars().take(self.size.cols / 3).collect();
+                    let mut leads: String = l.leads.chars().filter(|c| seen(*c)).collect();
+                    if let Some((i, _)) = leads.char_indices().nth(self.size.cols / 3) {
+                        leads.replace_range(i.., "...");
+                    }
                     if self.at_link { format!("Enter opens {leads}   ") } else { format!("Enter comments   {tab}, then Enter opens {leads}   ") }
                 }
                 _ if !self.back.is_empty() => "Backspace goes back   Enter comments   ".into(),
