@@ -1794,7 +1794,8 @@ impl App {
     }
 
     fn copied(&mut self, words: &str) {
-        self.copies = Some(words.into());
+        // The page does not show control characters, so who pastes the words does not know of them.
+        self.copies = Some(words.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect());
         self.says = "copied".into();
     }
 
