@@ -49,8 +49,6 @@ pub struct App {
     pub how: (bool, bool),
     /// The key before went to a link, and Enter opens that. Everywhere else Enter comments.
     pub at_link: bool,
-    /// Where the link leads that was asked about before it opens outside.
-    pub asked: Option<String>,
     /// Pictures from elsewhere that somebody wants to see.
     pub allowed: Vec<String>,
     /// How the command goes on that was refused: 2 for a motion, 1 for one more key. They are not commands of their own.
@@ -137,6 +135,8 @@ fn clipboard() -> String {
 /// Before the words of a comment that is still being typed.
 const UNFINISHED: &str = "(unfinished) ";
 const FIXED: &str = "this page is only to read";
+/// While one reads, the view goes along when the cursor comes to this part of it from the top or the bottom: 4 is a quarter.
+const READING_EDGE: i64 = 4;
 const UNSAVED: &str = "not written yet: :w writes, :q! closes without";
 const OTHERS: &str = "somebody else has written this file: :w! writes over it, :e! takes theirs";
 
@@ -148,7 +148,7 @@ fn closes(what: &str) -> bool {
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), Editor::new(&text).lines().join("\n").as_str());
-        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: Editor::new(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
@@ -248,8 +248,8 @@ impl App {
         let (a, b) = ((r.y / high) as i64, (low.max(r.y + r.h) / high) as i64);
         let room = self.shown();
         let last = (self.page.height / high).ceil() as i64 - room;
-        // All of it with two rows around. If the view was moved, or if there is no room for all, a row of it.
-        let (least, most) = if calm { (a + 1 - room, (self.page.span(row).1 / high) as i64 - 1) } else { (b + 3 - room, a - 2) };
+        // All of it with some rows around. If the view was moved, or if there is no room for all, a row of it.
+        let (least, most) = if calm { (a + 1 - room, (self.page.span(row).1 / high) as i64 - 1) } else { (b + 1 + self.edge() - room, a - self.edge()) };
         self.top = self.top.clamp(least.min(most), least.max(most)).min(last).max(0);
     }
 
@@ -552,7 +552,7 @@ impl App {
                 self.says = format!("not opened, only http, https and mailto are: {leads}");
                 return;
             }
-            return self.outside(leads, link);
+            return self.outside(leads);
         }
         if self.page.elsewhere(leads) {
             // A picture that is not beside the page shows once somebody wants it.
@@ -576,7 +576,7 @@ impl App {
                 return;
             }
             if foreign(&to) {
-                return self.outside(&to.to_string_lossy(), link);
+                return self.outside(&to.to_string_lossy());
             }
             let mut file = to.clone();
             if let Some(t) = trial {
@@ -815,16 +815,8 @@ impl App {
         }
     }
 
-    /// Something for another program. If the words of the link do not say where it leads, that is shown first.
-    fn outside(&mut self, what: &str, link: &Link) {
-        let words = self.comments.words(link.from, link.to);
-        let said = what == words || what.split_once("://").is_some_and(|w| w.1 == words) || what.strip_prefix("mailto:") == Some(&words);
-        if !said && self.asked.as_deref() != Some(what) {
-            self.says = format!("once more opens {what}");
-            (self.asked, self.at_link) = (Some(what.into()), true);
-            return;
-        }
-        self.asked = None;
+    /// Something for another program. Where it leads stands in the last row as soon as one is on the link.
+    fn outside(&mut self, what: &str) {
         let with = std::env::var("PH_VIEW_OPEN").unwrap_or("open".into());
         let ok = std::process::Command::new(&with).arg(what).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
         self.says = match ok {
@@ -1012,17 +1004,24 @@ impl App {
     }
 
     /// The view goes up or down, and the cursor stays where it is as long as that is seen.
+    /// How many rows are always seen above and below the cursor, where there are any.
+    fn edge(&self) -> i64 {
+        // Under a hand that drags the view goes along only at its very edge.
+        if self.locked && self.press.is_none() { self.shown() / READING_EDGE } else { 2 }
+    }
+
     pub fn scroll(&mut self, by: i64) {
         let high = self.size.cell.1 as f64;
         let last = (self.page.height / high).ceil() as i64 - self.shown();
         self.top = (self.top + by).clamp(0, last.max(0));
         self.calm = Some(self.cursor());
         let Some((row, r, _)) = self.page.find(self.cursor()) else { return };
-        let (from, to) = (self.page.row_at((self.top + 3) as f64 * high), self.page.row_at((self.top + self.shown() - 4) as f64 * high));
+        let edge = self.edge().max(3);
+        let (from, to) = (self.page.row_at((self.top + edge) as f64 * high), self.page.row_at((self.top + self.shown() - 1 - edge) as f64 * high));
         // Of a row with a comment under it only that may be left in the view: then rather the next one, if one sees it.
         let (top, end) = (self.top as f64 * high, (self.top + self.shown()) as f64 * high);
         let (y, next) = self.page.span(from);
-        let from = if y < top && next + 4.0 * high < end && from + 1 < self.page.row_count() && next > top + 3.0 * high { from + 1 } else { from };
+        let from = if y < top && next + 4.0 * high < end && from + 1 < self.page.row_count() && next > top + edge as f64 * high { from + 1 } else { from };
         let to = if row < from && self.top > 0 { from } else if row > to && self.top < last { to } else { return };
         let x = self.want.unwrap_or(r.x);
         if let Some(at) = self.page.at_row(to, x, self.insert()) {
@@ -1117,6 +1116,7 @@ impl App {
     /// Back to reading, in the same place. What is not written yet stays, and one reads it as it is now.
     pub fn lock(&mut self) {
         (self.locked, self.at_link) = (true, false);
+        self.calm = Some(self.cursor());
         if self.ed.text() != self.saved {
             self.says = "not written yet: :w writes".into();
         }
@@ -1329,9 +1329,6 @@ impl App {
 
     pub fn key(&mut self, k: &str) {
         let was = (self.chosen, self.cursor());
-        if k != "\r" {
-            self.asked = None;
-        }
         let linkward = std::mem::take(&mut self.at_link);
         let page = self.disk.path.clone();
         self.stay_in_cell();
@@ -1677,6 +1674,8 @@ impl App {
                 let link = self.page.link_at(x, y + (self.top * self.size.cell.1 as i64) as f64);
                 if let Some(at) = self.page.at_row(row, x, self.insert()) {
                     self.go(at);
+                    // What is under the pointer stays there.
+                    self.calm = Some(self.cursor());
                     (self.want, self.at_link, self.chosen) = (None, false, None);
                     self.press = Some((at, x, y, link));
                     // Two clicks take the word, three the line.
@@ -1691,6 +1690,7 @@ impl App {
                 }
             }
             0 => {
+                self.calm = Some(self.cursor());
                 // One click on a link opens it. A second one or a drag takes words.
                 let link = self.press.take().and_then(|p| p.3).filter(|_| self.ed.mode() == "n" && self.clicked.3 == 1);
                 if let Some(l) = link {

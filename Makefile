@@ -1,4 +1,4 @@
-# md-editor: make, make run FILE=..., make test. Nothing here is downloaded, and only make install writes outside of this folder.
+# md-editor: make setup once, then make run FILE=..., make test. Only make setup downloads, and only make install writes outside of this folder.
 HERE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 VIM := rustvim
 VIM_AT := f7a7897
@@ -10,6 +10,7 @@ TRY := $(HERE)/tmp/try
 
 .PHONY: help build run try try-read test neovim speed install clean
 help:
+	@echo "make setup               once: fetch our two engines and the crates"
 	@echo "make run FILE=page.md    edit a file"
 	@echo "make try                 try it on a copy of a sample, PAGE=page.md for a copy of another one"
 	@echo "make try-read            the same, opened to read and comment: i edits, Escape goes back"
@@ -28,6 +29,7 @@ $(HERE)/tmp/engine/Cargo.toml: $(HERE)/engine.patch $(HERE)/Makefile
 # Our engine for diagrams, as it was at this commit.
 $(HERE)/tmp/micro-mermaid/Cargo.toml: $(HERE)/Makefile
 	@rm -rf $(HERE)/tmp/micro-mermaid && mkdir -p $(HERE)/tmp
+	@$(call fetched,$(MERMAID),$(MERMAID_FROM),$(MERMAID_AT))
 	@git -C $(MERMAID) archive --prefix=micro-mermaid/ $(MERMAID_AT) | tar -x -m -C $(HERE)/tmp
 
 build: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml

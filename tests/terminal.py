@@ -56,9 +56,9 @@ session("next and back", words, [("viw\ra\r3Gviw\rb\r", lambda t, b: True), ("gg
 session("somebody else writes the comments", words, [(lambda f: notes.write_text("hands.md:3: from an agent\n    > six\nother.md:1: elsewhere\n    > text\n"), lambda t, b: True), ("j", lambda t, b: "1 comment" in b), ("ggviw\rmine\r", lambda t, b: "other.md:1: elsewhere\n    > text\n" in said() and "from an agent" in said() and "mine" in said())])
 session("a link opens another page and Backspace comes back", "a [there](other.md#part-two) b\n", [("w\r", lambda t, b: "COMMENT" in b and "hands.md" in b), ("\x1b", lambda t, b: True), ("\t\r", lambda t, b: "other.md" in b and "5/7" in b), ("\x7f", lambda t, b: "hands.md" in b and "1/1" in b), ("]l\r", lambda t, b: "other.md" in b)])
 session("a click on a link", "[there](other.md) b\n", [("G$", lambda t, b: True), (click(110, 60), lambda t, b: "other.md" in b)])
-session("links that lead outside, or nowhere", "[a](https://x.y/z) [b](no.md)\n", [("\t\r", lambda t, b: said(opened) == "" and "once more opens https://x.y/z" in b), ("\r", lambda t, b: said(opened) == "https://x.y/z\n"), ("\t\r", lambda t, b: "there is no no.md" in b)])
-session("asked once more only right after", "[aa](https://x.y/z) b\n", [("\t\r", lambda t, b: "once more" in b), ("l\t\r", lambda t, b: said(opened) == ""), ("\r", lambda t, b: said(opened) == "https://x.y/z\n")])
-session("by mouse it is the same", "[x.y](https://bad.y/z) b\n", [(click(110, 60), lambda t, b: said(opened) == "" and "once more opens https://bad.y/z" in b), (lambda f: time.sleep(0.5), lambda t, b: True), (click(110, 60), lambda t, b: said(opened) == "https://bad.y/z\n")])
+session("links that lead outside, or nowhere", "[a](https://x.y/z) [b](no.md)\n", [("\t", lambda t, b: said(opened) == "" and "Enter opens https://x.y/z" in b), ("\r", lambda t, b: said(opened) == "https://x.y/z\n" and "opened https://x.y/z" in b), ("\t\r", lambda t, b: "there is no no.md" in b)])
+session("Enter opens only right after Tab", "[aa](https://x.y/z) b\n", [("\tl\r", lambda t, b: said(opened) == "" and "COMMENT" in b)])
+session("by mouse it is the same", "[x.y](https://bad.y/z) b\n", [(click(110, 60), lambda t, b: said(opened) == "https://bad.y/z\n" and "opened https://bad.y/z" in b)])
 session("words that say where it leads", "<https://x.y/z> <a@b.c>\n", [("\t\r", lambda t, b: said(opened) == "https://x.y/z\n"), ("\t\r", lambda t, b: "mailto:a@b.c" in said(opened))])
 for leads in ("file:///etc/hosts", "FILE:///etc/hosts", "javascript:alert(1)", "x-apple.systempreferences:a", "ssh://a", "http2:a"):
     session(f"never opened: {leads}", f"[a]({leads}) b\n", [("\t\r\r", lambda t, b: said(opened) == "" and ("not opened" in b or "there is no" in b) and "hands.md" in b)])
@@ -66,7 +66,7 @@ session("nor a folder or a program", "[a](/Applications) [b](/bin/ls)\n", [("\t\
 far = here / "tmp/far"
 far.mkdir(exist_ok=True)
 (far / "square.png").write_bytes((here / "tests/looks/square.png").read_bytes())
-session("a file for a viewer is asked about too", "[a](far/square.png) b\n", [("\t\r", lambda t, b: said(opened) == "" and "once more opens" in b), ("\r", lambda t, b: said(opened).endswith("tmp/far/square.png\n"))])
+session("a file for a viewer opens there", "[a](far/square.png) b\n", [("\t\r", lambda t, b: said(opened).endswith("tmp/far/square.png\n"))])
 session("a comment stays with its words when somebody else writes the page", words, [("3Gwviw\rx\r", notes_are("p:3: x", "    > six")), (lambda f: f.write_text("# new\n\n" + words), lambda t, b: True), ("", lambda t, b: "somebody else" in b), ("]c", lambda t, b: "5/5" in b), (":w\r", notes_are("p:5: x", "    > six"))])
 holds = lambda what: lambda t, b: clip.read_text() == what
 session("the clipboard", "one é two\n\nb\n", [('"+yy', holds("one é two\n")), ('w"+yiw', holds("é")), ('viw"*d', holds("é")), ('G"+yl', holds("b")), ("yy", holds("b"))])
