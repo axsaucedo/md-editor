@@ -1402,7 +1402,7 @@ impl App {
         self.press_key(k, linkward);
         self.stay_in_cell();
         // Before the next key, which may come at once.
-        if !self.insert() && self.ed.lines()[self.ed.cursor().0 - 1].contains(['|', '-']) {
+        if !self.insert() && self.ed.lines()[self.ed.cursor().0 - 1].chars().all(|c| "|-: >\t".contains(c)) {
             self.show();
         }
         // Who comes back stands on the link that led away.
