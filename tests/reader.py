@@ -107,6 +107,28 @@ os.close(p.fd)
 gone = os.waitstatus_to_exitcode(os.waitpid(p.pid, 0)[1])
 check("nor when the terminal is gone", not folder(p).exists(), gone)
 
+# After a SIGKILL the next one that opens a page removes them, and only them. `left` is a temporary directory of our own.
+p = Pane("-M", f)
+p.kill(9)
+killed, runs = folder(p), Pane("-M", f)
+kept = [left / "md-editor-999999", left / "md-editor-other", left / "other-999998", left / "md-editor-999997"]
+for k in kept[:3]:
+    k.mkdir()
+    (k / "1.rgba").write_text("x")
+(kept[0] / "words.md").write_text("not a picture")
+kept[3].symlink_to(kept[2])
+had = killed.exists()
+p = Pane("-M", f)
+for _ in range(50):
+    if not killed.exists():
+        break
+    p.pump(0.1)
+check("the next one sweeps", not killed.exists(), had)
+p.pump(0.5)
+check("and only what is of nobody", all(k.exists() for k in [*kept, folder(p), folder(runs), kept[2] / "1.rgba"]), list(left.iterdir()))
+p.close()
+runs.close()
+
 # No comment gets lost, however the page is closed: finished, or cut off while it is typed. Only Escape twice deletes one.
 said = lambda: notes.read_text() if notes.exists() else ""
 for name, keys, end, holds in (
