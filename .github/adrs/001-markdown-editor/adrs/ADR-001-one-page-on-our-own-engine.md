@@ -1,6 +1,6 @@
 # ADR-001: One page, on our own Vim engine and our own drawer
 
-Accepted on 2026-12-27: "build now nd use the learnings".
+Accepted on 2026-12-27.
 
 **The file is the only truth.** The engine holds its text as it is. The page is laid out from that text, and each letter on the page knows its byte in the file. Marks are hidden or shown by the layout and never taken out of the text. So a save writes back what was read, plus what was typed.
 

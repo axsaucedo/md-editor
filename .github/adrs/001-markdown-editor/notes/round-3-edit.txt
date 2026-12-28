@@ -1,4 +1,0 @@
-edit.md:9: Table still edits directly as markdown text, instead of as rich tet like vscode. what was the decision to do this? was it just not easily doable?
-    > in June
-edit.md:16: when running c-d or c-u and an image is present it seems to jump quite a lot.
-    > beans
