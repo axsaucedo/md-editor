@@ -3,7 +3,7 @@
 use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
-use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+use std::os::unix::{ffi::OsStrExt, fs::MetadataExt, fs::PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -157,6 +157,8 @@ impl Guard {
         let state = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).or_else(home).unwrap_or_else(std::env::temp_dir);
         let dir = state.join("md-editor");
         fs::create_dir_all(&dir)?;
+        // Words of a page that others may not read are not for them here either.
+        let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
         let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
         let name = format!("{}-{since}", std::process::id());
         let lock = File::create(dir.join(format!("{name}.lock")))?;
