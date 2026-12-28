@@ -43,8 +43,8 @@ CASES = [
     ("Ctrl-A counts a number up", "n 1\n", "<C-a>", "n |2\n"),
     (":d deletes a line", "a\nb\nc\n", ":2d<CR>", "a\n|c\n"),
     (":g deletes each line with a word", "a\nb\nab\nc\n", ":g/b/d<CR>", "a\n|c\n"),
-    ("an indent is of blanks, also behind a tab", "a\n\tb\n", "j>><Esc>", "a\n        |b\n"),
-    ("Ctrl-O after a line was deleted", "a\nb\nc\nd\n", "Gggjddj<C-o><C-o>ix<Esc>", None),
+    ("an indent is of blanks, also behind a tab", "a\n\tb\n", "2G$>>", "a\n        |b\n"),
+    ("Ctrl-O after a line was deleted", "a\nb\nc\nd\ne\nf\n", "3G5G3Gdd<C-o><C-o>", "|a\nb\nd\ne\nf\n"),
     ("a line under an item is not an item", "- a\n  b\n", "2Goc<Esc>", "- a\n  b\n  |c\n"),
 ]
 bad = 0
