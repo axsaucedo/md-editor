@@ -62,6 +62,13 @@ class Pane:
         last = self.seen[self.seen.rfind(b"\x1b[%d;1H" % self.rows):].split(b"\x1b[?2026l")[0]
         return re.sub(rb"\x1b\[[^A-Za-z]*[A-Za-z]", b"", last).decode("utf-8", "replace")
 
+    def until(self, look, most=15):
+        # As soon as it is so, and at the latest after that many seconds: a busy Mac is slow.
+        end = time.time() + most
+        while not look(self.foot()) and time.time() < end:
+            self.pump(0.1)
+        return self.foot()
+
     def ended(self):
         # Looked at and not collected, so that kill() still can.
         for _ in range(30):
