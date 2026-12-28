@@ -124,10 +124,11 @@ for rows, words in ((24, ""), (31, ""), (32, ""), (33, ""), (24, talk), (32, tal
     came = []
     for burst in (down * 30, up * 13, up * 30 + down * 2, down * 5, up * 3):
         p.type(burst, 0.6)
+        p.until(lambda _: row(p) == [2, 1, 2, 3, 0][len(came)], 3)
         came.append(row(p))
     check(f"a row for each report of the wheel, {rows} rows, {len(words)} letters of comments", came == [2, 1, 2, 3, 0], came)
     p.type(up * 40, 0.6)
-    steps = [(p.type(down, 0.2), row(p))[1] for _ in range(34)]
+    steps = [(p.type(down, 0.1), p.until(lambda _: row(p) == i % 4, 3), row(p))[2] for i in range(1, 35)]
     check(f"and one by one, {rows} rows", steps == [i % 4 for i in range(1, 35)], steps)
     p.kill()
 # A report that comes in two pieces, late, types nothing.
