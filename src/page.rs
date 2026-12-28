@@ -34,6 +34,13 @@ const PICKED: Rgb = (50, 34, 77);
 const FOUND: Rgb = (10, 72, 110);
 const SIZE: f64 = 15.0;
 
+/// A colour as dark as it has to be for letters of another to be read on it: a contrast of 5.6.
+pub fn under(k: Rgb, ink: Rgb) -> Rgb {
+    let light = |c: Rgb| [(c.0, 0.2126), (c.1, 0.7152), (c.2, 0.0722)].iter().map(|(v, w)| w * (*v as f64 / 255.0).powf(2.2)).sum::<f64>() + 0.05;
+    let dark = |n: u32| mix((0, 0, 0), k, n as f64 / 100.0);
+    dark((1..=100).rev().find(|n| light(ink) / light(dark(*n)) >= 5.6).unwrap_or(1))
+}
+
 /// Two colours as one, with so much of the second.
 pub fn mix(a: Rgb, b: Rgb, much: f64) -> Rgb {
     let part = |a: u8, b: u8| (a as f64 * (1.0 - much) + b as f64 * much).round() as u8;

@@ -51,7 +51,10 @@ for keys, name, like in (("", "READING", "READING"), ("j\r", "COMMENT", "COMMENT
     check(f"{name} is always the same", looks.setdefault(like, grounds) == grounds)
     check(f"{name} can be read", min(contrast(i, g) for _, i, g in cells) >= 5.4, min(contrast(i, g) for _, i, g in cells))
     hues = {round(colorsys.rgb_to_hsv(*g)[0] * 12) % 12 for g in grounds}
-    check(f"{name} has its hues", len(hues) >= 9 if like == "READING" else len(hues) <= 3 and grounds[0] != grounds[-1], hues)
+    check(f"{name} has its hues", grounds[0] != grounds[-1] and (len(hues) > 3) == (like == "READING"), hues)
+    if like == "READING":  # purple, blue and red, as in the frames of ph
+        first, middle, last = grounds[0], grounds[49], grounds[-1]
+        check("reading goes through the three that lead", first[2] > first[0] > first[1] and middle[2] > middle[1] > middle[0] and last[0] > last[2] > last[1], first, middle, last)
 p.kill()
 for (a, x), (b, y) in itertools.combinations(looks.items(), 2):
     far = [math.dist(seen(c), seen(d)) for c, d in zip(x, y)]

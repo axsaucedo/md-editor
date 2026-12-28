@@ -54,12 +54,33 @@ for how in ("-M", "-R"):
         said, _, _, same = play(how, keys + "<CR>why<CR>")
         check(f"{how} {keys} and Enter", said == want and same, said)
     # Where Tab goes, by the page that Enter then opens, or the comment that Enter then writes.
-    for keys, line in {"/First<CR><Tab>": 8, "/fourth<CR><Tab>": 8, "/Second point<CR><Tab>": 10, "/x |<CR><Tab>": 19, "/words\\.<CR><Tab>": 21, "/of the<CR><Tab>": 3, "/A second<CR><Tab>": 19, "/A second<CR><S-Tab>": 10, "/First<CR>V<Tab>": 8, "/First<CR>v<Tab>": 8, "/link<CR>v<Tab>": 8, "/there<CR>vl<Tab>": 10}.items():
+    for keys, line in {"/First<CR><Tab>": 8, "/fourth<CR><Tab>": 8, "/Second point<CR><Tab>": 10, "/x |<CR><Tab>": 19, "/words\\.<CR><Tab>": 21, "/of the<CR><Tab>": 3, "/A second<CR><Tab>": 19, "/A second<CR><S-Tab>": 10, "/First<CR>V<Tab>": 8, "/First<CR>v<Tab>": 8, "/link<CR>v<Tab>": 8, "/there<CR>vl<Tab>": 10, "/of the<CR>Vj<Tab>": 8, "/of the<CR>Vk<Tab>": 3, "/A second<CR>V<Tab>": 19, "/Third<CR>Vj<Tab>": 19, "/End<CR>Vk<Tab>": 21, "/fourth<CR>Vj<Tab>": 10, "/fourth<CR>V<S-Tab>": 3, "/End<CR>V<Tab>": 3}.items():
         _, mode, at, _ = play(how, keys)
         check(f"{how} {keys} goes to line {line}", at == line and mode == "n", at, mode)
     for keys in ("/link<CR>", "/link<CR>v", "/there<CR>", "/cell<CR>", "/top<CR>"):
         said, _, _, _ = play(how, keys + "<CR>why<CR>")
         check(f"{how} {keys} on a link and Enter comments", len(said) == 1, said)
+# V marks the same each time: paragraphs and points of one to five rows on the screen, written in one line of the file or in
+# several, at three widths, from their first word, one in the middle and the last.
+def wide(cols, keys, page):
+    f.write_text(page)
+    notes.unlink(missing_ok=True)
+    subprocess.run([program, "-M", f, "--notes", notes, "--keys", keys, "--size", f"{cols}x44"], capture_output=True, timeout=60)
+    return [l[6:] for l in notes.read_text().splitlines() if l.startswith("    > ")] if notes.exists() else []
+
+for cols in (52, 90, 160):
+    for lead, hang in (("", ""), ("- ", "  "), ("3. ", "   "), ("> ", "> ")):
+        for rows in (1, 2, 3, 5):
+            words = [f"w{i:03}" for i in range(max(3, rows * cols // 8))]
+            for lines in (1, 2, 4):
+                step = -(-len(words) // lines)
+                text_ = ("\n" + hang).join(" ".join(words[i:i + step]) for i in range(0, len(words), step))
+                whole = f"before\n\n{lead}{text_}\n\nafter\n"
+                for word in (words[0], words[len(words) // 2], words[-1]):
+                    for go in ("V", ""):
+                        said = wide(cols, f"/{word}<CR>{go}<CR>x<CR>", whole)
+                        check(f"{cols} wide, {lead!r}, {rows} rows, {lines} lines in the file, from {word}, {go or 'no V'}", said == [" ".join(words)], said)
+
 # In normal mode V is Vim's: a line of the file.
 check("in normal mode V takes a line", play("-R", "/First<CR>i<Esc>V<CR>why<CR>")[0] == ["First point has a first line"], play("-R", "/First<CR>i<Esc>V<CR>why<CR>")[0])
 print("whole:", "all good" if not bad else f"{bad} bad")
