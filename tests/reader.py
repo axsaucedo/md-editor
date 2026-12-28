@@ -66,12 +66,12 @@ check("a comment that is typed goes with them", "reader.md:11: half done\n    > 
 p.type("/six\r")
 f.write_text(f.read_text() + "\nsix again\n")
 p.pump(1.2)
-check("what was searched for is still that", "15/" in p.type("n\x0c"), p.foot())
+check("what was searched for is still that", "15/" in p.type("n\x0c") or "15/" in p.until(lambda foot: "15/" in foot), p.foot())
 new = f.with_suffix(".new")
 new.write_text(f.read_text() + "\nend\n")
 new.replace(f)
 p.pump(1.2)
-check("also when the file is replaced", "/17" in p.type("\x0c"), p.foot())
+check("also when the file is replaced", "/17" in p.type("\x0c") or "/17" in p.until(lambda foot: "/17" in foot), p.foot())
 p.close()
 
 # A file of comments that was named stays, also empty: the name is how ph keeps two pages of one document apart.

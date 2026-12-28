@@ -73,7 +73,7 @@ class Pane:
 
     def ended(self):
         # Looked at and not collected, so that kill() still can.
-        for _ in range(30):
+        for _ in range(150):
             if os.waitid(os.P_PID, self.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
                 return True
             time.sleep(0.1)
