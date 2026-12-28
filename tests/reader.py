@@ -1,6 +1,6 @@
 # What the programs that open a page need of it: ph, its panel beside the phantom, and the board.
 import fcntl, os, pty, re, select, signal, struct, subprocess, termios, time
-from pane import Pane, here
+from pane import Pane, here, left
 
 program, f, notes, sent, bad = here / "target/release/md-editor", here / "tmp/reader.md", here / "tmp/reader.notes.txt", here / "tmp/reader.sent.txt", 0
 page = "# Title\n\none two\n\nthree [four](reader.md#title)\n\nfive\n\nsix\n"
@@ -94,6 +94,18 @@ for sig in (signal.SIGTERM, signal.SIGHUP):
     p = Pane("-M", f)
     status = p.kill(sig)
     check(f"closed from outside by {sig.name}", status > 0, status)
+
+# Its pictures are some MB for each page, and go with it however it ends. Nothing can be done against a SIGKILL.
+folder = lambda p: left / f"md-editor-{p.pid}"
+for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+    p = Pane("-M", f)
+    had = folder(p).exists()
+    p.kill(sig)
+    check(f"no pictures stay after {sig.name}", had and not folder(p).exists(), had)
+p = Pane("-M", f)
+os.close(p.fd)
+gone = os.waitstatus_to_exitcode(os.waitpid(p.pid, 0)[1])
+check("nor when the terminal is gone", not folder(p).exists(), gone)
 
 # No comment gets lost, however the page is closed: finished, or cut off while it is typed. Only Escape twice deletes one.
 said = lambda: notes.read_text() if notes.exists() else ""

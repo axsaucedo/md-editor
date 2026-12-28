@@ -1,5 +1,5 @@
 # The program in a terminal of its own, for the tests: type into it, read its last line, end it.
-import base64, fcntl, os, pathlib, pty, re, select, shutil, struct, sys, termios, time
+import atexit, base64, fcntl, os, pathlib, pty, re, select, shutil, signal, struct, sys, termios, time
 
 here = pathlib.Path(__file__).resolve().parent.parent
 program = os.environ.get("MD_EDITOR", here / "target/release/md-editor")  # another build, to see a test fail there
@@ -11,6 +11,11 @@ opened, state = own / "opened.txt", own / "state"
 # What a link opens outside is only written down, and words that are not saved are kept in our own folder.
 (own / "open.sh").write_text(f"#!/bin/sh\necho \"$1\" >> '{opened}'\n")
 (own / "open.sh").chmod(0o755)
+# The pictures of the pages lie here and not among those of the real ones.
+left = own / "T"
+left.mkdir()
+atexit.register(shutil.rmtree, left, True)
+os.environ["TMPDIR"] = str(left)
 os.environ["PH_VIEW_OPEN"] = str(own / "open.sh")
 os.environ["XDG_STATE_HOME"] = str(state)
 # Not the real clipboard either.
@@ -79,15 +84,25 @@ class Pane:
             time.sleep(0.1)
         return False
 
-    def kill(self, sig=9):
+    def kill(self, sig=signal.SIGTERM):
+        # As a pane that is closed ends it. After a SIGKILL its pictures stay, so that is only for the tests that are about it.
         try:
             os.kill(self.pid, sig)
         except ProcessLookupError:
             pass
-        if sig != 9:
-            self.pump(0.4)
+        # It ends once somebody has read its last words.
+        end = time.time() + 15
+        while time.time() < end:
+            pid, status = os.waitpid(self.pid, os.WNOHANG)
+            if pid:
+                break
+            self.pump(0.02)
+        else:
+            os.kill(self.pid, 9)
+            os.close(self.fd)
+            raise RuntimeError(f"it did not end after signal {sig}")
         os.close(self.fd)
-        return os.waitstatus_to_exitcode(os.waitpid(self.pid, 0)[1])
+        return os.waitstatus_to_exitcode(status)
 
     def close(self):
         try:
