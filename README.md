@@ -15,7 +15,7 @@ It runs in Ghostty and in ph inside Ghostty, on a Mac, because real type needs a
 
 ## Keys
 
-Vim's keys, from our own engine [rustvim](https://github.com/axsaucedo/rustvim). `:w`, `:q`, `:wq`, `:e!`, `/`, `:s`, macros, registers, marks and visual mode are as you know them. These are different or new:
+Vim's keys, from our own engine [rustvim](https://github.com/axsaucedo/rustvim). `:w`, `:q`, `:wq`, `:e!`, `/`, `:s`, `:d`, `:g`, `Ctrl-A`, macros, registers, marks and visual mode are as you know them. These are different or new:
 
 | Key | What it does |
 |---|---|
