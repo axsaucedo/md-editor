@@ -173,6 +173,8 @@ impl App {
             }
             "\r" => self.row_below(first),
             "\x7f" | "\x17" | "\x1b\x7f" if b <= c.a || c.a == c.b => {}
+            // For Vim a sign right behind the | is one word with it.
+            "\x17" | "\x1b\x7f" if self.line(n)[c.a..b].trim_end().chars().all(|c| c.is_ascii_punctuation() && c != '_') => self.back_to(c.a),
             "\x15" => self.back_to(c.a),
             "\x1b[3~" if b >= c.b => {}
             "\x1b[C" if b >= c.b => {

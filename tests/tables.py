@@ -1,5 +1,5 @@
 # A table is typed in as it is drawn: real keys, and what the file is afterwards.
-import random, re, subprocess, sys
+import itertools, random, re, subprocess, sys
 from pane import here, program
 
 f, bad = here / "tmp/table.md", 0
@@ -71,6 +71,10 @@ check("/x<CR>i<Tab>Y", "| a | b |\n| - | - |\n| x | Y |\n", "| a | b |\n| - | - 
 check("/x<CR>i<Tab>Y", "a | b\n- | -\nx | zY\n", "a | b\n- | -\nx | z\n")
 check("/x<CR>i<CR>Y<Tab>Z", "> | a | b |\n> | - | - |\n> | x | z |\n> | Y | Z |\n", "> | a | b |\n> | - | - |\n> | x | z |\n")
 check("/x<CR>i<CR>Y<Tab>Z", "- | a | b |\n  | - | - |\n  | x | z |\n  | Y | Z |\n", "- | a | b |\n  | - | - |\n  | x | z |\n")
+# Signs right behind the | are one word with it in Vim, and Ctrl-W stays in the cell.
+for sign in ("*", "**", "*)"):
+    check("/y<CR>i<S-Tab><C-w>", "| a | b |\n| - | - |\n| | y |\n", f"| a | b |\n| - | - |\n|{sign} | y |\n")
+check("/y<CR>i<S-Tab><C-w>", "| a | b |\n| - | - |\n|x  | y |\n", "| a | b |\n| - | - |\n|x * | y |\n")
 check("/South<CR>eaX<Esc>u", page)
 check("/South<CR>oX<Esc>uuu", page)
 # Any keys in any order: the number of cells in a row stays, the lines around it too, and undo brings all back.
@@ -88,6 +92,8 @@ for i in range(int(sys.argv[1]) if len(sys.argv) > 1 else 60):
         at = int(steps[n - 1][2].split()[0]) - 1
         was, now = lines[n - 1], lines[n]
         table = "| --- | ---: |" in was and "" not in [l.strip() for l in was[2:at]]
+        # Right below a point of a list it is no table, but more words of that point.
+        table = table and not any(re.match(r"\s*([-*+]|\d+[.)])\s", l) for l in itertools.takewhile(str.strip, reversed(was[:was.index("| --- | ---: |") - 1])))
         if table and at < len(was) and row(was[at]) and (sum(map(row, now)) < sum(map(row, was)) - (not re.sub(r"[| ]", "", was[at])) or "| --- | ---: |" not in now):
             bad += 1
             print(f"seed {seed + i}: {ks}")
