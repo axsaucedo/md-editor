@@ -461,6 +461,10 @@ impl App {
                     self.end_selection();
                     let says = std::mem::take(&mut self.says);
                     self.show();
+                    // From the last row of what it is about, since it hangs under that one, and in the same column.
+                    let x = self.want.or(self.page.find(self.cursor()).map(|f| f.1.x));
+                    self.go(App::end(&self.ed.lines().join("\n"), &new));
+                    self.want = x;
                     if self.locked { self.step_line(1) } else { self.by_lines(1) }
                     self.says = says;
                 }
