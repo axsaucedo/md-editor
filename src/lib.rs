@@ -113,6 +113,7 @@ impl Reader {
     }
 
     /// The row at the bottom with its colours, and where the cursor is in it.
+    /// The last cells of the row, if it is not as long as the page is wide, belong on the colour that it ends with.
     pub fn foot(&self) -> (&str, Option<usize>) {
         (&self.0.foot.0, self.0.foot.1)
     }

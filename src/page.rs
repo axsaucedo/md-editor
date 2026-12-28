@@ -1,6 +1,6 @@
 // The page: the text of the file itself, with its marks hidden where the cursor is not. Every
 // letter on the page is a letter of the file and carries its place in it, so there is nothing to
-// translate back. The way it looks, and how Core Text is asked for it, is borrowed from ph view.
+// translate back.
 use crate::code::Lines;
 use crate::lists::fence;
 use objc2_core_foundation::*;
@@ -33,6 +33,12 @@ const LINE: Rgb = (42, 35, 64);
 const PICKED: Rgb = (50, 34, 77);
 const FOUND: Rgb = (10, 72, 110);
 const SIZE: f64 = 15.0;
+
+/// Two colours as one, with so much of the second.
+pub fn mix(a: Rgb, b: Rgb, much: f64) -> Rgb {
+    let part = |a: u8, b: u8| (a as f64 * (1.0 - much) + b as f64 * much).round() as u8;
+    (part(a.0, b.0), part(a.1, b.1), part(a.2, b.2))
+}
 
 /// A dark tone as light over the ground: as little of it as gives that tone on ours. What shines is itself.
 pub fn glass(k: Rgb) -> [f64; 4] {
@@ -982,6 +988,7 @@ impl Page {
     /// The columns share the width as in ph view: each wants its longest cell and needs its longest word, and what
     /// is left after the needs goes to each by how much more it wants. If the needs are more than there is, the table
     /// is wider than the page and moves sideways.
+    #[allow(clippy::too_many_arguments)] // all of what lay() knows
     fn lay_table(&mut self, s: &str, l: &Leaf, r: &Read, right: f64, cursor: Option<usize>, on: &dyn Fn(u32) -> bool, out: &mut Laid) {
         let (u, n) = (self.u, l.align.len().max(1));
         let (high, size) = (21.0 * u, |row: usize| if row == 0 { 12.0 } else { 14.0 } * u);
@@ -1452,6 +1459,25 @@ impl Page {
     pub fn beside(&self, number: usize) -> Option<Rect> {
         let r = self.box_of(|i, _| i == number)?.1;
         Some(Rect { x: 14.0 * self.u, w: 3.0 * self.u, ..r })
+    }
+
+    /// The commands of the block for a shell that a place is in, as they are written, and where it begins and ends on the
+    /// page. Not of one that is not closed: more may follow.
+    pub fn shell(&self, s: &str, at: usize) -> Option<(String, f64, f64)> {
+        let p = self.placed.iter().rfind(|p| p.from <= at)?;
+        let Kind::Code { fenced: true, closed: true } = p.kind else { return None };
+        // From its first line to its last, the same that is drawn.
+        let lines: Vec<&str> = s.get(p.from..p.from + p.laid.rows.last()?.to)?.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+        let (open, body) = (lines.first()?, lines.get(1..lines.len() - 1)?);
+        // In a list or a quote the block is set in, and that is not part of the command.
+        let mark = open.trim_start_matches([' ', '>']);
+        let inset = open.len() - mark.len();
+        if !["sh", "bash", "zsh", "shell"].contains(&mark.trim_start_matches(['`', '~']).split_whitespace().next()?) {
+            return None;
+        }
+        let all: Vec<&str> = body.iter().map(|l| &l[l.bytes().take(inset).take_while(|b| b" >".contains(b)).count()..]).collect();
+        let last = p.laid.rows.last()?;
+        Some((all.join("\n"), p.y, p.y + last.y + last.h)).filter(|c| !c.0.trim().is_empty())
     }
 
     /// Whether what is at a place is wider than the page.

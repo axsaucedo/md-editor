@@ -1,30 +1,38 @@
 # md-editor: make setup once, then make run FILE=..., make test. Only make setup downloads, and only make install writes outside of this folder.
 HERE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
-VIM := rustvim
-VIM_AT := f7a7897
-MERMAID := micro-mermaid
-MERMAID_AT := 6c1dd1e
+VIM := $(HERE)/tmp/from/rustvim
+VIM_FROM := https://github.com/axsaucedo/rustvim.git
+VIM_AT := f44fed1c8a649e25dbd9d636266ee642d18f3975
+MERMAID := $(HERE)/tmp/from/micro-mermaid
+MERMAID_FROM := https://github.com/axsaucedo/micro-mermaid.git
+MERMAID_AT := 6c1dd1eb11f80bf94c7b45e5b3bb5ee117eb0f74
 BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 TRY := $(HERE)/tmp/try
 
-.PHONY: help build run try try-read test neovim speed install clean
+.PHONY: help setup build run try try-read test lint neovim speed install clean
 help:
 	@echo "make setup               once: fetch our two engines and the crates"
 	@echo "make run FILE=page.md    edit a file"
 	@echo "make try                 try it on a copy of a sample, PAGE=page.md for a copy of another one"
 	@echo "make try-read            the same, opened to read and comment: i edits, Escape goes back"
 	@echo "make build               target/release/md-editor"
-	@echo "make test                all checks, about four minutes"
+	@echo "make test                all checks, some minutes"
+	@echo "make lint                clippy, no warning allowed"
 	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
 	@echo "make speed               from a key to the finished screen"
 	@echo "make install             put md-editor into ~/.local/bin"
 
-# Our Vim engine as it was at this commit, with what Markdown needs, until it has that itself.
-$(HERE)/tmp/engine/Cargo.toml: $(HERE)/engine.patch $(HERE)/Makefile
+# Only the one commit of each. Whoever has the repositories already names them: make VIM=... MERMAID=...
+fetched = [ -e $(1) ] || { echo "fetching $(2)"; git init -q $(1) && git -C $(1) fetch -q --depth 1 $(2) $(3) && git -C $(1) update-ref HEAD FETCH_HEAD || { rm -rf $(1); exit 1; }; }
+setup: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
+	@cargo fetch --locked --manifest-path $(HERE)/Cargo.toml
+
+# Our Vim engine as it was at this commit.
+$(HERE)/tmp/engine/Cargo.toml: $(HERE)/Makefile
 	@rm -rf $(HERE)/tmp/engine && mkdir -p $(HERE)/tmp
-	@git -C $(VIM) archive $(VIM_AT) engine | tar -x -C $(HERE)/tmp
-	@patch -s -p1 -d $(HERE)/tmp/engine < $(HERE)/engine.patch
+	@$(call fetched,$(VIM),$(VIM_FROM),$(VIM_AT))
+	@git -C $(VIM) archive $(VIM_AT) engine | tar -x -m -C $(HERE)/tmp
 
 # Our engine for diagrams, as it was at this commit.
 $(HERE)/tmp/micro-mermaid/Cargo.toml: $(HERE)/Makefile
@@ -53,7 +61,7 @@ try-read:
 	@$(MAKE) --no-print-directory -f $(HERE)/Makefile try HOW=-R PAGE=$(if $(filter file,$(origin PAGE)),$(HERE)/.github/adrs/001-markdown-editor/research/ph-view-and-the-editor.md,$(PAGE))
 
 # Beside each other, since most of their time is waiting for a terminal.
-TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 round_5 closes tables safety random_keys round_trip
+TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 round_5 modes words run_a_block closes tables safety random_keys round_trip
 random_keys: ARGS := 60 1
 round_trip: ARGS := $(HERE)
 
@@ -63,6 +71,10 @@ test: build
 
 $(TESTS):
 	@python3 $(HERE)/tests/$@.py $(ARGS)
+
+lint: build
+	@cargo clippy --release --offline --quiet --all-targets --manifest-path $(HERE)/Cargo.toml -- -D warnings
+	@echo "lint: all good"
 
 # How the engine's project asks Neovim, borrowed as it was at that commit.
 neovim: build

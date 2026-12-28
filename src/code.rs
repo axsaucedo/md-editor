@@ -1,4 +1,4 @@
-// Copied from ph view (view/src/code.rs), which is ours.
+// What a file is by its name, and the colours of code.
 use std::path::Path;
 
 /// The language of a file, by its name. None for Markdown.

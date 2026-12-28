@@ -1,4 +1,3 @@
-// Copied from ph view (view/src/term.rs), which is ours, with smaller pictures and Shift+Tab.
 // The terminal: what it can show, what is typed and pointed at in it, and the
 // commands of the kitty graphics protocol that give it a picture. All of it goes
 // through /dev/tty for what is asked, since a page can come in through a pipe.

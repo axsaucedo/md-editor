@@ -8,7 +8,7 @@ CASES = [
     ("o makes the next item", "- a\n", "ob<Esc>", "- a\n- |b\n"),
     ("O makes one before it", "- a\n", "Ob<Esc>", "- |b\n- a\n"),
     ("Enter makes the next item", "* a\n", "A<CR>b<Esc>", "* a\n* |b\n"),
-    ("Enter in the middle parts an item", "- ab\n", "0lla<CR><Esc>", "- a\n-| b\n"),
+    ("Enter in the middle parts an item", "- ab\n", "0a<CR><Esc>", "- a\n- |b\n"),
     ("a number counts on", "1. a\n2. b\n", "Goc<Esc>", "1. a\n2. b\n3. |c\n"),
     ("a number with a bracket", "9) a\n", "A<CR>b<Esc>", "9) a\n10) |b\n"),
     ("a list of only ones stays so", "1. a\n1. b\n", "Goc<Esc>", "1. a\n1. b\n1. |c\n"),
@@ -40,6 +40,11 @@ CASES = [
     ("a rule is not a list", "* * *\n", "oa<Esc>", "* * *\n|a\n"),
     ("a new block of code gets its end", "a\n\nb\n", "jo```sh<CR>ls<Esc>", "a\n\n```sh\nl|s\n```\nb\n"),
     ("and in an item too", "- a\n", "A<CR><BS>  ```<CR>ls<Esc>", "- a\n  ```\n  l|s\n  ```\n"),
+    ("Ctrl-A counts a number up", "n 1\n", "<C-a>", "n |2\n"),
+    (":d deletes a line", "a\nb\nc\n", ":2d<CR>", "a\n|c\n"),
+    (":g deletes each line with a word", "a\nb\nab\nc\n", ":g/b/d<CR>", "a\n|c\n"),
+    ("an indent is of blanks, also behind a tab", "a\n\tb\n", "2G$>>", "a\n        |b\n"),
+    ("Ctrl-O after a line was deleted", "a\nb\nc\nd\ne\nf\n", "3G5G3Gdd<C-o><C-o>", "|a\nb\nd\ne\nf\n"),
     ("a line under an item is not an item", "- a\n  b\n", "2Goc<Esc>", "- a\n  b\n  |c\n"),
 ]
 bad = 0

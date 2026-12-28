@@ -1,6 +1,6 @@
 // The page into the output, as cat would: pictures that scroll away with the rest, and then we are gone. So what a
 // picture shows goes with it and not in a file. The terminal draws it on its own ground. A multiplexer that keeps
-// text for copying is told what each row says; a terminal ignores that. As ph view has it (view/src/print.rs).
+// text for copying is told what each row says; a terminal ignores that.
 use crate::code::Lines;
 use crate::page::{Eye, Over, Page, Rgb, lead};
 use crate::term::{ROWS, Size, b64, place_each};

@@ -24,7 +24,7 @@ def session(name, text, steps):
             keys = ""
         foot = p.type(keys)
         # What another program is asked to do may take a moment, more so when the scripts run beside each other.
-        for _ in range(10):
+        for _ in range(40):
             now = f.read_text() if f.exists() else None
             if look(now, foot):
                 break

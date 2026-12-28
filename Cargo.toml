@@ -10,7 +10,7 @@ description = "The finished page of a Markdown file, edited in the terminal with
 [workspace]
 exclude = ["tmp"]
 
-# rustvim-engine is our own Vim engine, copied by the Makefile with a small patch. The others are those that ph view uses, in its versions.
+# rustvim-engine is our own Vim engine, copied by the Makefile at the commit it names.
 [dependencies]
 rustvim-engine = { path = "tmp/engine" }
 micro-mermaid = { path = "tmp/micro-mermaid" }

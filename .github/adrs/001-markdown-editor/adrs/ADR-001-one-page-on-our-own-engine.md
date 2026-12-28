@@ -4,7 +4,7 @@ Accepted on 2026-12-27: "build now nd use the learnings".
 
 **The file is the only truth.** The engine holds its text as it is. The page is laid out from that text, and each letter on the page knows its byte in the file. Marks are hidden or shown by the layout and never taken out of the text. So a save writes back what was read, plus what was typed.
 
-**The keys come from `rustvim`,** our own engine, as a library. It gives the same as Neovim for all but a few commands, and needs nothing installed. Neovim behind the page would have every command, but everyone would need it and two programs would have to be kept in step. What Markdown needs and `rustvim` lacks is in `engine.patch`, which goes away when `rustvim` has it.
+**The keys come from `rustvim`,** our own engine, as a library. It gives the same as Neovim for all but a few commands, and needs nothing installed. Neovim behind the page would have every command, but everyone would need it and two programs would have to be kept in step. It is taken unchanged, at the commit that the `Makefile` names.
 
 **The page is drawn by a small drawer of our own,** with the type of the Mac. It lays out and draws only the rows that change, and sends them as pictures. engine-2d takes ten times the memory and has no italics.
 

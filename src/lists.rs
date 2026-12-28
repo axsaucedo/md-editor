@@ -133,7 +133,7 @@ impl App {
         let (n, b) = self.at();
         let has = self.line(n)[..b].to_string();
         match start.strip_prefix(&has) {
-            Some(rest) => self.type_text(&rest.to_string()),
+            Some(rest) => self.type_text(rest),
             None => {
                 self.back_to(0);
                 self.type_text(start);
