@@ -76,7 +76,7 @@ fn a_program_with_keys_of_its_own() {
     }
     // In normal mode Down goes a line down, and ]l to the link.
     let mut r = open(own);
-    r.key("w");
+    r.key("l");
     assert!(r.foot().0.contains("]l, then Enter opens two.md"), "{}", r.foot().0);
     ["]", "l", "\r"].iter().for_each(|k| assert!(!r.key(k)));
     assert!(r.foot().0.contains("two.md") && r.foot().0.contains("1/1"), "{}", r.foot().0);
