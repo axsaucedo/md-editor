@@ -17,7 +17,7 @@ def check(what, ok, *more):
         print(what + ":", *more)
 
 drag = "\x1b[<0;112;{y}M\x1b[<32;300;{y}M\x1b[<32;1500;{y}M\x1b[<0;1500;{y}m"
-ways = {"V and y": ("jV", "one two three four"), "v and y": ("jvee", "one two"), "Vj and y": ("jjVj", "item five\nsix"), "V in a title": ("V", "A big title"), "yy": ("j", "one two three four"), "in code nothing is a mark": ("G3kV", "ls **x**")}
+ways = {"V and y": ("jV", "one two three four"), "v and y": ("jv$", "one two three four"), "Vj and y": ("jjVj", "item five\nsix"), "V in a title": ("V", "A big title"), "yy": ("j", "one two three four"), "in code nothing is a mark": ("GV", "ls **x**"), "yy in code": ("G", "ls **x**")}
 for how in ("-M", "-R"):
     for name, (keys, want) in ways.items():
         p = Pane(how, page, "--notes", d / "n.txt")
@@ -25,14 +25,14 @@ for how in ("-M", "-R"):
             clip.write_text("from elsewhere")
             p.type("\x1bgg", 0.2)
             p.type(keys, 0.2)
-            p.type("yy" if name == "yy" else "y", 0.1)
+            p.type("yy" if name.startswith("yy") else "y", 0.1)
             foot = p.until(lambda f: "copied" in f, 3)
             check(f"{how} {name}{again}", clip.read_text().rstrip("\n") == want and "copied" in foot and p.foot().split()[0] == "READING", repr(clip.read_text()), foot)
         p.kill()
     p = Pane(how, page, "--notes", d / "n.txt")
     for again in ("", ", again"):
         clip.write_text("from elsewhere")
-        p.type(drag.format(y=230), 0.2)
+        p.type(drag.format(y=150), 0.2)
         p.until(lambda f: "copied" in f, 3)
         check(f"{how} a drag{again}", "two" in clip.read_text() and "*" not in clip.read_text(), repr(clip.read_text()))
         clip.write_text("from elsewhere")

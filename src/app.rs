@@ -1634,15 +1634,30 @@ impl App {
                 }
             }
             self.last = Some(k);
-            let had = (self.locked || self.fixed).then(|| self.ed.register('"'));
+            // On a page that one reads y has no other place to put it than the clipboard. Each time: the same words may be
+            // wanted again after others. So a mark goes into the register, and what is there afterwards was copied.
+            let yanks = (self.locked || self.fixed) && (matches!(k, Key::Char('y' | 'Y')) || self.ed.unfinished_command().contains('y'));
+            let had = yanks.then(|| (self.ed.register('"'), self.selected().filter(|_| self.ed.mode() != "\u{16}")));
+            if yanks {
+                self.ed.set_register('"', "\0");
+            }
             if k == Key::Enter && let Some(c) = self.ed.command_line().filter(|c| c.starts_with(['/', '?']) && c.len() > 1) {
                 self.sought = c;
             }
             let before = self.cursor();
             self.ed.key(k);
-            // On a page that one reads there is no other place to put it.
-            if had.is_some_and(|h| h != self.ed.register('"')) {
-                self.copied(&self.ed.register('"'));
+            if let Some((had, picked)) = had {
+                match self.ed.register('"') {
+                    now if now == "\0" => self.ed.set_register('"', &had),
+                    // As one reads it, without the marks. The cursor is where it begins, or in its first line.
+                    now => {
+                        let (text, n) = (self.ed.lines().join("\n"), now.trim_end_matches('\n').len());
+                        let begins = [self.cursor(), self.offset(self.ed.cursor().0, 0)].into_iter().find(|a| text.get(*a..a + n) == now.get(..n));
+                        let picked = picked.or(begins.map(|a| (a, a + n)));
+                        let words = picked.map_or(now, |(a, b)| self.comments.words(a, b));
+                        self.copied(&words.lines().map(str::trim_end).collect::<Vec<_>>().join("\n"));
+                    }
+                }
             }
             if let Some(clip) = &mut self.clip
                 && let now = self.ed.register('+')
