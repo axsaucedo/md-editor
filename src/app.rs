@@ -143,8 +143,9 @@ fn clipboard() -> String {
 /// Before the words of a comment that is still being typed.
 const UNFINISHED: &str = "(unfinished) ";
 const FIXED: &str = "this page is only to read";
-/// While one reads, the view goes along when the cursor comes to this part of it from the top or the bottom: 4 is a quarter.
-const READING_EDGE: i64 = 4;
+/// The view goes along when what one is at comes to this part of it from the top or the bottom: 3 is a third. While one
+/// types it does so only at its very edge.
+const VIEW_EDGE: i64 = 3;
 const UNSAVED: &str = "not written yet: :w writes, :q! closes without";
 const OTHERS: &str = "somebody else has written this file: :w! writes over it, :e! takes theirs";
 
@@ -268,7 +269,10 @@ impl App {
         // The comment on it is to be seen too.
         let on = self.on();
         let low = self.page.box_of(|i, _| Some(i) == on).map_or(r.y + r.h, |b| b.1.y + b.1.h);
-        let (a, b) = ((r.y / high) as i64, (low.max(r.y + r.h) / high) as i64);
+        // While one reads that is the whole paragraph, as the bar beside it says, and else the row of the cursor.
+        let (from, to) = self.stop();
+        let all = self.page.band(from, to).filter(|_| self.locked).unwrap_or(r);
+        let (a, b) = ((all.y.min(r.y) / high) as i64, (low.max(all.y + all.h).max(r.y + r.h) / high) as i64);
         let room = self.shown();
         let last = (self.page.height / high).ceil() as i64 - room;
         // All of it with some rows around. If the view was moved, or if there is no room for all, a row of it.
@@ -512,22 +516,31 @@ impl App {
         }
     }
 
-    /// J and K: the lines from here on are selected, one more with each key.
+    /// J and K: the lines from here on are selected, one more with each key. While one reads it goes by what one sees as one,
+    /// a paragraph or a point of a list, and each is selected with all of its lines.
     fn extend(&mut self, down: bool) {
         self.chosen = None;
-        let (from, to) = if self.locked { self.stop() } else { (self.cursor(), self.cursor()) };
-        if self.ed.selection().is_none() {
-            self.go(if down { from } else { to });
-            self.ed.key(Key::Char('V'));
-        }
+        let picked = self.ed.selection();
         if !self.locked {
+            if picked.is_none() {
+                self.ed.key(Key::Char('V'));
+            }
             return self.ed.key(Key::Char(if down { 'j' } else { 'k' }));
         }
         let text = self.ed.lines().join("\n");
-        if let Some(at) = self.beside(&text, if down { to + 1 } else { from.wrapping_sub(1) }, down) {
-            let (from, to) = self.page.stop(&text, at);
-            self.go(if down { to } else { from });
-        }
+        let here = self.stop();
+        let began = picked.map_or(here, |s| self.page.stop(&text, self.offset(s.start.0, s.start.1)));
+        let next = self.beside(&text, if down { here.1 + 1 } else { here.0.wrapping_sub(1) }, down).map_or(here, |at| self.page.stop(&text, at));
+        self.pick_all(began, next);
+    }
+
+    /// Select from one paragraph to another, both with all of their lines. The cursor is at the far end of the other.
+    fn pick_all(&mut self, began: (usize, usize), to: (usize, usize)) {
+        self.end_selection();
+        let (from, to) = if to.0 > began.0 { (began.0, to.1) } else { (began.1, to.0) };
+        self.go(from);
+        self.ed.key(Key::Char('V'));
+        self.go(to);
     }
 
     /// To the next comment, or the one before.
@@ -884,19 +897,39 @@ impl App {
         }))
     }
 
-    /// To the next link on the page, or the one before.
-    pub fn step_link(&mut self, on: bool, linkward: bool) {
-        self.drop_count();
-        // While one reads, a bar shows the line, and at which letter of it the cursor is nobody sees: so it goes from the
-        // beginning of the line, if a link has not just been chosen. In normal mode it goes from the cursor.
-        let at = if self.locked && !linkward { self.stop().0 } else { self.cursor() };
+    /// Where the next link is, or the one before. While one reads, a bar shows the line, and at which letter of it the cursor
+    /// is nobody sees: so it counts from the beginning of the line, if a link has not just been chosen. In normal mode, and
+    /// with something selected, it counts from the cursor.
+    fn next_link(&self, on: bool, linkward: bool) -> Option<(usize, usize)> {
+        let at = if self.locked && !linkward && self.ed.selection().is_none() { self.stop().0 } else { self.cursor() };
         let links = &self.page.links;
         let next = if on {
             links.iter().find(|l| if linkward { l.from > at } else { l.to > at }).or(links.first())
         } else {
             links.iter().rfind(|l| l.to <= at).or(links.last())
         };
-        let Some((from, to)) = next.map(|l| (l.from, l.to)) else {
+        next.map(|l| (l.from, l.to))
+    }
+
+    /// Tab for a program that has a use of its own for it: to the next link of the paragraph one is at, or the one before.
+    /// Says whether there was one.
+    pub fn tab(&mut self, on: bool) -> bool {
+        let busy = self.ask.is_some() || self.left.is_some() || self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty();
+        let (from, to) = self.stop();
+        if busy || self.next_link(on, self.at_link).is_none_or(|l| l.0 < from || l.0 > to || self.at_link && (l.0 > self.cursor()) != on) {
+            return false;
+        }
+        self.says.clear();
+        self.step_link(on, self.at_link);
+        true
+    }
+
+    /// To the next link on the page, or the one before.
+    pub fn step_link(&mut self, on: bool, linkward: bool) {
+        self.drop_count();
+        let next = self.next_link(on, linkward);
+        self.end_selection();
+        let Some((from, to)) = next else {
             self.says = "no links on this page".into();
             return;
         };
@@ -1056,10 +1089,10 @@ impl App {
     }
 
     /// The view goes up or down, and the cursor stays where it is as long as that is seen.
-    /// How many rows are always seen above and below the cursor, where there are any.
+    /// How many rows are always seen above and below what one is at, where there are any.
     fn edge(&self) -> i64 {
         // Under a hand that drags the view goes along only at its very edge.
-        if self.locked && self.press.is_none() { self.shown() / READING_EDGE } else { 2 }
+        if self.layers && !self.insert() && self.press.is_none() { self.shown() / VIEW_EDGE } else { 2 }
     }
 
     pub fn scroll(&mut self, by: i64) {
@@ -1372,6 +1405,11 @@ impl App {
             "\x1b[B" | "\x1b[A" => {
                 self.step_link(k == "\x1b[B", linkward);
             }
+            // Vim's V takes a line of the file, and a paragraph may be written in several.
+            "V" if waits.is_empty() => {
+                let here = self.stop();
+                self.pick_all(here, here);
+            }
             "\r" => {
                 self.drop_count();
                 match self.link(self.cursor()).filter(|_| linkward) {
@@ -1509,7 +1547,7 @@ impl App {
             return self.jump(k == "\x0f");
         }
         // From link to link. Where Tab switches to another program, Down and Up do it.
-        if idle && matches!(k, "\t" | "\x1b[Z") {
+        if (idle || chosen) && matches!(k, "\t" | "\x1b[Z") {
             return self.step_link(k == "\t", linkward);
         }
         if self.locked && self.read(k, linkward) {
