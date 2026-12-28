@@ -1,6 +1,6 @@
 // Pictures and diagrams on the page. Both stand in place of the text that asks for them, as long as nobody types in it.
 // The diagrams come from micro-mermaid, our own engine, which gives shapes and words with their places. How
-// they look is as in ph view (view/src/mermaid.rs), from which most of this is copied.
+// they look is said here.
 use super::*;
 use micro_mermaid::{Drawing, Face, Look, Point, Role, Shape, Step, Stroke};
 use std::cell::RefCell;

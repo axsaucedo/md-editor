@@ -1,4 +1,4 @@
-// Comments on parts of the page. They are in a file beside it, in the form that ph view writes, and
+// Comments on parts of the page. They are in a file beside it, in a form that a person and an agent can read, and
 // never in the page itself:
 //
 //     plan.md:12: What he says about it.
@@ -269,11 +269,6 @@ impl Comments {
             }
         }
         self.sort();
-    }
-
-    /// The comment on a place, of several the shortest.
-    pub fn at(&self, at: usize) -> Option<usize> {
-        (0..self.all.len()).filter(|i| (self.all[*i].from..self.all[*i].to).contains(&at)).min_by_key(|i| self.all[*i].to - self.all[*i].from)
     }
 
     /// The one after a place, or before it, and round at the end.

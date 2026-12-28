@@ -26,6 +26,8 @@ pub struct With {
     pub switches: Option<String>,
     /// The key by which the program itself closes the page, and a word for it, in place of "q closes". Then q does nothing.
     pub closes: Option<(String, String)>,
+    /// What `r` on a block for a shell runs while one reads, with the block on its input. It says in one line what became of it.
+    pub run: Option<String>,
     /// What changes the page, for one that is only to read: a command, as it is said to the person.
     pub edit: Option<String>,
 }
@@ -92,6 +94,8 @@ pub struct App {
     pub chosen: Option<usize>,
     /// d was pressed on it, and once more deletes it.
     pub doomed: bool,
+    /// The line that the last key found the cursor in.
+    came: usize,
     /// The comment that is being typed.
     pub ask: Option<Ask>,
     /// The row under the page, which says where we are, and the cursor in it.
@@ -144,6 +148,13 @@ const FIXED: &str = "this page is only to read";
 const UNSAVED: &str = "not written yet: :w writes, :q! closes without";
 const OTHERS: &str = "somebody else has written this file: :w! writes over it, :e! takes theirs";
 
+/// Whether a person sees a character as what it is. A blank of another kind, one with no width and one that turns the
+/// direction do not look like what a shell gets.
+fn seen(c: char) -> bool {
+    let hidden = matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}');
+    matches!(c, ' ' | '\n' | '\t') || !c.is_whitespace() && !c.is_control() && !hidden
+}
+
 /// What closes the page, after a colon.
 fn closes(what: &str) -> bool {
     matches!(what.strip_suffix('!').unwrap_or(what), "q" | "quit" | "qa" | "qall" | "wq" | "wqa" | "wqall" | "x" | "xa" | "xall" | "exit")
@@ -159,7 +170,7 @@ fn editor(text: &str) -> Editor {
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), editor(&text).lines().join("\n").as_str());
-        let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, came: 1, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
@@ -248,6 +259,7 @@ impl App {
         self.land(&text);
         let eye = Eye { cursor: self.cursor(), insert: self.insert(), reads: self.locked };
         self.page.show(&text, eye, &self.said(&text));
+        self.off_dashes();
         self.settle();
         self.calm = calm.then(|| self.cursor());
         self.foot = self.status();
@@ -844,6 +856,42 @@ impl App {
         };
     }
 
+    /// Hand the block that one is on to who runs it, who shows it where one sees it. It never has this terminal, and the
+    /// page does not wait for it for long.
+    fn run(&mut self, command: &str, block: &str) {
+        use std::process::{Command, Stdio};
+        let (tell, told) = std::sync::mpsc::channel();
+        let (command, block) = (command.to_string(), block.to_string());
+        std::thread::spawn(move || {
+            let go = || {
+                let mut c = Command::new("/bin/sh").args(["-c", &command]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+                if let Some(mut i) = c.stdin.take() {
+                    let _ = std::io::Write::write_all(&mut i, block.as_bytes());
+                }
+                c.wait_with_output()
+            };
+            let _ = tell.send(go());
+        });
+        self.says = match told.recv_timeout(Duration::from_secs(10)) {
+            Ok(Ok(o)) => String::from_utf8_lossy(if o.status.success() { &o.stdout } else { &o.stderr }).lines().next().unwrap_or(if o.status.success() { "it runs" } else { "it did not run" }).into(),
+            Ok(Err(e)) => format!("cannot run it: {e}"),
+            Err(_) => "no answer after 10 s: look whether it runs before you try again".into(),
+        };
+    }
+
+    /// The block for a shell that one is on, if there is somebody who runs it, or why it is not run. One reads first what
+    /// runs: so it is in view from its first line to its last, and nothing in it looks like something else or like nothing.
+    fn block(&self) -> Option<(String, Result<String, &'static str>)> {
+        let command = self.with.run.clone()?;
+        let (block, y, end) = self.page.shell(&self.ed.lines().join("\n"), self.cursor())?;
+        let (top, high) = (self.top as f64, self.size.cell.1 as f64);
+        Some((command, match () {
+            _ if !block.chars().all(seen) => Err("not run: it has characters that cannot be seen"),
+            _ if y < top * high || end > (top + self.shown() as f64) * high => Err("not run: r runs a block that is in view from its first line to its last"),
+            _ => Ok(block),
+        }))
+    }
+
     /// To the next link on the page, or the one before.
     pub fn step_link(&mut self, on: bool, linkward: bool) {
         self.drop_count();
@@ -1243,13 +1291,28 @@ impl App {
         true
     }
 
+    /// The row of dashes in a table is not drawn, so the cursor does not stay there: it goes on the way it came.
+    fn off_dashes(&mut self) {
+        if !self.layers || self.insert() || self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty() {
+            return;
+        }
+        let n = self.ed.cursor().0;
+        if n < 2 || self.page.table(self.offset(n, 0)) != Some(self.offset(n - 1, 0)) || self.page.table(self.offset(n - 1, 0)) != Some(self.offset(n - 1, 0)) {
+            return;
+        }
+        let to = if self.came > n || n == self.ed.lines().len() { n - 1 } else { n + 1 };
+        let start = self.offset(to, 0);
+        let there = self.page.find(start).or(self.page.near(start, start, start + self.ed.lines()[to - 1].len().max(1)).and_then(|at| self.page.find(at)));
+        let at = there.and_then(|(row, r, _)| self.page.at_row(row, self.want.unwrap_or(r.x), false)).unwrap_or(start);
+        self.go(at);
+    }
+
     /// A key on the row of a comment. Says whether it is done with.
-    fn on_comment(&mut self, k: &str) -> bool {
+    fn on_comment(&mut self, k: &str, doomed: bool) -> bool {
         let Some(i) = self.comment().filter(|_| self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none()) else { return false };
         if self.locked && self.with.ends.iter().any(|e| e.0 == k) {
             return false;
         }
-        let doomed = std::mem::take(&mut self.doomed);
         match k {
             "\r" | "i" | "a" | "A" | "I" => self.ask(),
             "d" | "x" | "\x1b[3~" if doomed => {
@@ -1334,9 +1397,14 @@ impl App {
         }
         let linkward = std::mem::take(&mut self.at_link);
         let page = self.disk.path.clone();
+        self.came = self.ed.cursor().0;
         self.stay_in_cell();
         self.press_key(k, linkward);
         self.stay_in_cell();
+        // Before the next key, which may come at once.
+        if !self.insert() && self.ed.lines()[self.ed.cursor().0 - 1].chars().all(|c| "|-: >\t".contains(c)) {
+            self.show();
+        }
         // Who comes back stands on the link that led away.
         if matches!(k, "\x7f" | "\x0f") && self.ed.mode() == "n" && (self.disk.path != page || self.cursor() != was.1) {
             self.at_link = self.link(self.cursor()).is_some();
@@ -1348,8 +1416,10 @@ impl App {
     }
 
     fn press_key(&mut self, k: &str, linkward: bool) {
+        // A d on a comment counts for the very next key only.
+        let doomed = std::mem::take(&mut self.doomed);
         self.says.clear();
-        self.told = None;
+        let fresh = std::mem::take(&mut self.told).is_some();
         if let Some(left) = &self.left {
             match k {
                 "y" => {
@@ -1399,7 +1469,19 @@ impl App {
             self.says = if self.locked || self.fixed || self.with.closes.is_some() { self.way_out() } else { ":q closes".into() };
             return;
         }
-        if self.on_comment(k) || self.fixed && self.refuse(k) {
+        if self.on_comment(k, doomed) {
+            return;
+        }
+        // In Vim r changes a letter. On a block that can be run it does not.
+        if k == "r" && free && self.locked && self.eats == 0 && let Some((command, block)) = self.block() {
+            match block {
+                Err(why) => self.says = why.into(),
+                Ok(_) if fresh => self.says = "somebody else has just changed this page: look at it, then r again".into(),
+                Ok(block) => self.run(&command, &block),
+            }
+            return;
+        }
+        if self.fixed && self.refuse(k) {
             return;
         }
         let waits = self.ed.unfinished_command();
@@ -1468,7 +1550,7 @@ impl App {
             if n.abs() == 1 { self.by_lines(n * count) } else if self.layers { self.by_height(n) } else { self.by_rows(n) }
             return;
         }
-        // Enter is one line down in Vim, which j does too. With :Rows it is that again.
+        // Enter is one line down in Vim, which j does too. Beside Neovim it is that.
         if moves && waits.is_empty() && k == "\r" && self.by_row && self.ed.command_line().is_none() {
             let link = self.link(self.cursor()).filter(|_| mode == "n" && linkward);
             return match link {
@@ -1627,6 +1709,8 @@ impl App {
     }
 
     pub fn mouse(&mut self, b: u32, x: f64, y: f64, press: bool) {
+        self.doomed = false;
+        self.came = self.ed.cursor().0;
         if b == 0 && press {
             self.says.clear();
         }
@@ -1800,6 +1884,7 @@ impl App {
             let few = match all_of {
                 _ if self.ed.selection().is_some() => "Enter comments   ".into(),
                 _ if on.is_some() => format!("comment {} of {all_of}   Enter edits it   dd deletes it   ", on.unwrap_or(0) + 1),
+                _ if self.locked && self.block().is_some_and(|b| b.1.is_ok()) => "r runs it   Enter comments   ".into(),
                 _ if self.locked && self.page.wide(self.cursor()) => "← → move it   Enter comments   ".into(),
                 _ if let Some(l) = link => {
                     let leads: String = l.leads.chars().take(self.size.cols / 3).collect();
