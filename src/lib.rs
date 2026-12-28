@@ -94,7 +94,7 @@ impl Reader {
     /// Some rows as they are on the screen, one picture of RGBA, as wide as the reader.
     pub fn picture(&self, first: usize, rows: usize) -> Vec<u8> {
         let a = &self.0;
-        a.page.strip(self.top(first), rows * a.size.cell.1, &a.over())
+        page::straight(a.page.strip(self.top(first), rows * a.size.cell.1, &a.over()))
     }
 
     /// A number for what picture() would show: as long as it is the same, there is nothing new to draw.

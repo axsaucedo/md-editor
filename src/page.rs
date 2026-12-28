@@ -23,14 +23,47 @@ pub static LEAD: OnceLock<[Rgb; 3]> = OnceLock::new();
 pub fn lead() -> [Rgb; 3] {
     *LEAD.get_or_init(|| [(176, 112, 255), (0, 176, 255), (255, 94, 135)])
 }
-const BG: Rgb = (11, 9, 18);
+/// Nearly black. The page paints no ground of its own, so that the one of the terminal and its wallpaper are seen: this is
+/// what the tones below are made for, and what a picture for a test stands on.
+pub const BG: Rgb = (11, 9, 18);
 const INK: Rgb = (220, 217, 230);
 const DIM: Rgb = (143, 138, 163);
 const LINE: Rgb = (42, 35, 64);
 /// What is selected. ph knows it by this colour and draws its own look for it.
-pub const PICKED: Rgb = (50, 34, 77);
+const PICKED: Rgb = (50, 34, 77);
 const FOUND: Rgb = (10, 72, 110);
 const SIZE: f64 = 15.0;
+
+/// A dark tone as light over the ground: as little of it as gives that tone on ours. What shines is itself.
+pub fn glass(k: Rgb) -> [f64; 4] {
+    let (k, bg) = ([k.0, k.1, k.2].map(|v| v as f64 / 255.0), [BG.0, BG.1, BG.2].map(|v| v as f64 / 255.0));
+    if k.iter().any(|v| *v > 0.3) {
+        return [k[0], k[1], k[2], 1.0];
+    }
+    let a = (0..3).map(|i| (k[i] - bg[i]) / (1.0 - bg[i])).fold(0.0, f64::max).max(0.01);
+    let of = |i: usize| ((k[i] - bg[i] * (1.0 - a)) / a).clamp(0.0, 1.0);
+    [of(0), of(1), of(2), a]
+}
+
+/// On our own ground, for a picture that stands by itself.
+pub fn grounded(mut px: Vec<u8>) -> Vec<u8> {
+    for p in px.chunks_exact_mut(4) {
+        let rest = 255 - p[3] as u16;
+        for (v, b) in p.iter_mut().zip([BG.0, BG.1, BG.2, 255]) {
+            *v = (*v as u16 + (b as u16 * rest + 127) / 255).min(255) as u8;
+        }
+    }
+    px
+}
+
+/// As a terminal wants it: each colour whole, and not yet multiplied by how much of it there is.
+pub fn straight(mut px: Vec<u8>) -> Vec<u8> {
+    for p in px.chunks_exact_mut(4).filter(|p| !matches!(p[3], 0 | 255)) {
+        let a = p[3] as u16;
+        p[..3].iter_mut().for_each(|v| *v = ((*v as u16 * 255 + a / 2) / a).min(255) as u8);
+    }
+    px
+}
 /// The room at the left, where the marks of a title or a list appear.
 const LEFT: f64 = 52.0;
 
@@ -588,8 +621,6 @@ pub struct Said {
 /// What lies on the page and does not belong to its text.
 #[derive(Default)]
 pub struct Over {
-    /// Without the ground of the page.
-    pub bare: bool,
     /// The line one is at in a page that is locked.
     pub band: Option<Rect>,
     pub picked: Vec<Rect>,
@@ -951,6 +982,7 @@ impl Page {
     /// The columns share the width as in ph view: each wants its longest cell and needs its longest word, and what
     /// is left after the needs goes to each by how much more it wants. If the needs are more than there is, the table
     /// is wider than the page and moves sideways.
+    #[allow(clippy::too_many_arguments)] // all of what lay() knows
     fn lay_table(&mut self, s: &str, l: &Leaf, r: &Read, right: f64, cursor: Option<usize>, on: &dyn Fn(u32) -> bool, out: &mut Laid) {
         let (u, n) = (self.u, l.align.len().max(1));
         let (high, size) = (21.0 * u, |row: usize| if row == 0 { 12.0 } else { 14.0 } * u);
@@ -1508,7 +1540,7 @@ impl Page {
 
     /// The page from top on, so high, as red, green, blue and alpha.
     pub fn strip(&self, top: f64, high: usize, over: &Over) -> Vec<u8> {
-        let Over { band, picked, found, notes, cursor, bare, frames } = over;
+        let Over { band, picked, found, notes, cursor, frames } = over;
         let (w, h) = (self.width as usize, high as f64);
         let mut px = vec![0u8; w * high * 4];
         // SAFETY: the context writes into px, which is that large and lives longer.
@@ -1519,9 +1551,12 @@ impl Page {
             self.path(&ctx, r, top, h, round);
             CGContext::fill_path(Some(&ctx));
         };
-        if !bare {
-            fill(Rect { x: 0.0, y: top, w: self.width, h }, BG, 0.0);
-        }
+        let tone = |r: Rect, k: Rgb, round: f64| {
+            let [red, green, blue, a] = glass(k);
+            CGContext::set_rgb_fill_color(Some(&ctx), red, green, blue, a);
+            self.path(&ctx, r, top, h, round);
+            CGContext::fill_path(Some(&ctx));
+        };
         let near: Vec<&Placed> = self.placed.iter().filter(|p| p.y - 4.0 < top + h && p.bars_to.max(p.y + p.laid.height) + 4.0 > top).collect();
         for p in &near {
             for x in &p.bars {
@@ -1529,9 +1564,10 @@ impl Page {
             }
             for d in &p.laid.ground {
                 match d {
-                    Deco::Fill(r, k, round) => fill(Rect { y: r.y + p.y, ..*r }, *k, *round),
+                    Deco::Fill(r, k, round) => tone(Rect { y: r.y + p.y, ..*r }, *k, *round),
                     Deco::Frame(r, k, round) => {
-                        CGContext::set_rgb_stroke_color(Some(&ctx), k.0 as f64 / 255.0, k.1 as f64 / 255.0, k.2 as f64 / 255.0, 1.0);
+                        let [red, green, blue, a] = glass(*k);
+                        CGContext::set_rgb_stroke_color(Some(&ctx), red, green, blue, a);
                         CGContext::set_line_width(Some(&ctx), self.u / 2.0 + 0.5);
                         self.path(&ctx, Rect { y: r.y + p.y, ..*r }, top, h, *round);
                         CGContext::stroke_path(Some(&ctx));

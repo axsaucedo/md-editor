@@ -63,7 +63,7 @@ impl App {
         Some((i, row))
     }
 
-    fn to_cell(&mut self, n: usize, byte: usize) {
+    fn go_to_cell(&mut self, n: usize, byte: usize) {
         self.go(self.offset(n, byte));
     }
 
@@ -73,7 +73,7 @@ impl App {
         if self.insert() && let Some((i, row)) = self.cell() {
             let c = &row[i];
             if b < c.a || b > c.to {
-                self.to_cell(n, if b < c.a { c.a } else { c.b });
+                self.go_to_cell(n, if b < c.a { c.a } else { c.b });
             }
         }
     }
@@ -83,13 +83,13 @@ impl App {
         let dashes = self.line(first + 1).to_string();
         let start = dashes[..dashes.len() - dashes.trim_start_matches([' ', '\t', '>']).len()].to_string();
         self.begin(&(start.clone() + "|" + &"  |".repeat(cells(&dashes).len())));
-        self.to_cell(self.at().0, start.len() + 2);
+        self.go_to_cell(self.at().0, start.len() + 2);
     }
 
     /// A new row under a line, or under the head and its dashes.
     fn row_below(&mut self, first: usize) {
         let n = self.at().0.max(first + 1);
-        self.to_cell(n, self.line(n).len());
+        self.go_to_cell(n, self.line(n).len());
         self.ed.key(Key::End);
         self.ed.key(Key::Enter);
         self.empty_row(first);
@@ -98,22 +98,22 @@ impl App {
     fn next_cell(&mut self, i: usize, row: &[Cell]) {
         let (n, first) = (self.at().0, self.table(self.at().0).unwrap_or(1));
         if let Some(c) = row.get(i + 1) {
-            return self.to_cell(n, c.b);
+            return self.go_to_cell(n, c.b);
         }
         if row.len() < cells(self.line(first + 1)).len() {
             // The row has fewer than the head: here is one more.
             let line = self.line(n);
             let (end, closed) = (line.len(), line.trim_end().ends_with('|'));
-            self.to_cell(n, end);
+            self.go_to_cell(n, end);
             self.ed.key(Key::End);
             self.type_text(if closed { "  |" } else { " |  |" });
-            return self.to_cell(n, self.line(n).len() - 2);
+            return self.go_to_cell(n, self.line(n).len() - 2);
         }
         let to = if n == first { n + 2 } else { n + 1 };
         match self.table(to) {
             Some(f) if f == first => {
                 let at = cells(self.line(to)).first().map_or(0, |c| c.b);
-                self.to_cell(to, at);
+                self.go_to_cell(to, at);
             }
             _ => self.row_below(first),
         }
@@ -132,11 +132,11 @@ impl App {
         let first = self.table(n).unwrap_or(n);
         match k {
             "\t" => self.next_cell(i, &row),
-            "\x1b[Z" if i > 0 => self.to_cell(n, row[i - 1].b),
+            "\x1b[Z" if i > 0 => self.go_to_cell(n, row[i - 1].b),
             "\x1b[Z" if n > first => {
                 let to = if n == first + 2 { first } else { n - 1 };
                 let at = cells(self.line(to)).last().map_or(0, |c| c.b);
-                self.to_cell(to, at);
+                self.go_to_cell(to, at);
             }
             "\x1b[Z" => {}
             // As one writes a table by hand: the next cell. Behind a backslash it is a letter.
@@ -147,13 +147,13 @@ impl App {
                 if to == 0 || self.table(to) != Some(first) {
                     if on && n == first {
                         // Only a head and its dashes.
-                        self.to_cell(to.min(self.ed.lines().len()), 0);
+                        self.go_to_cell(to.min(self.ed.lines().len()), 0);
                     }
                     return on && n == first;
                 }
                 let next = cells(self.line(to));
                 let at = next.get(i).or(next.last()).map_or(0, |c| c.b);
-                self.to_cell(to, at);
+                self.go_to_cell(to, at);
             }
             " " if c.a == c.b => {}
             "|" => {
@@ -161,12 +161,12 @@ impl App {
                     self.back_to(c.b);
                 }
                 if c.b > c.a && i + 1 < row.len() {
-                    self.next_cell(i, &cells(&self.line(n).to_string()));
+                    self.next_cell(i, &cells(self.line(n)));
                 }
             }
             "\r" if n > first && row.iter().all(|c| c.a == c.b) && self.table(n + 1) != Some(first) => {
                 // Nothing was written here, so the table ends, with an empty line: what is right under it is a row.
-                self.to_cell(n, self.line(n).len());
+                self.go_to_cell(n, self.line(n).len());
                 self.ed.key(Key::End);
                 self.back_to(0);
                 self.ed.key(Key::Enter);
@@ -177,16 +177,16 @@ impl App {
             "\x1b[3~" if b >= c.b => {}
             "\x1b[C" if b >= c.b => {
                 if i + 1 < row.len() {
-                    self.to_cell(n, row[i + 1].a);
+                    self.go_to_cell(n, row[i + 1].a);
                 }
             }
             "\x1b[D" if b <= c.a => {
                 if i > 0 {
-                    self.to_cell(n, row[i - 1].b);
+                    self.go_to_cell(n, row[i - 1].b);
                 }
             }
-            "\x1b[H" => self.to_cell(n, c.a),
-            "\x1b[F" => self.to_cell(n, c.b),
+            "\x1b[H" => self.go_to_cell(n, c.a),
+            "\x1b[F" => self.go_to_cell(n, c.b),
             _ => return false,
         }
         true
@@ -212,11 +212,11 @@ impl App {
             // The end and the beginning of the cell, as they are those of the line elsewhere.
             "A" if c.b > c.a => {
                 let last = self.line(n)[..c.b].char_indices().next_back().map_or(c.a, |l| l.0);
-                self.to_cell(n, last);
+                self.go_to_cell(n, last);
                 self.type_text("a");
             }
             "A" | "I" => {
-                self.to_cell(n, c.a);
+                self.go_to_cell(n, c.a);
                 self.type_text("i");
             }
             "D" | "x" if b >= c.b => {}
