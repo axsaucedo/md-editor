@@ -1,17 +1,18 @@
 # md-editor
 
-A Markdown editor for the terminal. The page looks finished while you edit it, and the keys are Vim's. The name is a working name.
-
+A Markdown editor for the terminal. The page looks finished while you edit it, and the keys are Vim's.
 ![A page with a comment and a link](.github/adrs/001-markdown-editor/research/spikes/pictures/reading.png)
 
 ```sh
+git clone https://github.com/axsaucedo/md-editor && cd md-editor
+make setup                # once: fetches our two engines and the crates
 make run FILE=notes.md    # build it and open a file
 make try                  # try it on a copy of a sample page
 make try-read             # the same, opened to read and comment
 make install              # put md-editor into ~/.local/bin, then: md-editor notes.md
 ```
 
-It runs in Ghostty and in ph inside Ghostty, on a Mac, because real type needs a terminal that shows pictures. kitty should work and nobody has tried it. It is built with Rust from what is on this Mac already, and downloads nothing.
+It runs in Ghostty and in ph inside Ghostty, on a Mac, because real type needs a terminal that shows pictures. kitty should work and nobody has tried it. You need [Rust](https://rustup.rs) and `git`.
 
 ## Keys
 
@@ -64,3 +65,7 @@ Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff
 ## Working on it
 
 `make test` runs all checks and takes about four minutes. `make neovim` sends the same keys into Neovim and into this and compares the two. `make speed` measures from a key to the finished screen. Why it is as it is: [the decision record](.github/adrs/001-markdown-editor/adrs/ADR-001-one-page-on-our-own-engine.md) and [what we learned while building](.github/adrs/001-markdown-editor/learnings/first-version-learnings.md).
+
+## Licence
+
+[Apache 2.0](LICENSE). [NOTICE](NOTICE) names what comes from other projects.
