@@ -1,7 +1,7 @@
 # md-editor
 
 A Markdown editor for the terminal. The page looks finished while you edit it, and the keys are Vim's.
-![A page with a comment and a link](.github/adrs/001-markdown-editor/research/spikes/pictures/reading.png)
+![A page with a table, tasks and a diagram is read with j and Tab, a paragraph gets a comment, i shows the marks of Markdown while a word is changed, and after Escape the page looks finished again and :w saves it](docs/film.webp)
 
 ```sh
 git clone https://github.com/axsaucedo/md-editor && cd md-editor
