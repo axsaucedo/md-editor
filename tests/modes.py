@@ -1,15 +1,27 @@
 #!/usr/bin/env python3
-"""The last row has the colour of its mode, over its whole width, and its words can be read on it."""
-import re, sys
+"""The last row has the colours of its mode, over its whole width. Its words can be read on them, and no two modes look alike."""
+import colorsys, itertools, math, re, sys
 from pane import Pane, here
 
 f, bad = here / "tmp/modes.md", 0
 f.write_text("# A page\n\none two\n\nthree\n")
 f.with_suffix(".notes.txt").unlink(missing_ok=True)
 
-def light(c):
-    part = [v / 3294.6 if v <= 10 else ((v / 255 + 0.055) / 1.055) ** 2.4 for v in c]
-    return 0.2126 * part[0] + 0.7152 * part[1] + 0.0722 * part[2]
+def check(what, ok, *more):
+    global bad
+    if not ok:
+        bad += 1
+        print(what + ":", *more)
+
+flat = lambda c: [v / 3294.6 if v <= 10 else ((v / 255 + 0.055) / 1.055) ** 2.4 for v in c]
+light = lambda c: sum(w * v for w, v in zip((0.2126, 0.7152, 0.0722), flat(c)))
+contrast = lambda a, b: (max(light(a), light(b)) + 0.05) / (min(light(a), light(b)) + 0.05)
+
+def seen(c):
+    """A colour as an eye takes it (Oklab): 0.02 is a difference that one just sees."""
+    r, g, b = flat(c)
+    l, m, s = ((x * r + y * g + z * b) ** (1 / 3) for x, y, z in ((0.4122, 0.5363, 0.0515), (0.2119, 0.6807, 0.1074), (0.0883, 0.2817, 0.6300)))
+    return (0.2105 * l + 0.7936 * m - 0.0041 * s, 1.9780 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s)
 
 def row(p):
     """Each cell of the last row: the letter, its colour and its ground."""
@@ -19,31 +31,30 @@ def row(p):
         if m := re.fullmatch(r"\d+;38;2;(\d+);(\d+);(\d+);48;2;(\d+);(\d+);(\d+)m", code):
             n = [int(v) for v in m.groups()]
             ink, ground = n[:3], n[3:]
-        elif code == "K":
-            cells.append(("K", ink, ground))
-        elif c:
-            cells.append((c, ink, ground))
+        elif code == "K" or c:
+            cells.append((c or "K", ink, ground))
     return cells
 
 p = Pane("-R", f, cols=100)
-seen = {}
-for keys, name, kind in (("", "READING", "rainbow"), ("j\r", "COMMENT", "orange"), ("a\r", "READING", "rainbow"), ("V", "V-LINE", "blue"), ("\x1b", "READING", "rainbow"), ("ggi", "INSERT", "orange"), ("\x1b", "NORMAL", "purple"),
-                         ("v", "VISUAL", "blue"), ("\x16", "V-BLOCK", "blue"), ("\x1b", "NORMAL", "purple"), ("R", "REPLACE", "orange"), ("\x1b", "NORMAL", "purple"), (":s", ":s", "purple"), ("\x1b", "NORMAL", "purple"), ("\x1b", "READING", "rainbow")):
+looks = {}
+for keys, name, like in (("", "READING", "READING"), ("j\r", "COMMENT", "COMMENT"), ("a\r", "READING", "READING"), ("V", "V-LINE", "VISUAL"), ("\x1b", "READING", "READING"), ("ggi", "INSERT", "INSERT"), ("\x1b", "NORMAL", "NORMAL"),
+                         ("v", "VISUAL", "VISUAL"), ("\x16", "V-BLOCK", "VISUAL"), ("\x1b", "NORMAL", "NORMAL"), ("R", "REPLACE", "INSERT"), ("\x1b", "NORMAL", "NORMAL"), (":s", ":s", "NORMAL"), ("\x1b", "NORMAL", "NORMAL"), ("\x1b", "READING", "READING")):
     p.type(keys)
     p.until(lambda foot: foot.strip().startswith(name), 5)
     cells = row(p)
-    grounds = [tuple(c[2]) for c in cells if c[2]]
-    worst = min((max(light(i), light(g)) + 0.05) / (min(light(i), light(g)) + 0.05) for _, i, g in cells if i)
-    r, g, b = grounds[0]
-    looks = "rainbow" if len(set(grounds)) > 5 else "orange" if r > g > b else "blue" if b > g > r else "purple" if b > r > g else "none"
-    whole = len(grounds) == len(cells) and cells[-1][0] == "K"
-    seen.setdefault(kind, set()).add(tuple(sorted(set(grounds))))
-    if not p.foot().strip().startswith(name) or looks != kind or not whole or worst < 6.5:
-        bad += 1
-        print(f"{name}: looks {looks}, whole {whole}, contrast {worst:.1f}: {p.foot()}")
+    check(f"{name} is said", p.foot().strip().startswith(name), p.foot())
+    if name == ":s":
+        check("a command is on the ground of its mode", all(g for _, _, g in cells) and cells[0][2] == looks["NORMAL"][0], cells)
+        continue
+    grounds = [g for _, _, g in cells]
+    check(f"{name} fills the row", len(cells) == 100 and all(grounds) and cells[-1][0] == "K", len(cells))
+    check(f"{name} is always the same", looks.setdefault(like, grounds) == grounds)
+    check(f"{name} can be read", min(contrast(i, g) for _, i, g in cells) >= 5.4, min(contrast(i, g) for _, i, g in cells))
+    hues = {round(colorsys.rgb_to_hsv(*g)[0] * 12) % 12 for g in grounds}
+    check(f"{name} has its hues", len(hues) >= 9 if like == "READING" else len(hues) <= 3 and grounds[0] != grounds[-1], hues)
 p.kill()
-if any(len(s) > 1 for k, s in seen.items() if k != "rainbow"):
-    bad += 1
-    print("one colour is not always the same:", seen)
+for (a, x), (b, y) in itertools.combinations(looks.items(), 2):
+    far = [math.dist(seen(c), seen(d)) for c, d in zip(x, y)]
+    check(f"{a} is not like {b}", sum(far[:9]) / 9 > 0.09 and sum(far) / len(far) > 0.09, f"{sum(far[:9]) / 9:.3f} at the name, {sum(far) / len(far):.3f} over the row")
 print("modes:", "all good" if not bad else f"{bad} bad")
 sys.exit(bool(bad))

@@ -103,6 +103,12 @@ impl Reader {
         a.page.sign(self.top(first), (rows * a.size.cell.1) as f64, &a.over())
     }
 
+    /// Whether something selected is in these rows. ph looks for its colour only in rows whose picture cells are bold, so a
+    /// program that places the rows makes those bold, from the first cell to the last.
+    pub fn picked(&self, first: usize, rows: usize) -> bool {
+        self.0.picked_in(self.top(first), self.top(first + rows))
+    }
+
     fn top(&self, first: usize) -> f64 {
         (self.0.top + first as i64) as f64 * self.0.size.cell.1 as f64
     }

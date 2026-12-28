@@ -1810,32 +1810,39 @@ impl App {
     }
 
     /// The row under the page, and the cursor in it.
-    /// The last row on the colour of its mode, so that one sees it without reading: typing is orange, selecting blue,
-    /// normal mode purple, and reading goes through all that lead. The first letters are the name of the mode.
+    /// The last row on the colours of its mode, so that one sees it without reading: a rainbow while one reads, and else
+    /// one colour that changes a little along the row. The first letters are the name of the mode.
+    ///
+    /// Each colour is so dark that the letters have a contrast of 5.5 at least. The rainbow begins in green, which no other
+    /// mode has, so it differs from the first letter on.
     fn painted(&self, mode: &str, text: &str, name: usize) -> String {
-        const ORANGE: page::Rgb = (255, 122, 0);
-        let [purple, blue, pink] = page::lead();
-        let many: &[page::Rgb] = match mode {
-            "READING" => &[purple, blue, pink],
-            "INSERT" | "REPLACE" | "COMMENT" => &[ORANGE],
-            "NORMAL" => &[purple],
-            _ => &[blue],
+        let along: &[page::Rgb] = match mode {
+            "READING" => &[(0, 106, 53), (0, 101, 119), (38, 84, 195), (121, 54, 188), (173, 34, 82), (148, 70, 0), (105, 92, 0)],
+            "NORMAL" => &[(67, 33, 141), (93, 60, 140)],
+            "INSERT" | "REPLACE" => &[(106, 85, 0), (105, 57, 0)],
+            "COMMENT" => &[(141, 55, 17), (136, 19, 58)],
+            _ => &[(0, 85, 144), (0, 77, 86)],
         };
         let (mut out, mut was) = (String::new(), None);
         for (i, c) in text.chars().enumerate() {
-            let along = i as f64 / self.size.cols.max(1) as f64 * (many.len() - 1) as f64;
-            let (a, b) = (many[along as usize], many[(along as usize + 1).min(many.len() - 1)]);
-            // So much of it that the row is seen, and so little that the words on it are read.
-            let tint = page::mix(page::BG, page::mix(a, b, along.fract()), 0.28);
-            let ink = if i < name { (1, page::mix(a, (255, 255, 255), 0.55)) } else { (22, (200, 196, 214)) };
-            if was != Some((tint, ink)) {
+            let at = i as f64 / self.size.cols.max(1) as f64 * (along.len() - 1) as f64;
+            let (a, b) = (along[at as usize], along[(at as usize + 1).min(along.len() - 1)]);
+            let ground = page::mix(a, b, at.fract());
+            let ink = if i < name { (1, (255, 255, 255)) } else { (22, (236, 233, 245)) };
+            if was != Some((ground, ink)) {
                 let (weight, k) = ink;
-                out += &format!("\x1b[{weight};38;2;{};{};{};48;2;{};{};{}m", k.0, k.1, k.2, tint.0, tint.1, tint.2);
-                was = Some((tint, ink));
+                out += &format!("\x1b[{weight};38;2;{};{};{};48;2;{};{};{}m", k.0, k.1, k.2, ground.0, ground.1, ground.2);
+                was = Some((ground, ink));
             }
             out.push(c);
         }
         out
+    }
+
+    /// Whether something that is selected is between two heights of the page. ph looks for its colour only in rows whose
+    /// picture cells are bold, and who draws the rows makes them so.
+    pub fn picked_in(&self, from: f64, to: f64) -> bool {
+        self.picked().iter().any(|p| p.y < to && p.y + p.h > from)
     }
 
     pub fn status(&self) -> (String, Option<usize>) {

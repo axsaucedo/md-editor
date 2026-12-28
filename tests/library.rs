@@ -44,6 +44,14 @@ fn a_page_in_another_program() {
         assert_eq!((r.reading("y"), r.reading("n")), (y, n), "{keys:?}");
     }
 
+    // The rows with something selected, for ph.
+    assert!(!r.picked(0, 29));
+    r.key("V");
+    let rows: Vec<usize> = (0..29).filter(|y| r.picked(*y, 1)).collect();
+    assert!(r.picked(0, 29) && (1..=3).contains(&rows.len()) && rows.windows(2).all(|w| w[1] == w[0] + 1), "{rows:?}");
+    r.key("\x1b");
+    assert!(!r.picked(0, 29));
+
     // A comment, in which y is a letter. Then y ends it.
     for k in ["j", "\r", "y"] {
         assert!(!r.key(k), "{k:?}");
