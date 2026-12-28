@@ -92,6 +92,8 @@ pub struct App {
     pub chosen: Option<usize>,
     /// d was pressed on it, and once more deletes it.
     pub doomed: bool,
+    /// The line that the last key found the cursor in.
+    came: usize,
     /// The comment that is being typed.
     pub ask: Option<Ask>,
     /// The row under the page, which says where we are, and the cursor in it.
@@ -159,7 +161,7 @@ fn editor(text: &str) -> Editor {
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), editor(&text).lines().join("\n").as_str());
-        let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, asked: None, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, came: 1, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
@@ -248,6 +250,7 @@ impl App {
         self.land(&text);
         let eye = Eye { cursor: self.cursor(), insert: self.insert(), reads: self.locked };
         self.page.show(&text, eye, &self.said(&text));
+        self.off_dashes();
         self.settle();
         self.calm = calm.then(|| self.cursor());
         self.foot = self.status();
@@ -1243,13 +1246,28 @@ impl App {
         true
     }
 
+    /// The row of dashes in a table is not drawn, so the cursor does not stay there: it goes on the way it came.
+    fn off_dashes(&mut self) {
+        if !self.layers || self.insert() || self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty() {
+            return;
+        }
+        let n = self.ed.cursor().0;
+        if n < 2 || self.page.table(self.offset(n, 0)) != Some(self.offset(n - 1, 0)) || self.page.table(self.offset(n - 1, 0)) != Some(self.offset(n - 1, 0)) {
+            return;
+        }
+        let to = if self.came > n || n == self.ed.lines().len() { n - 1 } else { n + 1 };
+        let start = self.offset(to, 0);
+        let there = self.page.find(start).or(self.page.near(start, start, start + self.ed.lines()[to - 1].len().max(1)).and_then(|at| self.page.find(at)));
+        let at = there.and_then(|(row, r, _)| self.page.at_row(row, self.want.unwrap_or(r.x), false)).unwrap_or(start);
+        self.go(at);
+    }
+
     /// A key on the row of a comment. Says whether it is done with.
-    fn on_comment(&mut self, k: &str) -> bool {
+    fn on_comment(&mut self, k: &str, doomed: bool) -> bool {
         let Some(i) = self.comment().filter(|_| self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none()) else { return false };
         if self.locked && self.with.ends.iter().any(|e| e.0 == k) {
             return false;
         }
-        let doomed = std::mem::take(&mut self.doomed);
         match k {
             "\r" | "i" | "a" | "A" | "I" => self.ask(),
             "d" | "x" | "\x1b[3~" if doomed => {
@@ -1334,9 +1352,14 @@ impl App {
         }
         let linkward = std::mem::take(&mut self.at_link);
         let page = self.disk.path.clone();
+        self.came = self.ed.cursor().0;
         self.stay_in_cell();
         self.press_key(k, linkward);
         self.stay_in_cell();
+        // Before the next key, which may come at once.
+        if !self.insert() && self.ed.lines()[self.ed.cursor().0 - 1].contains(['|', '-']) {
+            self.show();
+        }
         // Who comes back stands on the link that led away.
         if matches!(k, "\x7f" | "\x0f") && self.ed.mode() == "n" && (self.disk.path != page || self.cursor() != was.1) {
             self.at_link = self.link(self.cursor()).is_some();
@@ -1348,6 +1371,8 @@ impl App {
     }
 
     fn press_key(&mut self, k: &str, linkward: bool) {
+        // A d on a comment counts for the very next key only.
+        let doomed = std::mem::take(&mut self.doomed);
         self.says.clear();
         self.told = None;
         if let Some(left) = &self.left {
@@ -1399,7 +1424,7 @@ impl App {
             self.says = if self.locked || self.fixed || self.with.closes.is_some() { self.way_out() } else { ":q closes".into() };
             return;
         }
-        if self.on_comment(k) || self.fixed && self.refuse(k) {
+        if self.on_comment(k, doomed) || self.fixed && self.refuse(k) {
             return;
         }
         let waits = self.ed.unfinished_command();
@@ -1468,7 +1493,7 @@ impl App {
             if n.abs() == 1 { self.by_lines(n * count) } else if self.layers { self.by_height(n) } else { self.by_rows(n) }
             return;
         }
-        // Enter is one line down in Vim, which j does too. With :Rows it is that again.
+        // Enter is one line down in Vim, which j does too. Beside Neovim it is that.
         if moves && waits.is_empty() && k == "\r" && self.by_row && self.ed.command_line().is_none() {
             let link = self.link(self.cursor()).filter(|_| mode == "n" && linkward);
             return match link {
@@ -1627,6 +1652,8 @@ impl App {
     }
 
     pub fn mouse(&mut self, b: u32, x: f64, y: f64, press: bool) {
+        self.doomed = false;
+        self.came = self.ed.cursor().0;
         if b == 0 && press {
             self.says.clear();
         }
