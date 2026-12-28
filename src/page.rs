@@ -861,7 +861,7 @@ impl Page {
                 out.height = h;
             }
             // A row without height, by which the cursor goes into it from below.
-            Kind::Hidden => out.rows.push(Row { y: 0.0, h: 0.0, x: l.x, from: line_start(s, l.to), to: l.to, pieces: vec![], margin: 0 }),
+            Kind::Hidden => out.rows.push(Row { y: 0.0, h: 0.0, x: l.x, from: line_start(s, l.to) - l.from, to: l.to - l.from, pieces: vec![], margin: 0 }),
             Kind::Rule => {
                 let mut row = Row { y: 0.0, h: 20.0 * u, x: l.x, from: 0, to: l.to - l.from, pieces: vec![], margin: 0 };
                 if here {
