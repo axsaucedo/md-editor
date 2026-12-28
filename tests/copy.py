@@ -17,7 +17,7 @@ def check(what, ok, *more):
         print(what + ":", *more)
 
 drag = "\x1b[<0;112;{y}M\x1b[<32;300;{y}M\x1b[<32;1500;{y}M\x1b[<0;1500;{y}m"
-ways = {"V and y": ("jV", "one two three four"), "v and y": ("jv$", "one two three four"), "Vj and y": ("jjVj", "item five\nsix"), "V in a title": ("V", "A big title"), "yy": ("j", "one two three four"), "in code nothing is a mark": ("GV", "ls **x**"), "yy in code": ("G", "ls **x**")}
+ways = {"V and y": ("jV", "one two three four"), "v and y": ("jv$", "one two three four"), "Vj and y": ("jjVj", "item five\nsix"), "V in a title": ("V", "A big title"), "yy": ("j", "one two three four"), "two paragraphs": ("Vj", "A big title\n\none two three four"), "all of it": ("VG", "A big title\n\none two three four\n\nitem five\nsix\n\nls **x**"), "in code nothing is a mark": ("GV", "ls **x**"), "yy in code": ("G", "ls **x**")}
 for how in ("-M", "-R"):
     for name, (keys, want) in ways.items():
         p = Pane(how, page, "--notes", d / "n.txt")

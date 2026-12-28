@@ -1654,8 +1654,7 @@ impl App {
                         let (text, n) = (self.ed.lines().join("\n"), now.trim_end_matches('\n').len());
                         let begins = [self.cursor(), self.offset(self.ed.cursor().0, 0)].into_iter().find(|a| text.get(*a..a + n) == now.get(..n));
                         let picked = picked.or(begins.map(|a| (a, a + n)));
-                        let words = picked.map_or(now, |(a, b)| self.comments.words(a, b));
-                        self.copied(&words.lines().map(str::trim_end).collect::<Vec<_>>().join("\n"));
+                        self.copied(&picked.map_or(now, |(a, b)| self.as_read(a, b)));
                     }
                 }
             }
@@ -1670,6 +1669,21 @@ impl App {
             let goes = matches!(k, Key::Left | Key::Right | Key::Backspace | Key::Char('h' | 'l' | 'w' | 'b' | 'e' | 'W' | 'B' | 'E' | ' '));
             self.along = (goes && moves && waits.chars().all(|c| c.is_ascii_digit())).then_some((k, before));
         }
+    }
+
+    /// A part of the page as one reads it: without the marks, and a line of marks alone is none. An empty line stays one, so
+    /// that two paragraphs are two.
+    fn as_read(&self, from: usize, to: usize) -> String {
+        let text = self.ed.lines().join("\n");
+        let (mut at, mut out) = (from, vec![]);
+        for line in text.get(from..to).unwrap_or_default().split('\n') {
+            let words = self.comments.words(at, at + line.len());
+            if line.trim().is_empty() || !words.trim().is_empty() {
+                out.push(words.trim_end().to_string());
+            }
+            at += line.len() + 1;
+        }
+        out.join("\n").trim_end().into()
     }
 
     fn copied(&mut self, words: &str) {
@@ -1800,8 +1814,7 @@ impl App {
                     self.follow(&l);
                 } else if let Some((from, to)) = self.selected().filter(|_| self.layers) {
                     // As in ph view: what was dragged over is copied, as one reads it.
-                    let words: Vec<String> = self.comments.words(from, to).lines().map(|l| l.trim_end().into()).collect();
-                    self.copied(&words.join("\n"));
+                    self.copied(&self.as_read(from, to));
                 }
             }
             // With the button down over the page: visual mode, from where it went down.
