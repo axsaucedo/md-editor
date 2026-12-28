@@ -10,7 +10,7 @@ BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 TRY := $(HERE)/tmp/try
 
-.PHONY: help setup build run try try-read test lint neovim speed install clean
+.PHONY: help setup build run try try-read test lint neovim speed film install clean
 help:
 	@echo "make setup               once: fetch our two engines and the crates"
 	@echo "make run FILE=page.md    edit a file"
@@ -21,6 +21,7 @@ help:
 	@echo "make lint                clippy, no warning allowed"
 	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
 	@echo "make speed               from a key to the finished screen"
+	@echo "make film                draw the film of the README anew, without a terminal. It needs Pillow"
 	@echo "make install             put md-editor into ~/.local/bin"
 
 # Only the one commit of each. Whoever has the repositories already names them: make VIM=... MERMAID=...
@@ -84,9 +85,12 @@ neovim: build
 speed: build
 	@python3 $(HERE)/tests/speed.py
 
+film: build
+	@python3 $(HERE)/docs/film.py
+
 install: build
 	@mkdir -p $(HOME)/.local/bin && install $(BIN) $(HOME)/.local/bin/md-editor
 	@echo "md-editor is in ~/.local/bin"
 
 clean:
-	@rm -rf $(HERE)/target $(HERE)/tmp/engine $(HERE)/tmp/check
+	@rm -rf $(HERE)/target $(HERE)/tmp/engine $(HERE)/tmp/check $(HERE)/tmp/film
