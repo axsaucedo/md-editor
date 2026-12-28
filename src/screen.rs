@@ -61,7 +61,7 @@ impl Screen {
             let bold = if over.picked.iter().any(|p| p.y < from + a.size.cell.1 as f64 && p.y + p.h > from) { "\x1b[1m" } else { "" };
             s += &format!("\x1b[{};1H\x1b[0m{bold}{place}", y + 1);
         }
-        s += &format!("\x1b[{};1H\x1b[0m{foot}\x1b[0m\x1b[K", a.size.rows);
+        s += &format!("\x1b[{};1H\x1b[0m{foot}\x1b[K\x1b[0m", a.size.rows);
         if let Some(x) = at {
             s += &format!("\x1b[{};{}H\x1b[?25h", a.size.rows, x + 1);
         }

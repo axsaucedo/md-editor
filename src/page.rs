@@ -34,6 +34,12 @@ const PICKED: Rgb = (50, 34, 77);
 const FOUND: Rgb = (10, 72, 110);
 const SIZE: f64 = 15.0;
 
+/// Two colours as one, with so much of the second.
+pub fn mix(a: Rgb, b: Rgb, much: f64) -> Rgb {
+    let part = |a: u8, b: u8| (a as f64 * (1.0 - much) + b as f64 * much).round() as u8;
+    (part(a.0, b.0), part(a.1, b.1), part(a.2, b.2))
+}
+
 /// A dark tone as light over the ground: as little of it as gives that tone on ours. What shines is itself.
 pub fn glass(k: Rgb) -> [f64; 4] {
     let (k, bg) = ([k.0, k.1, k.2].map(|v| v as f64 / 255.0), [BG.0, BG.1, BG.2].map(|v| v as f64 / 255.0));

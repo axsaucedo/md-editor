@@ -22,6 +22,10 @@ pub struct With {
     pub ends: Vec<(String, String)>,
     /// What Tab runs in place of the page.
     pub other: Option<String>,
+    /// What the last row says of that, in place of "Tab switches".
+    pub switches: Option<String>,
+    /// The key by which the program itself closes the page, and a word for it, in place of "q closes". Then q does nothing.
+    pub closes: Option<(String, String)>,
     /// What `r` on a block for a shell runs while one reads, with the block on its input. It says in one line what became of it.
     pub run: Option<String>,
     /// What changes the page, for one that is only to read: a command, as it is said to the person.
@@ -886,12 +890,17 @@ impl App {
         let edit = self.with.edit.as_deref().unwrap_or_default();
         let command: Vec<&str> = edit.split(' ').take_while(|w| !w.contains('/')).collect();
         let name = edit.rsplit_once('/').map_or("", |p| p.1).trim_end_matches(['\'', '"']);
-        let brief = "only to read   q closes".to_string();
-        [self.only_to_read(), if edit.is_empty() { brief.clone() } else { format!("only to read: {}   q closes", [&command[..], &[name]].concat().join(" ").trim()) }, brief]
+        let brief = format!("only to read   {}", self.way_out());
+        [self.only_to_read(), if edit.is_empty() { brief.clone() } else { format!("only to read: {}   {}", [&command[..], &[name]].concat().join(" ").trim(), self.way_out()) }, brief]
+    }
+
+    /// How one leaves the page, as the last row says it.
+    fn way_out(&self) -> String {
+        self.with.closes.as_ref().map_or("q closes".into(), |(k, w)| format!("{k} {w}"))
     }
 
     fn only_to_read(&self) -> String {
-        self.with.edit.as_ref().map_or(FIXED.into(), |e| format!("only to read here: {e} changes it")) + "   q closes"
+        self.with.edit.as_ref().map_or(FIXED.into(), |e| format!("only to read here: {e} changes it")) + "   " + &self.way_out()
     }
 
     /// Whether the cursor is on a letter that is on the page, or on a line that has none.
@@ -1411,7 +1420,7 @@ impl App {
         }
         if free && k == "\x03" {
             self.eats = 0;
-            self.says = if self.locked || self.fixed { "q closes" } else { ":q closes" }.into();
+            self.says = if self.locked || self.fixed || self.with.closes.is_some() { self.way_out() } else { ":q closes".into() };
             return;
         }
         // In Vim r changes a letter. On a block that can be run it does not.
@@ -1436,7 +1445,7 @@ impl App {
         // Also with something selected, as after a drag.
         let chosen = self.ed.selection().is_some() && waits.is_empty() && self.ed.recording().is_none();
         if (idle || chosen) && k == "q" && (self.locked || self.fixed) && !self.with.ends.iter().any(|e| e.0 == k) {
-            self.quit = !self.unsaved();
+            self.quit = self.with.closes.is_none() && !self.unsaved();
             return;
         }
         if idle && matches!(k, "\x0f" | "\x1b[i") {
@@ -1743,15 +1752,39 @@ impl App {
     }
 
     /// The row under the page, and the cursor in it.
+    /// The last row on the colour of its mode, so that one sees it without reading: typing is orange, selecting blue,
+    /// normal mode purple, and reading goes through all that lead. The first letters are the name of the mode.
+    fn painted(&self, mode: &str, text: &str, name: usize) -> String {
+        const ORANGE: page::Rgb = (255, 122, 0);
+        let [purple, blue, pink] = page::lead();
+        let many: &[page::Rgb] = match mode {
+            "READING" => &[purple, blue, pink],
+            "INSERT" | "REPLACE" | "COMMENT" => &[ORANGE],
+            "NORMAL" => &[purple],
+            _ => &[blue],
+        };
+        let (mut out, mut was) = (String::new(), None);
+        for (i, c) in text.chars().enumerate() {
+            let along = i as f64 / self.size.cols.max(1) as f64 * (many.len() - 1) as f64;
+            let (a, b) = (many[along as usize], many[(along as usize + 1).min(many.len() - 1)]);
+            // So much of it that the row is seen, and so little that the words on it are read.
+            let tint = page::mix(page::BG, page::mix(a, b, along.fract()), 0.28);
+            let ink = if i < name { (1, page::mix(a, (255, 255, 255), 0.55)) } else { (22, (200, 196, 214)) };
+            if was != Some((tint, ink)) {
+                let (weight, k) = ink;
+                out += &format!("\x1b[{weight};38;2;{};{};{};48;2;{};{};{}m", k.0, k.1, k.2, tint.0, tint.1, tint.2);
+                was = Some((tint, ink));
+            }
+            out.push(c);
+        }
+        out
+    }
+
     pub fn status(&self) -> (String, Option<usize>) {
         if let Some(l) = &self.left {
             let lines = l.text.lines().count();
             let ask = format!("Words that were never saved, from {} ({lines} lines).  y takes them  n leaves them", l.ago);
             return (format!("\x1b[38;2;255;94;135m {}", fit(&ask, self.size.cols.saturating_sub(2))), None);
-        }
-        if let Some(c) = self.ed.command_line() {
-            let n = c.chars().count();
-            return (format!("\x1b[38;2;220;217;230m{c}"), Some(n));
         }
         let name = match self.ed.mode().chars().next() {
             _ if self.ask.is_some() => "COMMENT",
@@ -1763,6 +1796,9 @@ impl App {
             Some('\u{16}') => "V-BLOCK",
             _ => "NORMAL",
         };
+        if let Some(c) = self.ed.command_line() {
+            return (self.painted(name, &c, 0), Some(c.chars().count()));
+        }
         let mut file = self.disk.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
         // An ID says nothing to a person, and the title of the page does.
         if file.strip_suffix(".md").is_some_and(hex) && let Some(at) = self.page.first_title() {
@@ -1781,7 +1817,11 @@ impl App {
             // How far down the cursor is, as Vim's ruler says it.
             let (n, all) = (self.ed.cursor().0, self.ed.lines().len());
             let link = self.link(self.cursor()).filter(|_| self.ed.mode() == "n");
-            let tab = if self.with.other.is_some() { "Down" } else { "Tab" };
+            let tab = match (&self.with.other, self.locked) {
+                (None, _) => "Tab",
+                (_, true) => "Down",
+                _ => "]l",
+            };
             let (on, all_of) = (self.comment(), self.comments.all.len());
             let few = match all_of {
                 _ if self.ed.selection().is_some() => "Enter comments   ".into(),
@@ -1803,14 +1843,13 @@ impl App {
                 Some(_) => "Enter finishes it   alt+Enter new line   Escape deletes it".into(),
                 None if self.locked => {
                     let ends: String = self.with.ends.iter().map(|(k, w)| format!("{k} {w}   ")).collect();
-                    let other = if self.with.other.is_some() { "Tab switches   " } else { "" };
-                    format!("{few}{ends}{other}{}q closes   {n}/{all}", if self.fixed { "" } else { "i types   " })
+                    let other = self.with.other.as_ref().map_or(String::new(), |_| format!("{}   ", self.with.switches.as_deref().unwrap_or("Tab switches")));
+                    format!("{few}{ends}{other}{}{}   {n}/{all}", if self.fixed { "" } else { "i types   " }, self.way_out())
                 }
                 None if self.insert() => format!("Escape ends typing   {n}/{all}"),
                 None => format!("{few}{}   {n}/{all}", if self.ed.selection().is_some() { "Escape lets go" } else { "Escape goes back to reading" }),
             }
         };
-        let lead = page::lead()[0];
         let line = format!(" {name}  {file}{plus}  {}", self.ed.unfinished_command());
         let room = self.size.cols.saturating_sub(line.chars().count() + 1);
         // In a narrow pane the last hints stay: how to close, and where one is.
@@ -1821,6 +1860,6 @@ impl App {
         }
         // What stands in a page never reaches the terminal as a command.
         let says: String = says.chars().filter(|c| !c.is_control()).take(room).collect();
-        (format!("\x1b[1;38;2;{};{};{}m {name}\x1b[0;38;2;143;138;163m{}{:>room$}", lead.0, lead.1, lead.2, &line[1 + name.len()..], says), None)
+        (self.painted(name, &format!("{line}{says:>room$}"), 1 + name.len()), None)
     }
 }
