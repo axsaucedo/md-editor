@@ -66,3 +66,7 @@ Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff
 ## Working on it
 
 `make test` runs all checks and takes some minutes, `make lint` runs clippy. `make neovim` sends the same keys into Neovim and into this and compares the two. `make speed` measures from a key to the finished screen. Why it is as it is: [the decision record](.github/adrs/001-markdown-editor/adrs/ADR-001-one-page-on-our-own-engine.md) and [what we learned while building](.github/adrs/001-markdown-editor/learnings/first-version-learnings.md).
+
+## Licence
+
+[Apache 2.0](LICENSE). [NOTICE](NOTICE) names what comes from other projects.
