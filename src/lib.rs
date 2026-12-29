@@ -70,6 +70,11 @@ impl Reader {
         news
     }
 
+    /// Whether all of the page is laid out. If not, each idle() does a piece of the rest, so call it more often until then.
+    pub fn finished(&self) -> bool {
+        self.0.page.whole
+    }
+
     /// The key of With::ends that closed it and the line, as "y 12", or none after q.
     pub fn ended(&self) -> Option<&str> {
         self.0.ended.as_deref()

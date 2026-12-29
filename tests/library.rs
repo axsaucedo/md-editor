@@ -232,6 +232,13 @@ fn a_page_that_is_not_finished_answers_as_one_that_is() {
     for run in 0..60 {
         let line = [1, 1, 400, 1700][run % 4];
         let (mut quick, mut slow) = (open(0, line), open(1, line));
+        assert!(!quick.finished());
+        let mut pieces = 0;
+        while !slow.finished() && pieces < 200 {
+            slow.idle();
+            pieces += 1;
+        }
+        assert!((1..200).contains(&pieces), "{pieces} pieces");
         let mut done = vec![];
         for _ in 0..12 {
             at = (at * 1103 + 12345) % 1_000_003;

@@ -1549,7 +1549,7 @@ impl App {
 
     pub fn key(&mut self, k: &str) {
         // What goes no further than a screen, or is typed, needs only what is there. All else may lead anywhere.
-        let near = self.ask.is_some() || self.insert() || self.ed.unfinished_command().is_empty() && matches!(k, "j" | "k" | "h" | "l" | "w" | "b" | "e" | "0" | "$" | "\r" | "\x1b" | "i" | "a" | "V" | "v" | "J" | "K" | "\x04" | "\x15" | "\x05" | "\x19" | "\x1b[A" | "\x1b[B" | "\t");
+        let near = self.ask.is_some() || self.insert() || self.ed.unfinished_command().is_empty() && matches!(k, "j" | "k" | "h" | "l" | "w" | "b" | "e" | "0" | "$" | "\r" | "\x1b" | "i" | "a" | "I" | "A" | "o" | "O" | "x" | "V" | "v" | "J" | "K" | "\x04" | "\x15" | "\x05" | "\x19" | "\x1b[A" | "\x1b[B" | "\t");
         if !near {
             self.rest(None);
         }
