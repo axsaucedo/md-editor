@@ -231,7 +231,7 @@ impl App {
     /// An n is the next match while a search is lit.
     pub fn free(&self, k: &str) -> bool {
         let quiet = self.ask.is_none() && self.left.is_none() && !self.doomed && self.eats == 0;
-        self.locked && quiet && self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() && self.ed.recording().is_none() && !(k == "n" && self.lit)
+        self.locked && quiet && self.quiet() && !(k == "n" && self.lit)
     }
 
     pub fn offset(&self, line: usize, byte: usize) -> usize {
@@ -268,10 +268,20 @@ impl App {
         self.ed.key(Key::Char('o'));
     }
 
+    /// A command or a line behind : or / is half typed.
+    fn waits(&self) -> bool {
+        self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty()
+    }
+
+    /// Normal mode, and nothing is going on.
+    fn quiet(&self) -> bool {
+        self.ed.mode() == "n" && !self.waits() && self.ed.recording().is_none()
+    }
+
     /// Whether the cursor is in front matter that nobody sees, since the page has nothing else.
     fn in_front(&self) -> bool {
         let text = self.ed.lines().join("\n");
-        self.page.code.is_none() && page::front(&text) == Some(text.len()) && self.shut(&text) && self.ed.mode() == "n" && self.ed.command_line().is_none() && self.ed.unfinished_command().is_empty()
+        self.page.code.is_none() && page::front(&text) == Some(text.len()) && self.shut(&text) && self.ed.mode() == "n" && !self.waits()
     }
 
     /// From the front matter to the first words behind it, or to the line behind it if there are none. When one only reads
@@ -851,8 +861,7 @@ impl App {
             (self.told, news) = (None, true);
             self.says.clear();
         }
-        let quiet = self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() && self.ed.recording().is_none();
-        if quiet && self.disk.changed() {
+        if self.quiet() && self.disk.changed() {
             if self.ed.text() == self.saved {
                 match self.disk.read() {
                     Ok(text) => {
@@ -967,7 +976,7 @@ impl App {
     /// Tab for a program that has a use of its own for it: to the next link of the paragraph one is at, or the one before.
     /// Says whether there was one.
     pub fn tab(&mut self, on: bool) -> bool {
-        let busy = self.ask.is_some() || self.left.is_some() || self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty();
+        let busy = self.ask.is_some() || self.left.is_some() || self.waits();
         let (from, to) = self.stop();
         if busy || self.next_link(on, self.at_link).is_none_or(|l| l.0 < from || l.0 > to || self.at_link && (l.0 > self.cursor()) != on) {
             return false;
@@ -1021,7 +1030,7 @@ impl App {
     /// until it is on something that is seen, and after any other key the next letter has it.
     pub fn settle(&mut self) {
         let along = self.along.take();
-        if !self.layers || self.insert() || self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty() || self.ed.recording().is_some() {
+        if !self.layers || self.insert() || self.waits() || self.ed.recording().is_some() {
             return;
         }
         for _ in 0..200 {
@@ -1183,7 +1192,7 @@ impl App {
         (self.locked, self.chosen) = (false, None);
         let typing = self.insert();
         if !typing {
-            if self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty() || self.ed.mode() != "n" {
+            if self.waits() || self.ed.mode() != "n" {
                 return;
             }
             if in_front { self.below_front() } else { self.ed.key(Key::Char('a')) }
@@ -1294,8 +1303,7 @@ impl App {
 
     /// While one reads the cursor is never on an empty line.
     fn land(&mut self, text: &str) {
-        let waits = !self.ed.unfinished_command().is_empty() || self.ed.command_line().is_some();
-        if !self.locked || self.at_link || waits || self.ed.selection().is_some() || self.page.row_count() == 0 {
+        if !self.locked || self.at_link || self.waits() || self.ed.selection().is_some() || self.page.row_count() == 0 {
             return;
         }
         let (from, to) = self.stop();
@@ -1384,7 +1392,7 @@ impl App {
 
     /// The row of dashes in a table is not drawn, so the cursor does not stay there: it goes on the way it came.
     fn off_dashes(&mut self) {
-        if !self.layers || self.insert() || self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty() {
+        if !self.layers || self.insert() || self.waits() {
             return;
         }
         let n = self.ed.cursor().0;
@@ -1400,7 +1408,7 @@ impl App {
 
     /// A key on the row of a comment. Says whether it is done with.
     fn on_comment(&mut self, k: &str, doomed: bool) -> bool {
-        let Some(i) = self.comment().filter(|_| self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none()) else { return false };
+        let Some(i) = self.comment().filter(|_| self.ed.mode() == "n" && !self.waits()) else { return false };
         if self.locked && self.with.ends.iter().any(|e| e.0 == k) {
             return false;
         }
@@ -1547,7 +1555,7 @@ impl App {
                 self.ed.key(Key::Esc);
             }
         }
-        let free = self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() && self.ed.recording().is_none();
+        let free = self.quiet();
         if std::mem::take(&mut self.zed) && matches!(k, "Z" | "Q") {
             // Vim's own keys to close.
             let line = if k == "Q" { ":q!\r" } else { ":x\r" };
@@ -1617,7 +1625,7 @@ impl App {
             }
             return;
         }
-        if k == "\x1b" && self.layers && !self.locked && self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() {
+        if k == "\x1b" && self.layers && !self.locked && self.ed.mode() == "n" && !self.waits() {
             return self.lock();
         }
         let mode = self.ed.mode();
@@ -1867,7 +1875,7 @@ impl App {
                 }
             }
             _ if self.ask.is_some() => {}
-            0 if press && self.ed.command_line().is_none() && self.ed.unfinished_command().is_empty() => {
+            0 if press && !self.waits() => {
                 let down = y + (self.top * self.size.cell.1 as i64) as f64;
                 let row = self.page.row_at(down);
                 // A click on a comment changes it.
