@@ -1,11 +1,11 @@
 # md-editor: make setup once, then make run FILE=..., make test. Only make setup downloads, and only make install writes outside of this folder.
 HERE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
-VIM := $(HERE)/tmp/from/rustvim
 VIM_FROM := https://github.com/axsaucedo/rustvim.git
-VIM_AT := 02d24258bb88926fe4a002c6eb3a48740849b4fa
-MERMAID := $(HERE)/tmp/from/micro-mermaid
+VIM_AT := 65793cb2e2f39382825e16088dacf1fd620ca114
+VIM := $(HERE)/tmp/from/rustvim-$(VIM_AT)
 MERMAID_FROM := https://github.com/axsaucedo/micro-mermaid.git
 MERMAID_AT := 179e9606c6318dbfde90f9ae6b22a882464389bb
+MERMAID := $(HERE)/tmp/from/micro-mermaid-$(MERMAID_AT)
 BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 TRY := $(HERE)/tmp/try
@@ -25,7 +25,7 @@ help:
 	@echo "make film                draw the film of the README anew, without a terminal. It needs Pillow"
 	@echo "make install             put md-editor into ~/.local/bin"
 
-# Only the one commit of each. Whoever has the repositories already names them: make VIM=... MERMAID=...
+# Only the one commit of each, in a folder with its name, so that a clone from before fetches the next one. Whoever has the repositories already names them: make VIM=... MERMAID=...
 fetched = [ -e $(1) ] || { echo "fetching $(2)"; git init -q $(1) && git -C $(1) fetch -q --depth 1 $(2) $(3) && git -C $(1) update-ref HEAD FETCH_HEAD || { rm -rf $(1); exit 1; }; }
 setup: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
 	@cargo fetch --locked --manifest-path $(HERE)/Cargo.toml
