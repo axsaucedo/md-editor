@@ -39,6 +39,12 @@ same("in a sentence", "One <!-- a note --> goes on.\n\nTwo.\n", "One goes on.\n\
 same("at the end of one", "- a point <!-- a note -->\n- another\n\nTwo.\n", "- a point\n- another\n\nTwo.\n")
 same("both, and front matter", "---\ntitle: x\n---\nOne <!-- a --> goes on.\n\n<!-- b -->\n\nTwo.\n", "One goes on.\n\nTwo.\n")
 
+same("in a quote", "> One\n> <!-- a note -->\n\nTwo.\n", "> One\n\nTwo.\n")
+same("two on a line", "One.\n\n<!-- a --> <!-- b -->\n\nTwo.\n", "One.\n\nTwo.\n")
+same("right under a table", "| h |\n|---|\n<!-- a -->\n\nTwo.\n", "| h |\n|---|\n\nTwo.\n")
+same("beside each other in a sentence", "One <!-- a --><!-- b --> goes <!-- c --> <!-- d --> on.\n\nTwo.\n", "One goes on.\n\nTwo.\n")
+same("all of a point", "- <!-- a -->\n- last\n\nTwo.\n", "- last\n\nTwo.\n")
+
 # What is none stays on the page.
 for what, text in (("in code", "One.\n\n```html\n<!-- shown -->\n```\n\nTwo.\n"), ("in a word of code", "One `<!-- shown -->` two.\n"), ("without an end", "One.\n\n<!-- shown\n\nTwo.\n"), ("with words behind it", "One.\n\n<!-- a --> shown <!-- b -->\n\nTwo.\n"), ("another tag", "One.\n\n<div>shown</div>\n\nTwo.\n")):
     page.write_text(text)
@@ -63,6 +69,15 @@ run(page, [], "/goes<CR>i<Left><Left><Left><Left><Left><BS>c<Esc>:w<CR>")
 check("in a sentence too", page.read_text().count("-->") == 2 and page.read_text().endswith("goes on.\n\n<!--\nb more\n-->\n\nTwo.\n"), repr(page.read_text()))
 hidden = run(page, [], "wbwbjkjk<C-d><C-u>GggwwwbbbeeeVjjy")[1]
 check("the cursor is seen wherever it goes", "on something hidden 0 times" in hidden, hidden[-300:])
+
+# While one reads the search goes past what nobody sees, on and back, and stays where it was if there is nothing else.
+text = "---\ntitle: secret\n---\nOne <!-- secret --> two.\n\n<!-- secret -->\n\nA secret, seen.\n\nLast **secret**.\n"
+page.write_text(text)
+for how in ("-M", "-R"):
+    for keys, line in (("/secret<CR>", 8), ("/secret<CR>n", 10), ("/secret<CR>nn", 8), ("G?secret<CR>", 8), ("/secret<CR>N", 10), ("/title<CR>", 4), ("jj/title<CR>", 10)):
+        at = run(page, [how], keys)[0][-1][0]
+        check(f"{how} {keys}: what is found is seen", at == line, at)
+check("to edit it is found", run(page, [], "/secret<CR>")[0][-1][0] in (2, 4), run(page, [], "/secret<CR>")[0][-1])
 
 print("hidden comments:", f"{bad} bad" if bad else "all good")
 sys.exit(bad > 0)

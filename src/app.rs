@@ -1488,14 +1488,31 @@ impl App {
         true
     }
 
+    /// The search goes on past what nobody sees. If there is nothing else, one stays where one was.
+    fn past_unseen(&mut self, k: &str, was: usize) {
+        let (text, first) = (self.ed.lines().join("\n"), self.cursor());
+        while self.ed.mode() == "n" && self.ed.command_line().is_none() && self.page.unseen(&text, self.cursor()) {
+            self.ed.key(Key::Char(if k == "N" { 'N' } else { 'n' }));
+            if self.cursor() == first {
+                self.go(was);
+                self.says = "found only in what the page does not show".into();
+                break;
+            }
+        }
+    }
+
     pub fn key(&mut self, k: &str) {
         let was = (self.chosen, self.cursor());
         let linkward = std::mem::take(&mut self.at_link);
         let page = self.disk.path.clone();
         self.came = self.ed.cursor().0;
+        let seeks = matches!(k, "n" | "N") || k == "\r" && self.ed.command_line().is_some_and(|c| c.starts_with(['/', '?']));
         self.stay_in_cell();
         self.press_key(k, linkward);
         self.stay_in_cell();
+        if seeks && (self.locked || self.fixed) {
+            self.past_unseen(k, was.1);
+        }
         // Before the next key, which may come at once.
         if !self.insert() && self.ed.lines()[self.ed.cursor().0 - 1].chars().all(|c| "|-: >\t".contains(c)) {
             self.show();

@@ -308,6 +308,18 @@ pub fn front(s: &str) -> Option<usize> {
     None
 }
 
+/// Whether a text is comments of HTML and nothing else.
+fn comments(s: &str) -> bool {
+    let mut rest = s.trim();
+    while let Some(n) = rest.strip_prefix("<!--").and_then(|r| r.find("-->")) {
+        rest = rest[n + 7..].trim_start();
+        if rest.is_empty() {
+            return true;
+        }
+    }
+    false
+}
+
 /// What the parser reads in place of the file is as long, letter for letter. The front matter is not for it: that is one
 /// leaf without any room, or its lines as they are written. So is a comment of HTML, if the cursor that edits is not in it.
 fn read(s: &str, parsed: &str, shut: bool, edited: Option<usize>, u: f64, left: f64) -> Read {
@@ -455,10 +467,10 @@ fn read(s: &str, parsed: &str, shut: bool, edited: Option<usize>, u: f64, left: 
                 Tag::HtmlBlock | Tag::FootnoteDefinition(_) | Tag::MetadataBlock(_) => {
                     close(&mut r, &mut open);
                     let mut l = leaf!(Kind::Raw, at.start, line_start(s, at.start), trimmed(s, at.start, at.end));
-                    let text = s[l.from..l.to].trim();
-                    if bullet.is_none() && text.starts_with("<!--") && text.find("-->") == Some(text.len() - 3) {
-                        // The empty line behind it goes along, or there would be two.
-                        let to = if s[l.to..].starts_with("\n\n") { l.to + 1 } else { l.to };
+                    if comments(&s[at.start..l.to]) {
+                        // Between two empty lines the one behind it goes along, or there would be both.
+                        let alone = l.from == 0 || s[..l.from].ends_with("\n\n");
+                        let to = if alone && s[l.to..].starts_with("\n\n") { l.to + 1 } else { l.to };
                         if !edited.is_some_and(|c| (l.from..=to).contains(&c)) {
                             (l.kind, l.to) = (Kind::Hidden, to);
                         }
@@ -522,8 +534,9 @@ fn read(s: &str, parsed: &str, shut: bool, edited: Option<usize>, u: f64, left: 
             }
             Event::InlineHtml(_) if s[at.clone()].starts_with("<!--") => {
                 gap!(at);
-                // With one of the two blanks around it.
-                let to = at.end + (s[..at.start].ends_with(' ') && s[at.end..].starts_with(' ')) as usize;
+                // With one of the two blanks around it, or around several.
+                let before = (0..at.start).rev().find(|i| r.bytes[*i].of == 0).map(|i| s.as_bytes()[i]);
+                let to = at.end + (before == Some(b' ') && s[at.end..].starts_with(' ')) as usize;
                 r.things.push((at.start, to));
                 let of = r.things.len() as u32;
                 mark(&mut r, s, at.start, to, of);
@@ -1380,6 +1393,13 @@ impl Page {
 
     fn rows(&self) -> impl DoubleEndedIterator<Item = (&Placed, &Row)> {
         self.placed.iter().flat_map(|p| p.laid.rows.iter().map(move |r| (p, r)))
+    }
+
+    /// Whether a place is in front matter or in a comment of HTML that is not drawn.
+    pub fn unseen(&self, s: &str, at: usize) -> bool {
+        let from = if s[at..].starts_with("<!--") { Some(at) } else { s[..at].rfind("<!--") };
+        let within = from.is_some_and(|f| s[f..].find("-->").is_some_and(|n| f + n + 3 > at));
+        self.code.is_none() && (within || front(s).is_some_and(|end| at <= end)) && self.near(at, at, at + 1).is_none()
     }
 
     /// Where a place in the file is on the page: its row, its letter, and whether that letter is shown.
