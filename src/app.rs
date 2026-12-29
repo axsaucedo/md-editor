@@ -885,6 +885,17 @@ impl App {
         self.aims = Some(below);
     }
 
+    /// The comments as their file has them now, with the same one chosen. Says if somebody else has written there.
+    fn hear(&mut self) -> bool {
+        let on = self.comment().map(|i| self.comments.all[i].clone());
+        let news = self.comments.refresh();
+        if news {
+            // They may stand in another order now.
+            self.chosen = on.and_then(|on| self.comments.all.iter().position(|c| c.is(&on)));
+        }
+        news
+    }
+
     /// With nothing to do: look whether somebody else has written the page or its comments. Says if so.
     pub fn idle(&mut self) -> bool {
         self.rest(Some(20));
@@ -892,12 +903,7 @@ impl App {
         if self.left.is_some() || self.ask.is_some() && self.comments.drafted().is_none() {
             return false;
         }
-        let on = self.comment().map(|i| self.comments.all[i].clone());
-        let mut news = self.ask.is_none() && self.comments.refresh();
-        if news {
-            // They may stand in another order now.
-            self.chosen = on.and_then(|on| self.comments.all.iter().position(|c| c.is(&on)));
-        }
+        let mut news = self.ask.is_none() && self.hear();
         news |= self.sent.as_mut().is_some_and(Comments::refresh);
         // Long enough to read it. Then the row says again where one is and what the keys do.
         if self.told.is_some_and(|t| t.elapsed() > Duration::from_secs(4)) {
@@ -1891,7 +1897,8 @@ impl App {
                     Ok(()) => {
                         self.says = "written".into();
                         self.saved = text;
-                        // Its lines may have other numbers by now.
+                        // Its lines may have other numbers by now, and an agent may have answered since the last look.
+                        self.hear();
                         if let Err(e) = self.comments.write() {
                             self.says = e;
                         }
