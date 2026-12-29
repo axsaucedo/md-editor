@@ -1,19 +1,12 @@
 #!/usr/bin/env python3
 """--run: r on a block for a shell hands it, as it is written, to the program that opened the page. Nothing else does, and
 without --run r is what it was. What runs here only keeps what it gets."""
-import multiprocessing, sys
-from pane import Pane, here
+import multiprocessing
+from pane import Pane, check, done, here
 
 work = here / "tmp/run-a-block"
 work.mkdir(parents=True, exist_ok=True)
 page, got = work / "page.md", work / "got.txt"
-bad = 0
-
-def check(what, ok, *more):
-    global bad
-    if not ok:
-        bad += 1
-        print(what + ":", *more)
 
 page.write_text("# A page\n\nFirst words.\n\n```sh\nmake build\n  echo 'two words' | wc -l\n```\n\n```python\nprint(1)\n```\n\n- in a list\n\n  ```bash\n  make test\n  ```\n\n```sh\n```\n\nLast words.\n")
 was = page.read_text()
@@ -88,5 +81,4 @@ check("the page does not wait for ever", "no answer" in p.until(lambda foot: "no
 p.type("q")
 check("and closes", p.ended())
 p.kill()
-print("run a block:", "all good" if not bad else f"{bad} wrong")
-sys.exit(bad > 0)
+done("run a block")
