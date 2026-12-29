@@ -47,6 +47,34 @@ p = Pane(f)
 check("it does not ask twice", "never saved" not in p.foot(), p.foot())
 p.close()
 
+# Taken with y, but the new copy cannot be written: then the old one stays, since it is the only one.
+shutil.rmtree(state)
+p = Pane(f)
+p.type("Oonly here\x1b")
+p.kill(9)
+p = Pane(f)
+check("it asks for them", "never saved" in p.foot(), p.foot())
+(state / f"md-editor/{next((state / 'md-editor').glob(f'{p.pid}-*.lock')).stem}.new").mkdir()
+p.type("y")
+p.kill(9)
+p = Pane(f)
+check("words that could not be kept anew are still there", "never saved" in p.foot(), p.foot())
+p.type("n")
+p.close()
+
+# The page is opened by another name the next time.
+shutil.rmtree(state)
+other = box / "other name.md"
+other.symlink_to("page.md")
+p = Pane(other)
+p.type("Oby a link\x1b")
+p.kill(9)
+p = Pane(f)
+check("it asks by the other name too", "never saved" in p.foot(), p.foot())
+p.type("n")
+p.close()
+other.unlink()
+
 # :q! means it.
 shutil.rmtree(state)
 p = Pane(f)

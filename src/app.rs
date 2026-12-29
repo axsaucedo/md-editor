@@ -1615,7 +1615,9 @@ impl App {
                 },
                 _ => return,
             }
-            if let Some(l) = self.left.take().filter(|_| k == "y") {
+            // Where they could not be kept anew, the old copy is the only one, and stays.
+            let kept = self.guard.as_ref().is_some_and(|g| g.holds(&self.ed.text()));
+            if let Some(l) = self.left.take().filter(|_| k == "y" && kept) {
                 l.done();
             }
             return;
