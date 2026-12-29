@@ -118,7 +118,7 @@ fn many() -> std::io::Result<()> {
         let mut said = vec![];
         // 101 is how a program ends that has panicked.
         let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| one(args, &mut said))).unwrap_or(101);
-        write!(to, "{end} {}\n", said.len())?;
+        writeln!(to, "{end} {}", said.len())?;
         to.write_all(&said)?;
         to.flush()?;
     }
