@@ -216,6 +216,11 @@ impl Guard {
         }
     }
 
+    /// Whether these words are on the disk now.
+    pub fn holds(&self, text: &str) -> bool {
+        self.kept.as_deref() == Some(text)
+    }
+
     /// What a program that no longer runs has left of this page, the newest first.
     pub fn left(&self, page: &Path) -> Option<Left> {
         let page = std::path::absolute(page).unwrap_or(page.into()).display().to_string();
