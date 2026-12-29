@@ -231,6 +231,12 @@ pub struct Page {
     u: f64,
     placed: Vec<Placed>,
     pub height: f64,
+    /// How far down it has to be laid out, in pixels, and how far below the cursor. To measure letters takes long, and most of
+    /// a long page is far from the view. What is below follows when there is time, up to the moment that is said here.
+    pub need: (f64, f64),
+    pub time: Option<std::time::Instant>,
+    /// All of it is laid out.
+    pub whole: bool,
     pub links: Vec<Link>,
     /// The language of a file that is no Markdown.
     pub code: Option<String>,
@@ -749,7 +755,7 @@ pub struct Over {
 
 impl Page {
     pub fn new(width: usize, u: f64) -> Page {
-        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), slid: (usize::MAX, 0.0), read: None, cache: HashMap::new(), anew: 0, times: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
+        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, need: (f64::MAX, 0.0), time: None, whole: false, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), slid: (usize::MAX, 0.0), read: None, cache: HashMap::new(), anew: 0, times: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
     }
 
     fn right(&self) -> f64 {
@@ -800,7 +806,8 @@ impl Page {
                 h.finish()
             }).collect();
         }
-        let mut rows = 0;
+        let (mut rows, mut cursor) = (0, None);
+        self.whole = true;
         let mut kept = HashMap::new();
         self.placed.clear();
         self.anew = 0;
@@ -809,6 +816,13 @@ impl Page {
         let mut blanks = 0;
         let open = self.open.take();
         for (i, l) in r.leaves.iter().enumerate() {
+            if l.from > eye.cursor {
+                let seen = self.need.0.max(*cursor.get_or_insert(y) + self.need.1);
+                if y > seen && self.time.is_none_or(|t| std::time::Instant::now() > t) {
+                    self.whole = false;
+                    break;
+                }
+            }
             blanks = if l.kind == Kind::Blank { blanks + 1 } else { 0 };
             let inside = eye.cursor >= l.from && eye.cursor <= l.to;
             let source = !l.pictures.is_empty() || mermaid(l);
@@ -1445,6 +1459,11 @@ impl Page {
     fn row(&self, n: usize) -> Option<(&Placed, &Row)> {
         let p = self.placed.get(self.placed.partition_point(|p| p.above <= n).checked_sub(1)?)?;
         Some((p, p.laid.rows.get(n - p.above)?))
+    }
+
+    /// Whether a place in the file is laid out.
+    pub fn has(&self, at: usize) -> bool {
+        self.whole || self.placed.last().is_some_and(|p| at < p.from)
     }
 
     /// Whether a place is in front matter or in a comment of HTML that is not drawn.

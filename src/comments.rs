@@ -27,6 +27,15 @@ impl Comment {
     }
 }
 
+/// The letters of a page with their places: all, and those that are no blanks.
+type Letters = (Vec<(char, usize)>, Vec<(char, usize)>);
+
+fn seen(text: &str, code: bool) -> Letters {
+    let all = letters(text, code);
+    let dense = all.iter().copied().filter(|c| !c.0.is_whitespace()).collect();
+    (all, dense)
+}
+
 #[derive(Default)]
 pub struct Comments {
     pub all: Vec<Comment>,
@@ -45,7 +54,7 @@ pub struct Comments {
     /// The text of the page that the places belong to, and the letters one sees of it. To find them the whole page is read,
     /// so that is done once for each text and not for each comment.
     text: String,
-    page_letters: std::cell::OnceCell<Vec<(char, usize)>>,
+    page_letters: std::cell::OnceCell<Letters>,
     /// The one that is being typed, and the one it takes the place of.
     draft: Option<Comment>,
     was: Option<Comment>,
@@ -84,9 +93,8 @@ fn line_of(text: &str, at: usize) -> usize {
 }
 
 /// Where the words of a quote are on the page, and of several places the one nearest to a line.
+/// The page is without its blanks, since one program breaks lines where the other does not.
 fn locate(text: &str, page: &[(char, usize)], quote: &str, line: usize) -> Option<(usize, usize)> {
-    // Without blanks, since one program breaks lines where the other does not.
-    let page: Vec<(char, usize)> = page.iter().copied().filter(|c| !c.0.is_whitespace()).collect();
     // A picture has no letters of its own.
     if quote.starts_with("![") {
         return text.match_indices(quote).map(|m| (m.0, m.0 + quote.len())).min_by_key(|p| line_of(text, p.0).abs_diff(line));
@@ -95,7 +103,7 @@ fn locate(text: &str, page: &[(char, usize)], quote: &str, line: usize) -> Optio
     if words.is_empty() {
         return None;
     }
-    let found = page.windows(words.len()).filter(|w| w.iter().map(|c| c.0).eq(words.iter().copied()));
+    let found = page.windows(words.len()).filter(|w| w[0].0 == words[0] && w.iter().map(|c| c.0).eq(words.iter().copied()));
     found.map(|w| (w[0].1, w[w.len() - 1].1 + w[w.len() - 1].0.len_utf8())).min_by_key(|p| line_of(text, p.0).abs_diff(line))
 }
 
@@ -151,7 +159,7 @@ impl Comments {
                         let at = self.text.split_inclusive('\n').take(line.saturating_sub(1)).map(str::len).sum();
                         (at, at)
                     };
-                    let (from, to) = locate(&self.text, self.letters(), &quote, line).unwrap_or_else(gone);
+                    let (from, to) = locate(&self.text, &self.letters().1, &quote, line).unwrap_or_else(gone);
                     self.all.push(Comment { from, to, says, quote });
                 }
                 None => {
@@ -182,8 +190,8 @@ impl Comments {
         self.page.ends_with(&head[..colon]).then_some((line, says))
     }
 
-    fn letters(&self) -> &[(char, usize)] {
-        self.page_letters.get_or_init(|| letters(&self.text, self.code))
+    fn letters(&self) -> &Letters {
+        self.page_letters.get_or_init(|| seen(&self.text, self.code))
     }
 
     fn sort(&mut self) {
@@ -199,7 +207,7 @@ impl Comments {
         let gives_way = was.and_then(|w| self.all.iter().position(|c| c.is(w)));
         for (_, c) in self.all.iter_mut().chain(&mut self.draft).enumerate().filter(|(i, _)| Some(*i) != gives_way) {
             if c.to > c.from {
-                c.quote = quote(&self.text, self.page_letters.get_or_init(|| letters(&self.text, self.code)), c.from, c.to);
+                c.quote = quote(&self.text, &self.page_letters.get_or_init(|| seen(&self.text, self.code)).0, c.from, c.to);
             }
             let line = line_of(&self.text, c.from);
             let (name, line) = places.get(line - 1).map_or((&name, line), |p| (&p.0, p.1));
@@ -239,7 +247,7 @@ impl Comments {
         }
         if !new.says.trim().is_empty() {
             if new.to > new.from {
-                new.quote = quote(&self.text, self.letters(), new.from, new.to);
+                new.quote = quote(&self.text, &self.letters().0, new.from, new.to);
             }
             self.all.push(new);
             self.sort();
@@ -249,7 +257,7 @@ impl Comments {
 
     /// Whether there is something to comment on.
     pub fn words(&self, from: usize, to: usize) -> String {
-        quote(&self.text, self.letters(), from, to)
+        quote(&self.text, &self.letters().0, from, to)
     }
 
     /// The page has another text now: every place moves with what it stands on.
@@ -284,7 +292,7 @@ impl Comments {
                 // Its text went. After an undo, or put in elsewhere, it is there again.
                 c.from = c.from.min(text.len());
                 c.to = c.from;
-                if let Some((from, to)) = locate(text, self.page_letters.get_or_init(|| letters(text, self.code)), &c.quote, line_of(text, c.from)) {
+                if let Some((from, to)) = locate(text, &self.page_letters.get_or_init(|| seen(text, self.code)).1, &c.quote, line_of(text, c.from)) {
                     (c.from, c.to) = (from, to);
                 }
             }

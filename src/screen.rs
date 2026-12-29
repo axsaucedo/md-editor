@@ -142,7 +142,8 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
     a.show();
     let mut s = Screen { tty, strips: HashMap::new(), next: 1, tmp, old: vec![] };
     s.draw(&a);
-    while !a.quit && !STOP.load(Relaxed) && s.tty.wait(500) {
+    // A long page is laid out to its end between the keys.
+    while !a.quit && !STOP.load(Relaxed) && s.tty.wait(if a.page.whole { 500 } else { 0 }) {
         if RESIZED.swap(false, Relaxed) {
             let (size, _) = s.tty.ask();
             a.resize(size);
