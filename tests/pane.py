@@ -40,11 +40,26 @@ def done(name):
     raise SystemExit(bool(wrong))
 
 
+still_open = set()
+
+
+@atexit.register
+def close_all():
+    # A script that breaks off leaves no editor behind.
+    for pid in still_open:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 class Pane:
     def __init__(self, *args, early="", rows=24, cols=100):
         self.seen, self.pid, self.cell = b"", None, (33, 16)
         self.told, self.rows = 0, rows
         self.pid, self.fd = pty.fork()
+        if self.pid:
+            still_open.add(self.pid)
         if self.pid == 0:
             time.sleep(0.2)
             os.execv(program, ["md-editor", *map(str, args)])
@@ -116,6 +131,7 @@ class Pane:
             os.close(self.fd)
             raise RuntimeError(f"it did not end after signal {sig}")
         os.close(self.fd)
+        still_open.discard(self.pid)
         return os.waitstatus_to_exitcode(status)
 
     def close(self):

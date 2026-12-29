@@ -1,6 +1,6 @@
 # What the programs that open a page need of it: ph, its panel beside the phantom, and the board.
 import fcntl, os, pty, re, select, signal, struct, subprocess, termios, time
-from pane import Pane, check, done, here, left
+from pane import Pane, check, done, here, left, still_open
 
 program, f, notes, sent = here / "target/release/md-editor", here / "tmp/reader.md", here / "tmp/reader.notes.txt", here / "tmp/reader.sent.txt"
 page = "# Title\n\none two\n\nthree [four](reader.md#title)\n\nfive\n\nsix\n"
@@ -98,6 +98,7 @@ for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
 p = Pane("-M", f)
 os.close(p.fd)
 gone = os.waitstatus_to_exitcode(os.waitpid(p.pid, 0)[1])
+still_open.discard(p.pid)
 check("nor when the terminal is gone", not folder(p).exists(), gone)
 
 # After a SIGKILL the next one that opens a page removes them, and only them. `left` is a temporary directory of our own.

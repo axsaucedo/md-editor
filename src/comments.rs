@@ -233,9 +233,9 @@ impl Comments {
         self.write()
     }
 
-    /// Where the one is that is being typed.
+    /// Where the one is that is being typed. From and to are the same if its words are gone from the page.
     pub fn drafted(&self) -> Option<(usize, usize)> {
-        self.draft.as_ref().map(|d| (d.from, d.to)).filter(|d| d.1 > d.0)
+        self.draft.as_ref().map(|d| (d.from, d.to))
     }
 
     /// Keep a comment in place of another one, or as a new one. Without words it is taken away.

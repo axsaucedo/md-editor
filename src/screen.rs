@@ -12,7 +12,12 @@ static RESIZED: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn on_signal(s: libc::c_int) {
-    if s == libc::SIGWINCH { &RESIZED } else { &STOP }.store(true, Relaxed);
+    if s == libc::SIGWINCH {
+        return RESIZED.store(true, Relaxed);
+    }
+    STOP.store(true, Relaxed);
+    // If it does not come to look at that, it ends all the same. SAFETY: allowed in a signal handler.
+    unsafe { libc::alarm(10) };
 }
 
 struct Screen {
