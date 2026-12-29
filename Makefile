@@ -3,9 +3,10 @@
 # make takes a path with a blank in it for two, and rules below remove folders by their whole path. So it ends here, before any of them.
 $(if $(filter 1,$(words $(abspath $(MAKEFILE_LIST)))),,$(error make cannot work here: the path to this folder has a blank in it. Please move it to a path without one))
 
-HERE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
-# The same for the signs that end the quotes around a path, or that the shell reads inside of them.
-$(if $(findstring ",$(HERE))$(findstring ',$(HERE))$(findstring `,$(HERE))$(findstring $$,$(HERE)),$(error make cannot work here: the path to this folder has a quote, a backtick or a dollar in it))
+# override: nobody else says which folder this is, since rules below remove what is in it.
+override HERE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+# It ends for the signs too that end the quotes around a path, or that the shell reads inside of them.
+$(if $(findstring ",$(HERE))$(findstring ',$(HERE))$(findstring `,$(HERE))$(findstring $$,$(HERE))$(findstring \,$(HERE)),$(error make cannot work here: the path to this folder has a quote, a backtick, a dollar or a backslash in it))
 VIM_FROM := https://github.com/axsaucedo/rustvim.git
 VIM_AT := f44fed1c8a649e25dbd9d636266ee642d18f3975
 VIM := $(HERE)/tmp/from/rustvim-$(VIM_AT)
@@ -14,7 +15,7 @@ MERMAID_AT := 6c1dd1eb11f80bf94c7b45e5b3bb5ee117eb0f74
 MERMAID := $(HERE)/tmp/from/micro-mermaid-$(MERMAID_AT)
 BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
-TRY := $(HERE)/tmp/try
+override TRY := $(HERE)/tmp/try
 
 .PHONY: help setup build run try try-read test lint neovim speed film install clean
 help:
