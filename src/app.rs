@@ -1495,6 +1495,8 @@ impl App {
         self.came = self.ed.cursor().0;
         self.stay_in_cell();
         self.press_key(k, linkward);
+        // The first half of ]l leaves the link chosen, or the second half would begin at the first one again.
+        self.at_link |= linkward && matches!(&*self.ed.unfinished_command(), "]" | "[");
         self.stay_in_cell();
         // Before the next key, which may come at once.
         if !self.insert() && self.ed.lines()[self.ed.cursor().0 - 1].chars().all(|c| "|-: >\t".contains(c)) {
