@@ -576,7 +576,7 @@ impl App {
     /// Up or down by the rows one sees, and those of comments are some of them.
     fn by_lines(&mut self, n: i64) {
         if !self.layers || self.insert() || self.ed.selection().is_some() || self.comments.all.is_empty() {
-            return self.layerss(n);
+            return self.by_rows(n);
         }
         for _ in 0..n.abs().min(10_000) {
             let Some((row, r, _)) = self.page.find(self.cursor()) else { return };
@@ -1658,7 +1658,7 @@ impl App {
                 }
                 self.ed.key(Key::Esc);
             }
-            if n.abs() == 1 { self.by_lines(n * count) } else if self.layers { self.by_height(n) } else { self.layerss(n) }
+            if n.abs() == 1 { self.by_lines(n * count) } else if self.layers { self.by_height(n) } else { self.by_rows(n) }
             return;
         }
         // Enter is one line down in Vim, which j does too. Beside Neovim it is that.
