@@ -1,0 +1,27 @@
+// A disk that is full. In a process of its own, since the limit counts for all of it.
+use md_editor::disk::Disk;
+use std::path::PathBuf;
+
+#[test]
+fn a_page_with_two_names_is_whole_when_the_disk_is_full() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/full");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (page, second) = (dir.join("page.md"), dir.join("second.md"));
+    let old = "a line\n".repeat(100);
+    std::fs::write(&page, &old).unwrap();
+    std::fs::hard_link(&page, &second).unwrap();
+    let (mut disk, _) = Disk::open(page).unwrap();
+    // SAFETY: a limit of this process, and a signal that is then an error of the write.
+    unsafe {
+        let mut most: libc::rlimit = std::mem::zeroed();
+        libc::getrlimit(libc::RLIMIT_FSIZE, &mut most);
+        libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+        let full = libc::rlimit { rlim_cur: 1000, ..most };
+        assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &full), 0);
+        let saved = disk.save(&"another line\n".repeat(100));
+        libc::setrlimit(libc::RLIMIT_FSIZE, &most);
+        assert!(saved.is_err());
+    }
+    assert_eq!(std::fs::read_to_string(&second).unwrap(), old);
+}
