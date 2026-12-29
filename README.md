@@ -3,16 +3,18 @@
 A Markdown editor for the terminal. The page looks finished while you edit it, and the keys are Vim's.
 ![A page with a table, tasks and a diagram is read with j and Tab, a paragraph gets a comment, i shows the marks of Markdown while a word is changed, and after Escape the page looks finished again and :w saves it](docs/film.webp)
 
+It needs a Mac with [Ghostty](https://ghostty.org), since real type needs a terminal that shows pictures, and [Rust](https://rustup.rs) and `git` to build it.
+
 ```sh
 git clone https://github.com/axsaucedo/md-editor && cd md-editor
 make setup                # once: fetches our two engines and the crates
 make run FILE=notes.md    # build it and open a file
-make try                  # try it on a copy of a sample page
+make try                  # try it on a copy of a sample page, which is about another project
 make try-read             # the same, opened to read and comment
 make install              # put md-editor into ~/.local/bin, then: md-editor notes.md
 ```
 
-It runs in Ghostty on a Mac, because real type needs a terminal that shows pictures, and there also inside [ph](https://github.com/axsaucedo/phactory), a program for many agent sessions in one terminal. kitty should work and nobody has tried it. You need [Rust](https://rustup.rs) and `git`.
+In Ghostty it also runs inside [ph](https://github.com/axsaucedo/phactory), a program for many agent sessions in one terminal. kitty should work and nobody has tried it. Without a network it builds too, once cargo has the crates, with clones of [rustvim](https://github.com/axsaucedo/rustvim) and [micro-mermaid](https://github.com/axsaucedo/micro-mermaid) that you have already: `make build VIM=/path/to/rustvim MERMAID=/path/to/micro-mermaid`.
 
 ## Keys
 
