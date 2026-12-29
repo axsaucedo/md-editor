@@ -27,6 +27,21 @@ struct Screen {
 /// Where the pictures lie for the terminal, some MB each. It goes with the one that holds it, so also if we fall over.
 struct Folder(PathBuf);
 
+/// The folders of those that were killed, which nobody could remove: ours by name, with nothing but pictures in them, and no
+/// process has that number any more.
+fn sweep(all: &std::path::Path) {
+    for e in std::fs::read_dir(all).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(pid) = name.strip_prefix("md-editor-").and_then(|n| n.parse::<i32>().ok()).filter(|n| *n > 0) else { continue };
+        // SAFETY: signal 0 only asks whether there is such a process.
+        let gone = unsafe { libc::kill(pid, 0) } < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+        let picture = |f: std::io::Result<std::fs::DirEntry>| f.is_ok_and(|f| f.path().extension().is_some_and(|x| x == "rgba") && f.file_type().is_ok_and(|t| t.is_file()));
+        if gone && e.file_type().is_ok_and(|t| t.is_dir()) && std::fs::read_dir(e.path()).is_ok_and(|mut d| d.all(picture)) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
 impl Drop for Folder {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -109,6 +124,8 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
     let tmp = std::env::temp_dir().join(format!("md-editor-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let tmp = Folder(tmp);
+    // Beside the page, which does not wait for it.
+    std::thread::spawn(|| sweep(&std::env::temp_dir()));
     tty.write(OURS);
     // If it falls over, what it says is to be read on the screen as it was before.
     let say = std::panic::take_hook();
