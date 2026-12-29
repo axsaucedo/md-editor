@@ -39,7 +39,7 @@ pub struct App {
     pub saved: String,
     /// One reads: j and k go from paragraph to paragraph. Any key that goes along a line or changes something leads on to normal mode.
     pub locked: bool,
-    /// Reading, and what is ours in normal mode. Not where the tests ask for Vim alone.
+    /// Reading, j and k by the rows one sees, and what else is ours. Not where the tests ask for Vim alone.
     pub layers: bool,
     /// No key changes the page.
     pub fixed: bool,
@@ -79,8 +79,6 @@ pub struct App {
     shut: bool,
     /// The key that came last, if it is one that goes along a line and nothing waits for more, and where the cursor was before.
     pub along: Option<(Key, usize)>,
-    /// j and k go by the rows one sees.
-    pub by_row: bool,
     /// Where j and k aim for, in pixels.
     pub want: Option<f64>,
     /// The view was moved while the cursor was here, and need not show all of a picture.
@@ -146,6 +144,14 @@ fn clipboard() -> String {
 
 /// Before the words of a comment that is still being typed.
 const UNFINISHED: &str = "(unfinished) ";
+/// Below a change that is not finished: the words that it would take the place of, so that they are in the file all the time.
+const BEFORE: &str = "\n(in place of) ";
+
+/// What is typed of a comment in the file, and its words as they were finished last, if they were.
+fn parts(says: &str) -> (&str, Option<&str>) {
+    let Some(typed) = says.strip_prefix(UNFINISHED) else { return (says, Some(says)) };
+    typed.split_once(BEFORE).map_or((typed, None), |(typed, old)| (typed, Some(old)))
+}
 const FIXED: &str = "this page is only to read";
 /// The view goes along when what one is at comes to this part of it from the top or the bottom: 3 is a third. While one
 /// types it does so only at its very edge.
@@ -175,7 +181,7 @@ fn editor(text: &str) -> Editor {
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), editor(&text).lines().join("\n").as_str());
-        let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, aims: None, shut: false, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, came: 1, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, aims: None, shut: false, along: None, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, came: 1, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
@@ -194,7 +200,7 @@ impl App {
     }
 
     pub fn with(&mut self, with: With) {
-        self.sent = with.sent.clone().map(|f| Comments::new(&self.disk.path, Some(f), &self.ed.lines().join("\n")));
+        self.sent = with.sent.clone().map(|f| Comments::new(&self.disk.path, Some(f), &self.text()));
         self.with = with;
     }
 
@@ -233,7 +239,7 @@ impl App {
     /// An n is the next match while a search is lit.
     pub fn free(&self, k: &str) -> bool {
         let quiet = self.ask.is_none() && self.left.is_none() && !self.doomed && self.eats == 0;
-        self.locked && quiet && self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() && self.ed.recording().is_none() && !(k == "n" && self.lit)
+        self.locked && quiet && self.quiet() && !(k == "n" && self.lit)
     }
 
     pub fn offset(&self, line: usize, byte: usize) -> usize {
@@ -270,10 +276,25 @@ impl App {
         self.ed.key(Key::Char('o'));
     }
 
+    /// The page as it is laid out: its lines, since the text of the engine cannot say whether an empty line at its end is one.
+    pub fn text(&self) -> String {
+        self.ed.lines().join("\n")
+    }
+
+    /// A command or a line behind : or / is half typed.
+    fn waits(&self) -> bool {
+        self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty()
+    }
+
+    /// Normal mode, and nothing is going on.
+    fn quiet(&self) -> bool {
+        self.ed.mode() == "n" && !self.waits() && self.ed.recording().is_none()
+    }
+
     /// Whether the cursor is in front matter that nobody sees, since the page has nothing else.
     fn in_front(&self) -> bool {
-        let text = self.ed.lines().join("\n");
-        self.page.code.is_none() && page::front(&text) == Some(text.len()) && self.shut(&text) && self.ed.mode() == "n" && self.ed.command_line().is_none() && self.ed.unfinished_command().is_empty()
+        let text = self.text();
+        self.page.code.is_none() && page::front(&text) == Some(text.len()) && self.shut(&text) && self.ed.mode() == "n" && !self.waits()
     }
 
     /// From the front matter to the first words behind it, or to the line behind it if there are none. When one only reads
@@ -282,7 +303,7 @@ impl App {
         if self.page.code.is_some() || reads && !(self.locked || self.fixed) {
             return;
         }
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         if let Some(end) = page::front(&text).filter(|end| self.cursor() <= *end) {
             let words = text[end..].find(|c: char| !c.is_whitespace()).map(|n| end + n);
             self.go(words.map_or((end + 1).min(text.len()), |at| text[..at].rfind('\n').map_or(0, |n| n + 1)));
@@ -291,8 +312,7 @@ impl App {
 
     /// Lay out what is there now, and bring the cursor into view.
     pub fn show(&mut self) {
-        // The lines and not the text, which cannot say whether an empty line at its end is one.
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         self.comments.follow(&text);
         if let Some(s) = &mut self.sent {
             s.follow(&text);
@@ -360,7 +380,7 @@ impl App {
         let place = |c: &Comment| if c.to > c.from { App::end(text, c) } else { c.from.min(text.trim_end().len()) };
         let mut all: Vec<Said> = self.comments.all.iter().enumerate().map(|(i, c)| Said { at: place(c), text: c.says.clone(), under: line(c), on: Some(i) == on, caret: None, sent: false }).collect();
         if let Some(a) = &self.ask {
-            let under = if a.sure { "delete this comment? Escape again deletes it, any other key goes on" } else { "you are typing a comment: Enter finishes it" };
+            let under = if a.sure && a.was.is_some() { "leave it as it was? Escape again drops what you changed, any other key goes on" } else if a.sure { "delete this comment? Escape again deletes it, any other key goes on" } else { "you are typing a comment: Enter finishes it" };
             let typed = Said { at: place(&a.about), text: a.field.text.clone(), under: under.into(), on: true, caret: Some(a.field.caret()), sent: false };
             match on.filter(|_| a.was.is_some()) {
                 Some(i) => all[i] = typed,
@@ -384,7 +404,7 @@ impl App {
     pub fn over(&self) -> Over {
         let on = self.comment();
         // A comment on a whole line stands under it, and only one on some of its words has to say on which.
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         let part = |c: &Comment| {
             let (from, to) = self.page.stop(&text, c.from);
             c.to > c.from && (self.page.near(from, from, to.max(from + 1)).is_some_and(|f| c.from > f) || c.to + 1 < to && text.get(c.to..to).is_some_and(|t| !t.trim().is_empty()))
@@ -418,7 +438,7 @@ impl App {
 
     /// The paragraph, title or item, or the line of code, that the cursor is in.
     fn stop(&self) -> (usize, usize) {
-        self.page.stop(&self.ed.lines().join("\n"), self.cursor())
+        self.page.stop(&self.text(), self.cursor())
     }
 
     /// The part of the file from the first to the last place that is selected.
@@ -442,7 +462,7 @@ impl App {
             // Only marks are selected: then it is about the paragraph, and what is typed next is not taken for commands.
             // There is always a line that has words, so that what is typed next is a comment.
             let all = self.stop();
-            let text = self.ed.lines().join("\n");
+            let text = self.text();
             let near = self.beside(&text, all.0, true).or_else(|| self.beside(&text, all.0.wrapping_sub(1), false));
             let all = near.map_or(all, |at| self.page.stop(&text, at));
             Some(new(from, to)).filter(|c| !c.quote.is_empty()).unwrap_or_else(|| new(all.0, all.1))
@@ -452,7 +472,7 @@ impl App {
             return;
         }
         // One that was cut off, as by a closed pane, goes on where it was.
-        let says = about.says.strip_prefix(UNFINISHED).unwrap_or(&about.says).to_string();
+        let says = parts(&about.says).0.to_string();
         self.ask = Some(Ask { field: Field::new(says, true), about, was, sure: false });
     }
 
@@ -472,7 +492,8 @@ impl App {
         match ask.field.key(k, wide) {
             Did::Edited => {
                 // Whoever waits for the comments has this one too, whatever happens now.
-                let says = format!("{UNFINISHED}{}", ask.field.text.trim());
+                let old = ask.was.as_ref().and_then(|w| parts(&w.says).1).map_or(String::new(), |old| format!("{BEFORE}{old}"));
+                let says = format!("{UNFINISHED}{}{old}", ask.field.text.trim());
                 ask.sure = false;
                 if let Err(e) = self.comments.draft(Some(Comment { says, ..ask.about.clone() }).filter(|_| !ask.field.text.trim().is_empty()), ask.was.as_ref()) {
                     self.says = e;
@@ -481,8 +502,10 @@ impl App {
                 return;
             }
             Did::Leave => {
-                let (now, was) = (ask.field.text.trim(), ask.about.says.strip_prefix(UNFINISHED).unwrap_or(&ask.about.says));
-                if now.is_empty() || now == was.trim() {
+                let (now, was) = (ask.field.text.trim(), parts(&ask.about.says).0);
+                // A change that was cut off before: the finished words are below it.
+                let half = ask.was.as_ref().filter(|w| w.says.starts_with(UNFINISHED)).and_then(|w| Some(Comment { says: parts(&w.says).1?.into(), ..w.clone() }));
+                if half.is_none() && (now.is_empty() || now == was.trim()) {
                     // Nothing was typed, so nothing is lost.
                     let _ = self.comments.draft(None, ask.was.as_ref());
                 } else if !ask.sure {
@@ -490,11 +513,15 @@ impl App {
                     return;
                 } else {
                     let _ = self.comments.draft(None, ask.was.as_ref());
-                    if let Some(w) = &ask.was {
-                        let _ = self.comments.keep(Some(w), Comment { says: String::new(), ..w.clone() });
+                    if ask.was.is_some() {
+                        self.says = "the comment is as it was".into();
+                        if let Some(old) = half {
+                            let _ = self.comments.keep(ask.was.as_ref(), old.clone());
+                            self.chosen = self.comments.all.iter().position(|c| c.is(&old));
+                        }
+                    } else {
+                        (self.chosen, self.says) = (None, "the comment is deleted".into());
                     }
-                    self.chosen = None;
-                    self.says = "the comment is deleted".into();
                 }
             }
             Did::Enter => {
@@ -521,7 +548,7 @@ impl App {
                     self.show();
                     // From the last row of what it is about, since it hangs under that one, and in the same column.
                     let x = self.want.or(self.page.find(self.cursor()).map(|f| f.1.x));
-                    self.go(App::end(&self.ed.lines().join("\n"), &new));
+                    self.go(App::end(&self.text(), &new));
                     self.want = x;
                     if self.locked { self.step_line(1) } else { self.by_lines(1) }
                     self.says = says;
@@ -539,7 +566,7 @@ impl App {
 
     /// The cursor goes into the line over the row of a comment.
     fn over_comment(&mut self, i: usize) {
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         self.go(App::end(&text, &self.comments.all[i]));
         self.chosen = Some(i);
     }
@@ -589,7 +616,7 @@ impl App {
             }
             return self.ed.key(Key::Char(if down { 'j' } else { 'k' }));
         }
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         let here = self.stop();
         let began = picked.map_or(here, |s| self.page.stop(&text, self.offset(s.start.0, s.start.1)));
         let next = self.beside(&text, if down { here.1 + 1 } else { here.0.wrapping_sub(1) }, down).map_or(here, |at| self.page.stop(&text, at));
@@ -691,7 +718,7 @@ impl App {
                 return;
             }
         }
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         // In code #L12 is a line.
         let line = || name.strip_prefix('L')?.split('-').next()?.parse::<usize>().ok().map(|n| self.offset(n.clamp(1, self.ed.lines().len()), 0));
         let place = if self.page.code.is_some() { line() } else { page::title(&text, name) };
@@ -748,7 +775,7 @@ impl App {
                 }
             },
         };
-        (new.by_row, new.how, new.layers) = (self.by_row, self.how, self.layers);
+        (new.how, new.layers) = (self.how, self.layers);
         if self.page.code.is_some() {
             new.open_to(self.how.0, self.how.1);
         } else if new.page.code.is_none() {
@@ -816,14 +843,14 @@ impl App {
     /// The page as somebody else has written it. The cursor stays on its words, those on their row of the screen, and
     /// what was searched for is still that.
     fn follow_page(&mut self, text: &str) {
-        let (old, was) = (self.ed.lines().join("\n"), self.cursor());
+        let (old, was) = (self.text(), self.cursor());
         let row = |a: &App, at: usize| a.page.find(at).map(|f| (f.1.y / a.size.cell.1 as f64) as i64);
         let below = row(self, was).unwrap_or(0) - self.top;
         self.ed = editor(text);
         if self.lit && !self.sought.is_empty() {
             self.sought.clone().chars().chain(['\r']).for_each(|c| self.ed.key(if c == '\r' { Key::Enter } else { Key::Char(c) }));
         }
-        let new = self.ed.lines().join("\n");
+        let new = self.text();
         let same = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b).count();
         let tail = old.bytes().rev().zip(new.bytes().rev()).take(old.len().min(new.len()) - same).take_while(|(a, b)| a == b).count();
         let mut at = if was <= same { was } else if was >= old.len() - tail { was + new.len() - old.len() } else { same }.min(new.len());
@@ -853,8 +880,7 @@ impl App {
             (self.told, news) = (None, true);
             self.says.clear();
         }
-        let quiet = self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() && self.ed.recording().is_none();
-        if quiet && self.disk.changed() {
+        if self.quiet() && self.disk.changed() {
             if self.ed.text() == self.saved {
                 match self.disk.read() {
                     Ok(text) => {
@@ -875,10 +901,6 @@ impl App {
     }
 
     /// To the page that a link was followed from.
-    pub fn return_back(&mut self) {
-        self.go_back(true);
-    }
-
     /// To where a link led away from, or forward again.
     fn go_back(&mut self, back: bool) {
         let here = self.here();
@@ -943,7 +965,7 @@ impl App {
     /// runs: so it is in view from its first line to its last, and nothing in it looks like something else or like nothing.
     fn block(&self) -> Option<(String, Result<String, &'static str>)> {
         let command = self.with.run.clone()?;
-        let (block, y, end) = self.page.shell(&self.ed.lines().join("\n"), self.cursor())?;
+        let (block, y, end) = self.page.shell(&self.text(), self.cursor())?;
         let (top, high) = (self.top as f64, self.size.cell.1 as f64);
         Some((command, match () {
             _ if !block.chars().all(seen) => Err("not run: it has characters that cannot be seen"),
@@ -970,7 +992,7 @@ impl App {
     /// Tab for a program that has a use of its own for it: to the next link of the paragraph one is at, or the one before.
     /// Says whether there was one.
     pub fn tab(&mut self, on: bool) -> bool {
-        let busy = self.ask.is_some() || self.left.is_some() || self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty();
+        let busy = self.ask.is_some() || self.left.is_some() || self.waits();
         let (from, to) = self.stop();
         if busy || self.next_link(on, self.at_link).is_none_or(|l| l.0 < from || l.0 > to || self.at_link && (l.0 > self.cursor()) != on) {
             return false;
@@ -990,7 +1012,7 @@ impl App {
             return;
         };
         // On its first word, and not on the bracket before it.
-        let words = page::plain(&self.ed.lines().join("\n"));
+        let words = page::plain(&self.text());
         self.go(words.iter().map(|w| w.1).find(|w| (from..to).contains(w)).unwrap_or(from));
         (self.at_link, self.chosen) = (true, None);
     }
@@ -1024,7 +1046,7 @@ impl App {
     /// until it is on something that is seen, and after any other key the next letter has it.
     pub fn settle(&mut self) {
         let along = self.along.take();
-        if !self.layers || self.insert() || self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty() || self.ed.recording().is_some() {
+        if !self.layers || self.insert() || self.waits() || self.ed.recording().is_some() {
             return;
         }
         for _ in 0..200 {
@@ -1186,7 +1208,7 @@ impl App {
         (self.locked, self.chosen) = (false, None);
         let typing = self.insert();
         if !typing {
-            if self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty() || self.ed.mode() != "n" {
+            if self.waits() || self.ed.mode() != "n" {
                 return;
             }
             if in_front { self.below_front() } else { self.ed.key(Key::Char('a')) }
@@ -1266,7 +1288,7 @@ impl App {
 
     /// Up or down by paragraphs, titles, items and lines of code. In one that is longer than the view it goes on first.
     fn step_line(&mut self, n: i64) {
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         for _ in 0..n.abs().min(10_000) {
             let (from, to) = self.stop();
             let high = self.size.cell.1 as f64;
@@ -1297,8 +1319,7 @@ impl App {
 
     /// While one reads the cursor is never on an empty line.
     fn land(&mut self, text: &str) {
-        let waits = !self.ed.unfinished_command().is_empty() || self.ed.command_line().is_some();
-        if !self.locked || self.at_link || waits || self.ed.selection().is_some() || self.page.row_count() == 0 {
+        if !self.locked || self.at_link || self.waits() || self.ed.selection().is_some() || self.page.row_count() == 0 {
             return;
         }
         let (from, to) = self.stop();
@@ -1387,7 +1408,7 @@ impl App {
 
     /// The row of dashes in a table is not drawn, so the cursor does not stay there: it goes on the way it came.
     fn off_dashes(&mut self) {
-        if !self.layers || self.insert() || self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty() {
+        if !self.layers || self.insert() || self.waits() {
             return;
         }
         let n = self.ed.cursor().0;
@@ -1403,7 +1424,7 @@ impl App {
 
     /// A key on the row of a comment. Says whether it is done with.
     fn on_comment(&mut self, k: &str, doomed: bool) -> bool {
-        let Some(i) = self.comment().filter(|_| self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none()) else { return false };
+        let Some(i) = self.comment().filter(|_| self.ed.mode() == "n" && !self.waits()) else { return false };
         if self.locked && self.with.ends.iter().any(|e| e.0 == k) {
             return false;
         }
@@ -1477,7 +1498,7 @@ impl App {
             "\x1b[C" | "\x1b[D" if self.page.slide(self.cursor(), if k == "\x1b[C" { 0.3 } else { -0.3 }) => self.drop_count(),
             "\x7f" => {
                 self.drop_count();
-                self.return_back();
+                self.go_back(true);
             }
             _ => {
                 let stays = matches!(k, "g" | "G" | "{" | "}" | "(" | ")" | "H" | "L" | "M" | "'" | "`" | "\x04" | "\x15" | "\x06" | "\x02" | "\x05" | "\x19" | "\x0f" | "\x1b[i" | "\x1b[5~" | "\x1b[6~" | "\x1b" | "z" | "]" | "[" | "m" | "y" | "Y" | "\"" | ":" | "\x0c" | "/" | "?" | "n" | "N" | "*" | "#" | "u" | "\x12" | "v" | "V" | "\x16" | "q" | "\t");
@@ -1489,16 +1510,33 @@ impl App {
         true
     }
 
+    /// The search goes on past what nobody sees. If there is nothing else, one stays where one was.
+    fn past_unseen(&mut self, k: &str, was: usize) {
+        let (text, first) = (self.text(), self.cursor());
+        while self.ed.mode() == "n" && self.ed.command_line().is_none() && self.page.unseen(&text, self.cursor()) {
+            self.ed.key(Key::Char(if k == "N" { 'N' } else { 'n' }));
+            if self.cursor() == first {
+                self.go(was);
+                self.says = "found only in what the page does not show".into();
+                break;
+            }
+        }
+    }
+
     pub fn key(&mut self, k: &str) {
         let was = (self.chosen, self.cursor());
         let linkward = std::mem::take(&mut self.at_link);
         let page = self.disk.path.clone();
         self.came = self.ed.cursor().0;
+        let seeks = matches!(k, "n" | "N") || k == "\r" && self.ed.command_line().is_some_and(|c| c.starts_with(['/', '?']));
         self.stay_in_cell();
         self.press_key(k, linkward);
         // The first half of ]l leaves the link chosen, or the second half would begin at the first one again.
         self.at_link |= linkward && matches!(&*self.ed.unfinished_command(), "]" | "[");
         self.stay_in_cell();
+        if seeks && (self.locked || self.fixed) {
+            self.past_unseen(k, was.1);
+        }
         // Before the next key, which may come at once.
         if !self.insert() && self.ed.lines()[self.ed.cursor().0 - 1].chars().all(|c| "|-: >\t".contains(c)) {
             self.show();
@@ -1552,7 +1590,7 @@ impl App {
                 self.ed.key(Key::Esc);
             }
         }
-        let free = self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() && self.ed.recording().is_none();
+        let free = self.quiet();
         if std::mem::take(&mut self.zed) && matches!(k, "Z" | "Q") {
             // Vim's own keys to close.
             let line = if k == "Q" { ":q!\r" } else { ":x\r" };
@@ -1622,7 +1660,7 @@ impl App {
             }
             return;
         }
-        if k == "\x1b" && self.layers && !self.locked && self.ed.mode() == "n" && self.ed.unfinished_command().is_empty() && self.ed.command_line().is_none() {
+        if k == "\x1b" && self.layers && !self.locked && self.ed.mode() == "n" && !self.waits() {
             return self.lock();
         }
         let mode = self.ed.mode();
@@ -1636,10 +1674,10 @@ impl App {
             return;
         }
         let rows = match k {
-            "j" | "\x1b[B" if moves && plain && (self.by_row || g) => Some(1),
-            "k" | "\x1b[A" if moves && plain && (self.by_row || g) => Some(-1),
-            "\x1b[B" if self.insert() && self.by_row => Some(1),
-            "\x1b[A" if self.insert() && self.by_row => Some(-1),
+            "j" | "\x1b[B" if moves && plain && (self.layers || g) => Some(1),
+            "k" | "\x1b[A" if moves && plain && (self.layers || g) => Some(-1),
+            "\x1b[B" if self.insert() && self.layers => Some(1),
+            "\x1b[A" if self.insert() && self.layers => Some(-1),
             "\x04" if moves && plain => Some(half),
             "\x15" if moves && plain => Some(-half),
             "\x06" if moves && plain => Some(half * 2),
@@ -1659,15 +1697,15 @@ impl App {
             return;
         }
         // Enter is one line down in Vim, which j does too. Beside Neovim it is that.
-        if moves && waits.is_empty() && k == "\r" && self.by_row && self.ed.command_line().is_none() {
+        if moves && waits.is_empty() && k == "\r" && self.layers && self.ed.command_line().is_none() {
             let link = self.link(self.cursor()).filter(|_| mode == "n" && linkward);
             return match link {
                 Some(l) => self.enter_link(&l),
                 None => self.ask(),
             };
         }
-        if mode == "n" && moves && k == "\x7f" && waits.is_empty() && self.by_row && !self.back.is_empty() {
-            return self.return_back();
+        if mode == "n" && moves && k == "\x7f" && waits.is_empty() && self.layers && !self.back.is_empty() {
+            return self.go_back(true);
         }
         if moves && k == "l" && matches!(&*waits, "]" | "[") {
             self.ed.key(Key::Esc);
@@ -1758,7 +1796,7 @@ impl App {
                     now if now == "\0" => self.ed.set_register('"', &had),
                     // As one reads it, without the marks. The cursor is where it begins, or in its first line.
                     now => {
-                        let (text, n) = (self.ed.lines().join("\n"), now.trim_end_matches('\n').len());
+                        let (text, n) = (self.text(), now.trim_end_matches('\n').len());
                         let begins = [self.cursor(), self.offset(self.ed.cursor().0, 0)].into_iter().find(|a| text.get(*a..a + n) == now.get(..n));
                         let picked = picked.or(begins.map(|a| (a, a + n)));
                         self.copied(&picked.map_or(now, |(a, b)| self.as_read(a, b)));
@@ -1781,7 +1819,7 @@ impl App {
     /// A part of the page as one reads it: without the marks, and a line of marks alone is none. An empty line stays one, so
     /// that two paragraphs are two.
     fn as_read(&self, from: usize, to: usize) -> String {
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         let (mut at, mut out) = (from, vec![]);
         for line in text.get(from..to).unwrap_or_default().split('\n') {
             let words = self.comments.words(at, at + line.len());
@@ -1873,7 +1911,7 @@ impl App {
                 }
             }
             _ if self.ask.is_some() => {}
-            0 if press && self.ed.command_line().is_none() && self.ed.unfinished_command().is_empty() => {
+            0 if press && !self.waits() => {
                 let down = y + (self.top * self.size.cell.1 as i64) as f64;
                 let row = self.page.row_at(down);
                 // A click on a comment changes it.
@@ -2007,7 +2045,7 @@ impl App {
         let mut file = self.disk.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
         // An ID says nothing to a person, and the title of the page does.
         if file.strip_suffix(".md").is_some_and(hex) && let Some(at) = self.page.first_title() {
-            let (from, to) = self.page.stop(&self.ed.lines().join("\n"), at);
+            let (from, to) = self.page.stop(&self.text(), at);
             file = self.comments.words(from, to).chars().take(40).collect();
         }
         file.retain(|c| !c.is_control());
@@ -2047,6 +2085,7 @@ impl App {
                 n => format!("]c {n} comments   Enter comments   "),
             };
             match &self.ask {
+                Some(a) if a.sure && a.was.is_some() => "Escape again leaves it as it was   any other key goes on".into(),
                 Some(a) if a.sure => "Escape again deletes it   any other key goes on".into(),
                 Some(_) => "Enter finishes it   alt+Enter new line   Escape deletes it".into(),
                 None if self.locked => {

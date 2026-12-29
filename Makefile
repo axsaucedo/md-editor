@@ -62,7 +62,7 @@ try-read:
 	@$(MAKE) --no-print-directory -f $(HERE)/Makefile try HOW=-R PAGE=$(PAGE)
 
 # Beside each other, since most of their time is waiting for a terminal.
-TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 round_5 modes words links copy whole front down run_a_block closes tables safety random_keys round_trip
+TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 round_5 modes words links copy whole front hidden down run_a_block closes tables safety random_keys round_trip
 random_keys: ARGS := 60 1
 round_trip: ARGS := $(HERE)
 

@@ -1,19 +1,13 @@
 #!/usr/bin/env python3
 """Two ways in which words were lost: a letter typed on the row of dashes of a table, which nobody sees, and a comment
 deleted by one d, since another d had been typed long before."""
-import multiprocessing, subprocess, sys
-from pane import Pane, here, program
+import multiprocessing, subprocess
+from pane import Pane, check, done, here, program
 
 d = here / "tmp/words"
 d.mkdir(parents=True, exist_ok=True)
-f, notes, out, bad = d / "t.md", d / "n.txt", d / "out.md", 0
+f, notes, out = d / "t.md", d / "n.txt", d / "out.md"
 page = "top\n\n| A | B |\n| - | - |\n| x | y |\n\nend\n"
-
-def check(what, ok, *more):
-    global bad
-    if not ok:
-        bad += 1
-        print(what + ":", *more)
 
 # Whatever leads to the hidden row goes on to the next one, down or up. As in ph edit, which opens in normal mode.
 for how in ([], ["-R"]):
@@ -79,5 +73,4 @@ with multiprocessing.get_context("fork").Pool(5) as pool:
     for wrong in pool.starmap(deletes, cases):
         for w in wrong:
             check("comments", False, w)
-print("words:", "all good" if not bad else f"{bad} bad")
-sys.exit(bool(bad))
+done("words")

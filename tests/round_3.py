@@ -1,8 +1,8 @@
 # What the owner asked for on 27 December, with real keys: pages that are only to read, links by Tab, drawings that stay.
 import base64, re, shutil, subprocess
-from pane import Pane, here, program
+from pane import Pane, check, done, here, program
 
-f, notes, bad = here / "tmp/three.md", here / "tmp/three.notes.txt", 0
+f, notes = here / "tmp/three.md", here / "tmp/three.notes.txt"
 for name in ("square.png", "tall.png"):
     shutil.copy(here / "tests/looks" / name, here / "tmp" / name)
 page = """# Title
@@ -30,13 +30,6 @@ def run(keys, how="-M", text=page, *more):
     steps = [l.split("\t") for l in p.stdout.splitlines() if l.startswith("=\t")]
     said = re.findall(r"(?m)^\S*three\.md:(\d+: .*)", notes.read_text()) if notes.exists() else []
     return steps, said, p.stdout.strip().splitlines()[-1]
-
-
-def check(name, good, *seen):
-    global bad
-    if not good:
-        bad += 1
-        print(f"{name}:", *map(repr, seen))
 
 
 text_of = lambda steps: steps[-1][3].replace("\\n", "\n")
@@ -143,5 +136,4 @@ fast.unlink(missing_ok=True)
 p = Pane(fast, early="ihello\x1b:wq\r")
 check("keys typed before the page is there", fast.exists() and fast.read_text().strip() == "hello", fast.exists() and fast.read_text(), p.foot())
 p.kill()
-print("round 3:", f"{bad} bad" if bad else "all good")
-raise SystemExit(bad > 0)
+done("round 3")

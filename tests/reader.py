@@ -1,16 +1,9 @@
 # What the programs that open a page need of it: ph, its panel beside the phantom, and the board.
 import fcntl, os, pty, re, select, signal, struct, subprocess, termios, time
-from pane import Pane, here, left
+from pane import Pane, check, done, here, left
 
-program, f, notes, sent, bad = here / "target/release/md-editor", here / "tmp/reader.md", here / "tmp/reader.notes.txt", here / "tmp/reader.sent.txt", 0
+program, f, notes, sent = here / "target/release/md-editor", here / "tmp/reader.md", here / "tmp/reader.notes.txt", here / "tmp/reader.sent.txt"
 page = "# Title\n\none two\n\nthree [four](reader.md#title)\n\nfive\n\nsix\n"
-
-
-def check(name, good, *seen):
-    global bad
-    if not good:
-        bad += 1
-        print(f"{name}:", *map(repr, seen))
 
 
 def start(*args):
@@ -107,6 +100,28 @@ os.close(p.fd)
 gone = os.waitstatus_to_exitcode(os.waitpid(p.pid, 0)[1])
 check("nor when the terminal is gone", not folder(p).exists(), gone)
 
+# After a SIGKILL the next one that opens a page removes them, and only them. `left` is a temporary directory of our own.
+p = Pane("-M", f)
+p.kill(9)
+killed, runs = folder(p), Pane("-M", f)
+kept = [left / "md-editor-999999", left / "md-editor-other", left / "other-999998", left / "md-editor-999997"]
+for k in kept[:3]:
+    k.mkdir()
+    (k / "1.rgba").write_text("x")
+(kept[0] / "words.md").write_text("not a picture")
+kept[3].symlink_to(kept[2])
+had = killed.exists()
+p = Pane("-M", f)
+for _ in range(50):
+    if not killed.exists():
+        break
+    p.pump(0.1)
+check("the next one sweeps", not killed.exists(), had)
+p.pump(0.5)
+check("and only what is of nobody", all(k.exists() for k in [*kept, folder(p), folder(runs), kept[2] / "1.rgba"]), list(left.iterdir()))
+p.close()
+runs.close()
+
 # No comment gets lost, however the page is closed: finished, or cut off while it is typed. Only Escape twice deletes one.
 said = lambda: notes.read_text() if notes.exists() else ""
 for name, keys, end, holds in (
@@ -201,5 +216,4 @@ check("in colour", b"one two" in seen and b"f=100" not in seen and b"\x1b[1m" in
 f.write_text("a\x1b]0;made up\x07b\n")
 seen = printed(False, f)
 check("in colour without control characters", b"a]0;made upb" in seen and b"\x1b]0;" not in seen, seen[:200])
-print("reader:", f"{bad} bad" if bad else "all good")
-raise SystemExit(bad > 0)
+done("reader")

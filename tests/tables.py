@@ -94,6 +94,8 @@ for i in range(int(sys.argv[1]) if len(sys.argv) > 1 else 60):
         table = "| --- | ---: |" in was and "" not in [l.strip() for l in was[2:at]]
         # Right below a point of a list it is no table, but more words of that point.
         table = table and not any(re.match(r"\s*([-*+]|\d+[.)])\s", l) for l in itertools.takewhile(str.strip, reversed(was[:was.index("| --- | ---: |") - 1])))
+        # Behind four blanks the head is code, and what stands above it is no row, also with the same signs.
+        table = table and not was[was.index("| --- | ---: |") - 1].startswith("    ") and at >= was.index("| --- | ---: |") - 1
         if table and at < len(was) and row(was[at]) and (sum(map(row, now)) < sum(map(row, was)) - (not re.sub(r"[| ]", "", was[at])) or "| --- | ---: |" not in now):
             bad += 1
             print(f"seed {seed + i}: {ks}")

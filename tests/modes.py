@@ -1,17 +1,11 @@
 #!/usr/bin/env python3
 """The last row has the colours of its mode, over its whole width. Its words can be read on them, and no two modes look alike."""
-import colorsys, itertools, math, re, sys
-from pane import Pane, here
+import colorsys, itertools, math, re
+from pane import Pane, check, done, here
 
-f, bad = here / "tmp/modes.md", 0
+f = here / "tmp/modes.md"
 f.write_text("# A page\n\none two\n\nthree\n")
 f.with_suffix(".notes.txt").unlink(missing_ok=True)
-
-def check(what, ok, *more):
-    global bad
-    if not ok:
-        bad += 1
-        print(what + ":", *more)
 
 flat = lambda c: [v / 3294.6 if v <= 10 else ((v / 255 + 0.055) / 1.055) ** 2.4 for v in c]
 light = lambda c: sum(w * v for w, v in zip((0.2126, 0.7152, 0.0722), flat(c)))
@@ -59,5 +53,4 @@ p.kill()
 for (a, x), (b, y) in itertools.combinations(looks.items(), 2):
     far = [math.dist(seen(c), seen(d)) for c, d in zip(x, y)]
     check(f"{a} is not like {b}", sum(far[:9]) / 9 > 0.09 and sum(far) / len(far) > 0.09, f"{sum(far[:9]) / 9:.3f} at the name, {sum(far) / len(far):.3f} over the row")
-print("modes:", "all good" if not bad else f"{bad} bad")
-sys.exit(bool(bad))
+done("modes")

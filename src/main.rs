@@ -160,7 +160,6 @@ fn main() {
     };
     let size = Size { cols, rows, cell: (16, 33) };
     let mut a = App::new(disk, text, size, notes);
-    a.by_row = !lines;
     a.layers = !lines;
     if lines {
         // Beside Neovim, so from the first letter: opening the page has put the cursor behind the mark of a title.
