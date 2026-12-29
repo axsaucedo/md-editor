@@ -62,6 +62,19 @@ check("words that could not be kept anew are still there", "never saved" in p.fo
 p.type("n")
 p.close()
 
+# The page is opened by another name the next time.
+shutil.rmtree(state)
+other = box / "other name.md"
+other.symlink_to("page.md")
+p = Pane(other)
+p.type("Oby a link\x1b")
+p.kill(9)
+p = Pane(f)
+check("it asks by the other name too", "never saved" in p.foot(), p.foot())
+p.type("n")
+p.close()
+other.unlink()
+
 # :q! means it.
 shutil.rmtree(state)
 p = Pane(f)
