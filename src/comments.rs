@@ -113,9 +113,21 @@ impl Comments {
         c
     }
 
+    /// What is in the file, nothing if it is not there yet, and an error if it is there and is not ours to write over.
+    fn read(&self) -> Result<String, String> {
+        // A page may come from a stranger, and what lies beside it could lead to any file.
+        if !self.named && std::fs::symlink_metadata(&self.file).is_ok_and(|m| !m.is_file()) {
+            return Err(format!("{} is a link or no file", self.file.file_name().unwrap_or_default().to_string_lossy()));
+        }
+        match std::fs::read_to_string(&self.file) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            read => read.map_err(|e| e.to_string()),
+        }
+    }
+
     /// Read the file again if somebody else has written it. Says whether that was so.
     pub fn refresh(&mut self) -> bool {
-        let now = std::fs::read_to_string(&self.file).unwrap_or_default();
+        let now = self.read().unwrap_or_default();
         if now == self.known {
             return false;
         }
@@ -189,6 +201,7 @@ impl Comments {
         if out == self.known {
             return Ok(());
         }
+        self.read().map_err(|e| format!("cannot keep the comment: {e}"))?;
         if out.is_empty() && !self.named { std::fs::remove_file(&self.file) } else { crate::disk::put(&self.file, out.as_bytes(), false) }.map_err(|e| format!("cannot keep the comment: {e}"))?;
         self.known = out;
         Ok(())

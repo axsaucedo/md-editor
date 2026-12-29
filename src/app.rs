@@ -930,7 +930,8 @@ impl App {
     /// Something for another program. Where it leads stands in the last row as soon as one is on the link.
     fn outside(&mut self, what: &str) {
         let with = std::env::var("PH_VIEW_OPEN").unwrap_or("open".into());
-        let ok = std::process::Command::new(&with).arg(what).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+        // Not from the folder of the page: "open" may take a file there that has the name of the address.
+        let ok = std::process::Command::new(&with).arg(what).current_dir("/").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
         self.says = match ok {
             Ok(_) => format!("opened {what}"),
             Err(e) => format!("cannot run {with}: {e}"),
@@ -1831,7 +1832,8 @@ impl App {
     }
 
     fn copied(&mut self, words: &str) {
-        self.copies = Some(words.into());
+        // The page does not show control characters, so who pastes the words does not know of them.
+        self.copies = Some(words.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect());
         self.says = "copied".into();
     }
 
@@ -2070,7 +2072,10 @@ impl App {
                 _ if self.locked && self.block().is_some_and(|b| b.1.is_ok()) => "r runs it   Enter comments   ".into(),
                 _ if self.locked && self.page.wide(self.cursor()) => "← → move it   Enter comments   ".into(),
                 _ if let Some(l) = link => {
-                    let leads: String = l.leads.chars().take(self.size.cols / 3).collect();
+                    let mut leads: String = l.leads.chars().filter(|c| seen(*c)).collect();
+                    if let Some((i, _)) = leads.char_indices().nth(self.size.cols / 3) {
+                        leads.replace_range(i.., "...");
+                    }
                     if self.at_link { format!("Enter opens {leads}   ") } else { format!("Enter comments   {tab}, then Enter opens {leads}   ") }
                 }
                 _ if !self.back.is_empty() => "Backspace goes back   Enter comments   ".into(),

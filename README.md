@@ -53,7 +53,7 @@ Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff
 
 ## Your files are safe
 
-- A save is whole or not at all, and changes only what you changed.
+- A save is whole or not at all, and changes only what you changed. Only a file with two names, or one in a folder that you may not write, is written in place, so a crash in that moment can leave half of it.
 - What you typed and did not save is kept in `~/.local/state/md-editor` with every key. After a crash or a closed pane, the next opening asks whether you want it.
 - When somebody else writes the page while it is open, you see their text at once if you have changed nothing. If you have, `:w` stops, `:w!` writes over theirs and `:e!` takes theirs.
 - Comments are in `notes.notes.txt` beside `notes.md`, as plain text with the line and the words they belong to, for an agent to read. Each letter is on the disk as you type it, and a comment that is cut off stays there as `(unfinished) ...`. The page itself is not touched.

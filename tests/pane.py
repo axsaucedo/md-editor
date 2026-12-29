@@ -7,9 +7,9 @@ program = os.environ.get("MD_EDITOR", here / "target/release/md-editor")  # anot
 own = here / "tmp/pane" / pathlib.Path(sys.argv[0]).stem
 shutil.rmtree(own, ignore_errors=True)
 (own / "bin").mkdir(parents=True)
-opened, state = own / "opened.txt", own / "state"
-# What a link opens outside is only written down, and words that are not saved are kept in our own folder.
-(own / "open.sh").write_text(f"#!/bin/sh\necho \"$1\" >> '{opened}'\n")
+opened, where, state = own / "opened.txt", own / "where.txt", own / "state"
+# What a link opens outside is only written down, with the folder that it is opened from, and words that are not saved are kept in our own folder.
+(own / "open.sh").write_text(f"#!/bin/sh\npwd > '{where}'\necho \"$1\" >> '{opened}'\n")
 (own / "open.sh").chmod(0o755)
 # The pictures of the pages lie here and not among those of the real ones.
 left = own / "T"
