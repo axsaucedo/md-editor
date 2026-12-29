@@ -283,16 +283,19 @@ fn a_page_that_others_write_never_hangs() {
         let page = dir.join("one.md");
         for old in texts {
             for new in texts {
-                for keys in ["", "G", "Gk", "jj", "w", "Gw", "\rhalf"] {
+                for keys in ["", "G", "j", "Gk", "jj", "w", "Gw", "jjj", "\rhalf", "\rwords"] {
                     std::fs::write(&page, old).unwrap();
                     let _ = std::fs::remove_file(dir.join("n.txt"));
                     let size = Size { cols: 60, rows: 20, cell: (16, 33) };
                     let mut r = Reader::open(page.clone(), Some(dir.join("n.txt")), 1, size, With::default()).unwrap();
                     keys.chars().for_each(|k| _ = r.key(&k.to_string()));
                     let _ = tell.send(format!("{old:?} becomes {new:?} behind {keys:?}"));
-                    std::fs::write(page.with_extension("new"), new).unwrap();
-                    std::fs::rename(page.with_extension("new"), &page).unwrap();
-                    r.idle();
+                    // In one step, or in place: then the file is empty for a moment, and the reader may look just then.
+                    for text in if keys.len() % 2 == 0 { vec![new] } else { vec!["", new] } {
+                        std::fs::write(page.with_extension("new"), text).unwrap();
+                        std::fs::rename(page.with_extension("new"), &page).unwrap();
+                        r.idle();
+                    }
                     r.key("!");
                     r.idle();
                     ["j", "k", "G", "\x1b"].iter().for_each(|k| _ = r.key(k));
