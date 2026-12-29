@@ -1,0 +1,4 @@
+{"charts": [
+ {"kind": "large", "title": "Loaves sold in the week", "value": "812", "of": "of 900", "under": ["the week before: 745", "+67"],
+  "unit": "loaves", "values": [96, 88, 104, 117, 139, 168, 100], "labels": ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]}
+]}

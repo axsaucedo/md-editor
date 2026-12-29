@@ -1,0 +1,5 @@
+{"charts": [
+ {"kind": "bars", "title": "Loaves a day", "note": "darker: rye", "unit": "loaves",
+  "values": [96, 88, 104, 117, 139, 168, 100], "labels": ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
+  "part": [22, 19, 25, 28, 30, 41, 24], "part_name": "of them rye", "target": 120, "target_name": "target 120"}
+]}

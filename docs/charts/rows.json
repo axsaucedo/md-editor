@@ -1,0 +1,5 @@
+{"charts": [
+ {"kind": "rows", "title": "Kinds of bread", "note": "loaves", "unit": "loaves", "colour": "green", "earlier_name": "the week before",
+  "rows": [{"name": "white", "value": 341, "earlier": 330}, {"name": "rye", "value": 189, "earlier": 150},
+           {"name": "spelt", "value": 164, "earlier": 171}, {"name": "seeds", "value": 118, "earlier": 94}]}
+]}

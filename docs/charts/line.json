@@ -1,0 +1,5 @@
+{"charts": [
+ {"kind": "line", "title": "Minutes in the queue", "note": "grey: the week before", "unit": "minutes", "colour": "amber",
+  "values": [3, 2.5, 3.5, 4, 6, 9, 5], "labels": ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
+  "earlier": [4, 3, 4, 5, 8, 12, 6], "earlier_name": "the week before"}
+]}
