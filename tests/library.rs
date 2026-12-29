@@ -171,3 +171,33 @@ fn nothing_is_left_of_a_row_that_has_gone() {
     }
     assert!(left.is_empty(), "size, step and how many pixels are left: {left:?}");
 }
+
+/// However long the page is and however many comments it has: a key and a new screen behind it, row by row as the board asks
+/// for them, take less than the 16 ms of a frame. Of several tries the best counts, since the Mac does other things too.
+#[test]
+fn a_key_on_a_long_page_takes_no_longer_than_a_frame() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/library-long");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let part = |i: usize| format!("Paragraph {i} has a few words, [a link](a.md) and `code`, and it goes on until it fills more than one row of the page, as they do.");
+    let text: String = (0..2500).map(|i| if i % 9 == 0 { format!("## Part {i}\n\n") } else { part(i) + "\n\n" }).collect();
+    let notes: String = (0..20).map(|i| format!("one.md:{}: a comment\n    > {}\n", (i * 90 + 1) * 2 + 1, part(i * 90 + 1).replace("[a link](a.md)", "a link").replace('`', ""))).collect();
+    std::fs::write(dir.join("one.md"), text).unwrap();
+    std::fs::write(dir.join("n.txt"), notes).unwrap();
+    let mut r = Reader::open(dir.join("one.md"), Some(dir.join("n.txt")), 1, Size { cols: 120, rows: 50, cell: (16, 33) }, With::default()).unwrap();
+    let mut seen = std::collections::HashSet::new();
+    let mut slow = vec![];
+    for (name, keys) in [("j", vec!["j"; 12]), ("J", vec!["J"; 8]), ("Escape", vec!["\x1b"; 3]), ("w", vec!["w"; 8]), ("Tab", vec!["\x1b", "\t", "\t", "\t"]), ("a letter in a comment", ["\x1b", "\x1b", "\r"].into_iter().chain(["a"; 10]).collect())] {
+        let best = keys.iter().map(|k| {
+            let t = std::time::Instant::now();
+            r.key(k);
+            (0..r.rows()).for_each(|y| if seen.insert(r.sign(y, 1)) { std::hint::black_box(r.picture(y, 1)); });
+            t.elapsed().as_secs_f64() * 1000.0
+        }).fold(f64::MAX, f64::min);
+        println!("{name}: {best:.1} ms");
+        if best > 16.0 {
+            slow.push((name, best));
+        }
+    }
+    assert!(slow.is_empty(), "too slow, in ms: {slow:?}");
+}

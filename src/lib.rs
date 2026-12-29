@@ -20,7 +20,7 @@ pub use app::With;
 pub use term::Size;
 
 /// One open page, only to read and to comment.
-pub struct Reader(app::App);
+pub struct Reader(app::App, std::cell::OnceCell<page::Over>);
 
 impl Reader {
     /// The size is that of the whole reader, with the row at the bottom.
@@ -31,33 +31,38 @@ impl Reader {
         a.with(with);
         a.start(line);
         a.show();
-        Ok(Reader(a))
+        Ok(Reader(a, Default::default()))
     }
 
     /// A key by the name that term::Tty gives it. True when it has closed the page: ended() says how.
     pub fn key(&mut self, k: &str) -> bool {
+        self.1.take();
         self.0.key(k);
         self.0.show();
         self.0.quit
     }
 
     pub fn paste(&mut self, text: &str) {
+        self.1.take();
         self.0.paste(text);
         self.0.show();
     }
 
     /// The button as the terminal numbers it, and the place in pixels from the corner of the reader.
     pub fn mouse(&mut self, button: u32, x: f64, y: f64, press: bool) {
+        self.1.take();
         self.0.mouse(button, x, y, press);
         self.0.show();
     }
 
     pub fn resize(&mut self, size: Size) {
+        self.1.take();
         self.0.resize(size);
     }
 
     /// To be called twice a second when nothing else comes. True when the page or its comments have changed.
     pub fn idle(&mut self) -> bool {
+        self.1.take();
         let news = self.0.idle();
         if news {
             self.0.show();
@@ -73,6 +78,7 @@ impl Reader {
     /// Tab, for a program that has a use of its own for that key: it goes to the next link of the paragraph one is at, or with
     /// false to the one before, and says whether there was one. If not, the key is the program's.
     pub fn tab(&mut self, on: bool) -> bool {
+        self.1.take();
         let went = self.0.tab(on);
         self.0.show();
         went
@@ -90,6 +96,7 @@ impl Reader {
 
     /// To a line of the file. Does nothing while a comment is typed.
     pub fn go(&mut self, line: usize) {
+        self.1.take();
         self.0.to_line(line);
         self.0.show();
     }
@@ -102,19 +109,25 @@ impl Reader {
     /// Some rows as they are on the screen, one picture of RGBA, as wide as the reader.
     pub fn picture(&self, first: usize, rows: usize) -> Vec<u8> {
         let a = &self.0;
-        page::straight(a.page.strip(self.top(first), rows * a.size.cell.1, &a.over()))
+        page::straight(a.page.strip(self.top(first), rows * a.size.cell.1, self.over()))
     }
 
     /// A number for what picture() would show: as long as it is the same, there is nothing new to draw.
     pub fn sign(&self, first: usize, rows: usize) -> u64 {
         let a = &self.0;
-        a.page.sign(self.top(first), (rows * a.size.cell.1) as f64, &a.over())
+        a.page.sign(self.top(first), (rows * a.size.cell.1) as f64, self.over())
     }
 
     /// Whether something selected is in these rows. ph looks for its colour only in rows whose picture cells are bold, so a
     /// program that places the rows makes those bold, from the first cell to the last.
     pub fn picked(&self, first: usize, rows: usize) -> bool {
-        self.0.picked_in(self.top(first), self.top(first + rows))
+        let (from, to) = (self.top(first), self.top(first + rows));
+        self.over().picked.iter().any(|p| p.y < to && p.y + p.h > from)
+    }
+
+    /// What lies over the page, worked out once for all of its rows.
+    fn over(&self) -> &page::Over {
+        self.1.get_or_init(|| self.0.over())
     }
 
     fn top(&self, first: usize) -> f64 {

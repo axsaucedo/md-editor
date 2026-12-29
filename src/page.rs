@@ -205,6 +205,8 @@ struct Placed {
     key: u64,
     y: f64,
     from: usize,
+    /// How many rows are above it.
+    above: usize,
     bars: Vec<f64>,
     /// How far down its bars go, over the room before the next leaf.
     bars_to: f64,
@@ -245,6 +247,8 @@ pub struct Page {
     images: HashMap<(std::path::PathBuf, std::time::SystemTime), CFRetained<CGImage>>,
     /// The wide diagram that was moved, and how far.
     slid: (usize, f64),
+    /// The text as it was read last, whether its front matter was hidden, and which hidden part was open.
+    read: Option<(String, bool, Option<usize>, Read)>,
     cache: HashMap<u64, Rc<Laid>>,
     /// How many leaves were laid out anew the last time.
     pub anew: usize,
@@ -260,6 +264,10 @@ struct Read {
     things: Vec<(usize, usize)>,
     leaves: Vec<Leaf>,
     links: Vec<Link>,
+    /// The comments of HTML that can be hidden, and which of them was open.
+    hidden: Vec<(usize, usize)>,
+    /// A number for each leaf, of all in it that its look depends on.
+    sums: Vec<u64>,
 }
 
 /// A link or a picture: the part of the file that it is, and where it leads.
@@ -323,7 +331,7 @@ fn comments(s: &str) -> bool {
 /// What the parser reads in place of the file is as long, letter for letter. The front matter is not for it: that is one
 /// leaf without any room, or its lines as they are written. So is a comment of HTML, if the cursor that edits is not in it.
 fn read(s: &str, parsed: &str, shut: bool, edited: Option<usize>, u: f64, left: f64) -> Read {
-    let mut r = Read { bytes: vec![Byte::default(); s.len() + 1], things: vec![], leaves: vec![], links: vec![] };
+    let mut r = Read { bytes: vec![Byte::default(); s.len() + 1], things: vec![], leaves: vec![], links: vec![], hidden: vec![], sums: vec![] };
     let masked = front(s).map(|end| parsed[..end].bytes().map(|b| if b == b'\n' { '\n' } else { ' ' }).collect::<String>() + &parsed[end..]);
     let parsed = masked.as_deref().unwrap_or(parsed);
     let mut st = Style::default();
@@ -471,6 +479,7 @@ fn read(s: &str, parsed: &str, shut: bool, edited: Option<usize>, u: f64, left: 
                         // Between two empty lines the one behind it goes along, or there would be both.
                         let alone = l.from == 0 || s[..l.from].ends_with("\n\n");
                         let to = if alone && s[l.to..].starts_with("\n\n") { l.to + 1 } else { l.to };
+                        r.hidden.push((l.from, to));
                         if !edited.is_some_and(|c| (l.from..=to).contains(&c)) {
                             (l.kind, l.to) = (Kind::Hidden, to);
                         }
@@ -622,7 +631,7 @@ fn read(s: &str, parsed: &str, shut: bool, edited: Option<usize>, u: f64, left: 
 
 /// A file that is no Markdown: each line by itself, with its number.
 fn lines(s: &str, starts: &[(bool, String)], u: f64, left: f64) -> Read {
-    let mut r = Read { bytes: vec![Byte::default(); s.len() + 1], things: vec![], leaves: vec![], links: vec![] };
+    let mut r = Read { bytes: vec![Byte::default(); s.len() + 1], things: vec![], leaves: vec![], links: vec![], hidden: vec![], sums: vec![] };
     let mut from = 0;
     for (l, (inside, number)) in s.split('\n').zip(starts) {
         let to = from + l.len();
@@ -740,7 +749,7 @@ pub struct Over {
 
 impl Page {
     pub fn new(width: usize, u: f64) -> Page {
-        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), slid: (usize::MAX, 0.0), cache: HashMap::new(), anew: 0, times: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
+        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), slid: (usize::MAX, 0.0), read: None, cache: HashMap::new(), anew: 0, times: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
     }
 
     fn right(&self) -> f64 {
@@ -754,8 +763,14 @@ impl Page {
         let line = line_start(s, eye.cursor)..line_end(s, eye.cursor);
         let opening = self.code.is_none() && eye.insert && fence(&s[line.clone()]).is_some() && s.lines().filter(|l| fence(l).is_some()).count() % 2 == 1;
         let masked = opening.then(|| s[..line.start].to_string() + &"x".repeat(line.len()) + &s[line.end..]);
-        let mut r = match &self.code {
-            Some(language) => {
+        // The text is read again only if it has changed, or if the cursor goes into something hidden or out of it.
+        let shut = eye.shut || front(s).is_some_and(|end| eye.cursor > end);
+        let edited = (!eye.reads).then_some(eye.cursor);
+        let opened = |r: &Read| edited.and_then(|c| r.hidden.iter().position(|h| (h.0..=h.1).contains(&c)));
+        let had = self.read.take().filter(|(text, was, open, r)| !opening && *was == shut && *open == opened(r) && text == s);
+        let mut r = match (&self.code, had) {
+            (_, Some(had)) => had.3,
+            (Some(language), None) => {
                 let mut h = DefaultHasher::new();
                 s.hash(&mut h);
                 if self.starts.0 != h.finish() {
@@ -771,11 +786,21 @@ impl Page {
                 }
                 lines(s, &self.starts.1, u, self.left)
             }
-            None => read(s, masked.as_deref().unwrap_or(s), eye.shut || front(s).is_some_and(|end| eye.cursor > end), (!eye.reads).then_some(eye.cursor), u, self.left),
+            (None, None) => read(s, masked.as_deref().unwrap_or(s), shut, edited, u, self.left),
         };
         if opening {
             r.bytes[line].iter_mut().for_each(|b| b.style = Style { mark: true, ..Style::default() });
         }
+        if r.sums.is_empty() {
+            r.sums = r.leaves.iter().map(|l| {
+                let mut h = DefaultHasher::new();
+                (&s[l.from..l.to], l.first - l.from, l.x.to_bits(), &l.bullet, &l.language, format!("{:?}", l.kind)).hash(&mut h);
+                // A paragraph can change by what is written elsewhere, as the address of a link.
+                r.bytes[l.from..l.to].iter().for_each(|b| (b.of > 0, b.style.link, b.style.dim, b.style.bold, b.style.italic).hash(&mut h));
+                h.finish()
+            }).collect();
+        }
+        let mut rows = 0;
         let mut kept = HashMap::new();
         self.placed.clear();
         self.anew = 0;
@@ -797,8 +822,7 @@ impl Page {
             };
             // All that the look of a leaf depends on.
             let mut h = DefaultHasher::new();
-            (&s[l.from..l.to], l.first - l.from, l.x.to_bits(), &l.bullet, &l.language, here, blanks.min(2)).hash(&mut h);
-            format!("{:?}", l.kind).hash(&mut h);
+            (r.sums[i], here, blanks.min(2)).hash(&mut h);
             if here {
                 eye.cursor.saturating_sub(l.from).min(l.first - l.from + 1).hash(&mut h);
                 (eye.cursor <= line_end(s, l.from)).hash(&mut h);
@@ -807,8 +831,6 @@ impl Page {
                 matches!(l.kind, Kind::Code { .. }).then(|| line_start(s, eye.cursor) - l.from).hash(&mut h);
                 r.bytes[l.from..l.to].iter().filter(|b| b.of > 0).for_each(|b| on(b.of).hash(&mut h));
             }
-            // A paragraph can change by what is written elsewhere, as the address of a link.
-            r.bytes[l.from..l.to].iter().for_each(|b| (b.of > 0, b.style.link, b.style.dim, b.style.bold, b.style.italic).hash(&mut h));
             (here && eye.insert).hash(&mut h);
             if self.slid.0 == l.from {
                 self.slid.1.to_bits().hash(&mut h);
@@ -843,12 +865,18 @@ impl Page {
             } * u;
             let bars_to = y + laid.height + if next.is_some_and(|n| n.bars.len() >= l.bars.len()) { after } else { 0.0 };
             let height = laid.height;
-            self.placed.push(Placed { laid, kind: l.kind, key, y, from: l.from, bars: l.bars.clone(), bars_to });
+            let above = rows;
+            rows += laid.rows.len();
+            self.placed.push(Placed { laid, kind: l.kind, key, y, from: l.from, above, bars: l.bars.clone(), bars_to });
             y += height + after;
         }
         self.cache = kept;
-        self.links = r.links;
+        self.links.clone_from(&r.links);
         self.height = y + 24.0 * u;
+        if !opening {
+            let open = opened(&r);
+            self.read = Some((s.into(), shut, open, r));
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1395,8 +1423,28 @@ impl Page {
 
     // ---- where things are ----
 
-    fn rows(&self) -> impl DoubleEndedIterator<Item = (&Placed, &Row)> {
-        self.placed.iter().flat_map(|p| p.laid.rows.iter().map(move |r| (p, r)))
+    // Nothing here goes over the whole page: a page may be long, and each of these is asked several times for a key.
+
+    /// The leaves that have a part of the file, the end included.
+    fn within(&self, from: usize, to: usize) -> &[Placed] {
+        let a = self.placed.partition_point(|p| p.from <= from).saturating_sub(1);
+        &self.placed[a..self.placed.partition_point(|p| p.from <= to).max(a)]
+    }
+
+    /// The leaf that a place is in.
+    fn leaf(&self, at: usize) -> Option<&Placed> {
+        self.placed.get(self.placed.partition_point(|p| p.from <= at).checked_sub(1)?)
+    }
+
+    /// The leaves of which something is to be seen between two heights.
+    fn between(&self, top: f64, end: f64) -> &[Placed] {
+        let a = self.placed.partition_point(|p| p.y <= top - 4.0).saturating_sub(1);
+        &self.placed[a..self.placed.partition_point(|p| p.y - 4.0 < end).max(a)]
+    }
+
+    fn row(&self, n: usize) -> Option<(&Placed, &Row)> {
+        let p = self.placed.get(self.placed.partition_point(|p| p.above <= n).checked_sub(1)?)?;
+        Some((p, p.laid.rows.get(n - p.above)?))
     }
 
     /// Whether a place is in front matter or in a comment of HTML that is not drawn.
@@ -1411,7 +1459,8 @@ impl Page {
     pub fn find(&self, at: usize) -> Option<(usize, Rect, bool)> {
         let u = self.u;
         let mut behind = None;
-        for (n, (p, r)) in self.rows().enumerate() {
+        let rows = self.leaf(at).into_iter().flat_map(|p| p.laid.rows.iter().enumerate().map(move |(i, r)| (p.above + i, (p, r))));
+        for (n, (p, r)) in rows {
             if at < p.from + r.from {
                 break;
             }
@@ -1431,8 +1480,9 @@ impl Page {
 
     /// The first place from here on in a part of the file that is a letter on the page, or else the last before it.
     pub fn near(&self, at: usize, from: usize, to: usize) -> Option<usize> {
-        let shown = self.rows().flat_map(|(p, r)| r.pieces.iter().flat_map(move |q| q.offs.iter().map(move |o| p.from + o))).filter(|o| (from..to).contains(o));
-        let bare = self.placed.iter().filter(|p| p.laid.bare).map(|p| p.from + p.laid.rows[0].to - 1).filter(|o| (from..to).contains(o));
+        let leaves = self.within(from, to);
+        let shown = leaves.iter().flat_map(|p| p.laid.rows.iter().map(move |r| (p, r))).flat_map(|(p, r)| r.pieces.iter().flat_map(move |q| q.offs.iter().map(move |o| p.from + o))).filter(|o| (from..to).contains(o));
+        let bare = leaves.iter().filter(|p| p.laid.bare).map(|p| p.from + p.laid.rows[0].to - 1).filter(|o| (from..to).contains(o));
         let (mut before, mut behind) = (None, None);
         for o in shown.chain(bare) {
             if o < at { before = before.max(Some(o)) } else if behind.is_none_or(|b| o < b) { behind = Some(o) }
@@ -1442,7 +1492,7 @@ impl Page {
 
     /// The place in the file that is nearest to x in a row, and the row there is if that one is not.
     pub fn at_row(&self, row: usize, x: f64, insert: bool) -> Option<usize> {
-        let (p, r) = self.rows().nth(row).or_else(|| self.rows().next_back())?;
+        let (p, r) = self.row(row).or_else(|| self.row(self.row_count().checked_sub(1)?))?;
         if p.laid.bare {
             return Some(p.from + r.to - !insert as usize);
         }
@@ -1463,7 +1513,7 @@ impl Page {
 
     /// What to draw a frame around for a link: its words, or the picture that it is.
     pub fn frames(&self, from: usize, to: usize) -> Vec<Rect> {
-        let Some(p) = self.placed.iter().rfind(|p| p.from <= from).filter(|p| p.laid.drawn) else { return self.rects(from, to) };
+        let Some(p) = self.leaf(from).filter(|p| p.laid.drawn) else { return self.rects(from, to) };
         let before = self.links.iter().filter(|l| l.from >= p.from && l.from < from).count();
         let image = p.laid.ground.iter().filter_map(|d| if let Deco::Image(_, r) = d { Some(*r) } else { None }).nth(before);
         image.map(|r| Rect { y: r.y + p.y, ..r }).into_iter().collect()
@@ -1477,7 +1527,7 @@ impl Page {
     /// What one is at, comments on and steps over as one: a paragraph, a title or an item, and in code and
     /// tables a line. From its first place to behind its last.
     pub fn stop(&self, s: &str, at: usize) -> (usize, usize) {
-        let Some(p) = self.placed.iter().rfind(|p| p.from <= at) else { return (0, s.len()) };
+        let Some(p) = self.leaf(at) else { return (0, s.len()) };
         match p.kind {
             _ if p.laid.drawn => (p.from, p.from + p.laid.rows.last().map_or(0, |r| r.to)),
             Kind::Code { .. } | Kind::Raw | Kind::Table | Kind::Line { .. } => (line_start(s, at), line_end(s, at)),
@@ -1513,38 +1563,40 @@ impl Page {
 
     /// Whether a place is in text that Markdown reads, and not in code or what is shown as it is written.
     pub fn prose(&self, at: usize) -> bool {
-        self.placed.iter().rev().find(|p| p.from <= at).is_none_or(|p| matches!(p.kind, Kind::Text | Kind::Heading(_) | Kind::Blank))
+        self.leaf(at).is_none_or(|p| matches!(p.kind, Kind::Text | Kind::Heading(_) | Kind::Blank))
     }
 
     /// Where the table begins that a place is in.
     pub fn table(&self, at: usize) -> Option<usize> {
-        self.placed.iter().rfind(|p| p.from <= at).filter(|p| p.kind == Kind::Table && at <= p.from + p.laid.rows.last().map_or(0, |r| r.to)).map(|p| p.from)
+        self.leaf(at).filter(|p| p.kind == Kind::Table && at <= p.from + p.laid.rows.last().map_or(0, |r| r.to)).map(|p| p.from)
     }
 
     /// The task whose box is at x in a row, as the place where its line begins.
     pub fn box_at(&self, row: usize, x: f64) -> Option<usize> {
-        let (p, r) = self.rows().nth(row)?;
+        let (p, r) = self.row(row)?;
         let tasks = p.laid.task && std::ptr::eq(r, p.laid.rows.first()?);
         (tasks && x < r.x && x > r.x - 26.0 * self.u).then_some(p.from)
     }
 
     pub fn row_at(&self, y: f64) -> usize {
-        self.rows().take_while(|(p, r)| p.y + r.y <= y).count().max(1) - 1
+        let Some(p) = self.placed.partition_point(|p| p.y <= y).checked_sub(1).map(|i| &self.placed[i]) else { return 0 };
+        (p.above + p.laid.rows.iter().take_while(|r| p.y + r.y <= y).count()).max(1) - 1
     }
 
     /// Where a row begins, and where the next one does: what hangs under it is between.
     pub fn span(&self, row: usize) -> (f64, f64) {
-        let top = |n: usize| self.rows().nth(n).map(|(p, r)| p.y + r.y);
+        let top = |n: usize| self.row(n).map(|(p, r)| p.y + r.y);
         (top(row).unwrap_or(0.0), top(row + 1).unwrap_or(self.height))
     }
 
     pub fn row_count(&self) -> usize {
-        self.rows().count()
+        self.placed.last().map_or(0, |p| p.above + p.laid.rows.len())
     }
 
     /// Whole lines of the file, from the margin to the right edge and without gaps.
     pub fn band(&self, from: usize, to: usize) -> Option<Rect> {
-        let mut rows = self.rows().filter(|(p, r)| p.from + r.to >= from && p.from + r.from <= to).map(|(p, r)| (p.y + r.y, p.y + r.y + r.h));
+        let rows = self.within(from, to).iter().flat_map(|p| p.laid.rows.iter().map(move |r| (p, r)));
+        let mut rows = rows.filter(|(p, r)| p.from + r.to >= from && p.from + r.from <= to).map(|(p, r)| (p.y + r.y, p.y + r.y + r.h));
         let (y, first) = rows.next()?;
         let end = rows.next_back().map_or(first, |r| r.1);
         Some(Rect { x: 14.0 * self.u, y, w: self.right() - 2.0 * self.u, h: end - y })
@@ -1553,7 +1605,7 @@ impl Page {
     /// The mark at the far left that says where one is. In code of one line it is as high as the box of that.
     pub fn mark(&self, from: usize, to: usize) -> Option<Rect> {
         let r = self.band(from, to)?;
-        let p = self.placed.iter().rfind(|p| p.from <= from)?;
+        let p = self.leaf(from)?;
         let one = matches!(p.kind, Kind::Code { fenced, closed } if p.laid.rows.len() == 1 + fenced as usize + closed as usize);
         let ground = p.laid.ground.iter().find_map(|d| if let Deco::Fill(g, ..) = d { Some(*g) } else { None }).filter(|_| one);
         let (y, h) = ground.map_or((r.y, r.h), |g| (p.y + g.y, g.h));
@@ -1574,7 +1626,7 @@ impl Page {
     /// The commands of the block for a shell that a place is in, as they are written, and where it begins and ends on the
     /// page. Not of one that is not closed: more may follow.
     pub fn shell(&self, s: &str, at: usize) -> Option<(String, f64, f64)> {
-        let p = self.placed.iter().rfind(|p| p.from <= at)?;
+        let p = self.leaf(at)?;
         let Kind::Code { fenced: true, closed: true } = p.kind else { return None };
         // From its first line to its last, the same that is drawn.
         let lines: Vec<&str> = s.get(p.from..p.from + p.laid.rows.last()?.to)?.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
@@ -1592,13 +1644,13 @@ impl Page {
 
     /// Whether what is at a place is wider than the page.
     pub fn wide(&self, at: usize) -> bool {
-        self.placed.iter().rfind(|p| p.from <= at).is_some_and(|p| p.laid.room > 0.0)
+        self.leaf(at).is_some_and(|p| p.laid.room > 0.0)
     }
 
     /// Where a part of the file is shown.
     pub fn rects(&self, from: usize, to: usize) -> Vec<Rect> {
         let mut out = vec![];
-        for (p, r) in self.rows() {
+        for (p, r) in self.within(from, to).iter().flat_map(|p| p.laid.rows.iter().map(move |r| (p, r))) {
             if p.from + r.to < from || p.from + r.from >= to {
                 continue;
             }
@@ -1659,7 +1711,7 @@ impl Page {
     /// view goes by rows of the terminal, on which those of the page do not lie. With the last row of a part goes all of it, as the
     /// line under a title and the edge of a table.
     pub fn past(&self, top: f64) -> Vec<(f64, f64)> {
-        let cut = self.placed.iter().filter(|p| !p.laid.drawn && p.y < top && p.y + p.laid.height > top);
+        let cut = self.between(top, top).iter().filter(|p| !p.laid.drawn && p.y < top && p.y + p.laid.height > top);
         cut.flat_map(|p| p.laid.rows.iter().enumerate().filter_map(move |(i, r)| {
             let base = r.pieces.iter().map(|q| q.base).reduce(f64::max)?;
             let last = p.laid.rows[i + 1..].iter().all(|r| r.pieces.is_empty());
@@ -1674,7 +1726,7 @@ impl Page {
         let mut h = DefaultHasher::new();
         past.iter().filter(|p| p.0 < top + high && p.1 > top).for_each(|p| [p.0 - top, p.1 - top].map(f64::to_bits).hash(&mut h));
         band.filter(|r| r.y < top + high && r.y + r.h > top).map(|r| [r.y - top, r.h].map(f64::to_bits)).hash(&mut h);
-        for p in self.placed.iter().filter(|p| p.y - 4.0 < top + high && p.bars_to.max(p.y + p.laid.height) + 4.0 > top) {
+        for p in self.between(top, top + high).iter().filter(|p| p.y - 4.0 < top + high && p.bars_to.max(p.y + p.laid.height) + 4.0 > top) {
             (p.key, (p.y - top).to_bits(), p.bars_to.to_bits()).hash(&mut h);
         }
         found.iter().filter(|r| r.y < top + high && r.y + r.h > top).for_each(|r| [r.x, r.y - top, r.w].map(f64::to_bits).hash(&mut h));
@@ -1707,7 +1759,7 @@ impl Page {
             self.path(&ctx, r, top, h, round);
             CGContext::fill_path(Some(&ctx));
         };
-        let near: Vec<&Placed> = self.placed.iter().filter(|p| p.y - 4.0 < top + h && p.bars_to.max(p.y + p.laid.height) + 4.0 > top).collect();
+        let near: Vec<&Placed> = self.between(top, top + h).iter().filter(|p| p.y - 4.0 < top + h && p.bars_to.max(p.y + p.laid.height) + 4.0 > top).collect();
         for p in &near {
             for x in &p.bars {
                 fill(Rect { x: *x, y: p.y, w: 3.0 * self.u, h: p.bars_to - p.y }, lead()[0], 0.0);
