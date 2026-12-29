@@ -146,6 +146,14 @@ fn clipboard() -> String {
 
 /// Before the words of a comment that is still being typed.
 const UNFINISHED: &str = "(unfinished) ";
+/// Below a change that is not finished: the words that it would take the place of, so that they are in the file all the time.
+const BEFORE: &str = "\n(in place of) ";
+
+/// What is typed of a comment in the file, and its words as they were finished last, if they were.
+fn parts(says: &str) -> (&str, Option<&str>) {
+    let Some(typed) = says.strip_prefix(UNFINISHED) else { return (says, Some(says)) };
+    typed.split_once(BEFORE).map_or((typed, None), |(typed, old)| (typed, Some(old)))
+}
 const FIXED: &str = "this page is only to read";
 /// The view goes along when what one is at comes to this part of it from the top or the bottom: 3 is a third. While one
 /// types it does so only at its very edge.
@@ -452,7 +460,7 @@ impl App {
             return;
         }
         // One that was cut off, as by a closed pane, goes on where it was.
-        let says = about.says.strip_prefix(UNFINISHED).unwrap_or(&about.says).to_string();
+        let says = parts(&about.says).0.to_string();
         self.ask = Some(Ask { field: Field::new(says, true), about, was, sure: false });
     }
 
@@ -472,7 +480,8 @@ impl App {
         match ask.field.key(k, wide) {
             Did::Edited => {
                 // Whoever waits for the comments has this one too, whatever happens now.
-                let says = format!("{UNFINISHED}{}", ask.field.text.trim());
+                let old = ask.was.as_ref().and_then(|w| parts(&w.says).1).map_or(String::new(), |old| format!("{BEFORE}{old}"));
+                let says = format!("{UNFINISHED}{}{old}", ask.field.text.trim());
                 ask.sure = false;
                 if let Err(e) = self.comments.draft(Some(Comment { says, ..ask.about.clone() }).filter(|_| !ask.field.text.trim().is_empty()), ask.was.as_ref()) {
                     self.says = e;
@@ -481,8 +490,10 @@ impl App {
                 return;
             }
             Did::Leave => {
-                let (now, was) = (ask.field.text.trim(), ask.about.says.strip_prefix(UNFINISHED).unwrap_or(&ask.about.says));
-                if now.is_empty() || now == was.trim() {
+                let (now, was) = (ask.field.text.trim(), parts(&ask.about.says).0);
+                // A change that was cut off before: the finished words are below it.
+                let half = ask.was.as_ref().filter(|w| w.says.starts_with(UNFINISHED)).and_then(|w| Some(Comment { says: parts(&w.says).1?.into(), ..w.clone() }));
+                if half.is_none() && (now.is_empty() || now == was.trim()) {
                     // Nothing was typed, so nothing is lost.
                     let _ = self.comments.draft(None, ask.was.as_ref());
                 } else if !ask.sure {
@@ -492,6 +503,10 @@ impl App {
                     let _ = self.comments.draft(None, ask.was.as_ref());
                     if ask.was.is_some() {
                         self.says = "the comment is as it was".into();
+                        if let Some(old) = half {
+                            let _ = self.comments.keep(ask.was.as_ref(), old.clone());
+                            self.chosen = self.comments.all.iter().position(|c| c.is(&old));
+                        }
                     } else {
                         (self.chosen, self.says) = (None, "the comment is deleted".into());
                     }
