@@ -360,3 +360,24 @@ fn a_row_above_the_screen_is_a_row() {
     assert_eq!(r.picture(above(2), 1).len(), r.picture(0, 1).len());
     r.sign(above(2), 1);
 }
+
+/// What a page or a hand can ask of the engines without end has a limit there, and costs the page nothing.
+#[test]
+fn too_much_for_an_engine_is_no_fault() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/library-limits");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let arrows: String = (0..600).map(|i| format!("  a{i} --> a{}\n", i + 1)).collect();
+    std::fs::write(dir.join("one.md"), format!("# One\n\n```mermaid\nflowchart LR\n{arrows}```\n\naaa and the end\n")).unwrap();
+    let t = std::time::Instant::now();
+    let mut r = Reader::open(dir.join("one.md"), None, 1, Size { cols: 90, rows: 30, cell: (16, 33) }, With::default()).unwrap();
+    for k in ["/", "\\", "(", "a", "\\", ")", "\\", "{"].into_iter().chain(["9"; 11]).chain(["\\", "}", "\r", "\x1b"]) {
+        r.key(k);
+    }
+    // The page still answers. The source of the diagram stands there in its place, a row for each line.
+    for k in ["/", "e", "n", "d", "\r"] {
+        r.key(k);
+    }
+    assert_eq!(r.line(), 607);
+    assert!(t.elapsed().as_secs() < 10, "{:?}", t.elapsed());
+}

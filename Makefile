@@ -8,22 +8,23 @@ override HERE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 # It ends for the signs too that end the quotes around a path, or that the shell reads inside of them.
 $(if $(findstring ",$(HERE))$(findstring ',$(HERE))$(findstring `,$(HERE))$(findstring $$,$(HERE))$(findstring \,$(HERE)),$(error make cannot work here: the path to this folder has a quote, a backtick, a dollar or a backslash in it))
 VIM_FROM := https://github.com/axsaucedo/rustvim.git
-VIM_AT := f44fed1c8a649e25dbd9d636266ee642d18f3975
+VIM_AT := 65793cb2e2f39382825e16088dacf1fd620ca114
 VIM := $(HERE)/tmp/from/rustvim-$(VIM_AT)
 MERMAID_FROM := https://github.com/axsaucedo/micro-mermaid.git
-MERMAID_AT := 6c1dd1eb11f80bf94c7b45e5b3bb5ee117eb0f74
+MERMAID_AT := 179e9606c6318dbfde90f9ae6b22a882464389bb
 MERMAID := $(HERE)/tmp/from/micro-mermaid-$(MERMAID_AT)
 BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 override TRY := $(HERE)/tmp/try
 
-.PHONY: help setup build run try try-read test lint neovim speed film install clean
+.PHONY: help setup build run try try-read quick test lint neovim speed film install clean
 help:
 	@echo "make setup               once: fetch our two engines and the crates"
 	@echo "make run FILE=page.md    edit a file"
 	@echo "make try                 try it on a copy of a sample, PAGE=page.md for a copy of another one"
 	@echo "make try-read            the same, opened to read and comment: i edits, Escape goes back"
 	@echo "make build               target/release/md-editor"
+	@echo "make quick               after each change: what needs no terminal, in seconds. ONLY='tables front' takes some"
 	@echo "make test                all checks, some minutes"
 	@echo "make lint                clippy, no warning allowed"
 	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
@@ -76,6 +77,11 @@ try-read:
 TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 round_5 modes words links copy whole front hidden down run_a_block closes tables safety random_keys round_trip
 random_keys: ARGS := 60 1
 round_trip: ARGS := "$(HERE)"
+
+# After each change, in seconds. It leaves out what needs a terminal or the optimised program, so make test stands before a merge.
+quick: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
+	@cargo build --offline --quiet --manifest-path "$(HERE)/Cargo.toml"
+	@python3 "$(HERE)/tests/quick.py" $(ONLY)
 
 test: build
 	@cargo test --release --offline --quiet --manifest-path "$(HERE)/Cargo.toml" -- --nocapture
