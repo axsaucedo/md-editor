@@ -1,6 +1,5 @@
 """Front matter, the lines between --- at the top of a page: unseen while one reads, and text when the cursor goes into it to edit."""
-import subprocess
-from pane import check, done, here, program
+from pane import check, done, here, ran
 
 tmp = here / "tmp/front"
 tmp.mkdir(parents=True, exist_ok=True)
@@ -11,7 +10,7 @@ REST = "High water. [there](x.md)\n\n| Day | Time |\n|---|---|\n| Monday | 06:10
 def run(file, how, keys, shot=None):
     """The line, the height of the page and the mode after each key."""
     notes.unlink(missing_ok=True)
-    said = subprocess.run([program, *how, file, "--notes", notes, "--keys", keys, "--trace", "--out", tmp / "out.md", *(["--shot", shot] if shot else [])], capture_output=True, text=True, timeout=60).stdout
+    said = ran(*how, file, "--notes", notes, "--keys", keys, "--trace", "--out", tmp / "out.md", *(["--shot", shot] if shot else [])).stdout
     rows = [l.split("\t") for l in said.splitlines() if l.startswith("=\t")]
     return [(int(r[2].split()[0]), int(r[4]), r[1]) for r in rows], said
 

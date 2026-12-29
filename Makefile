@@ -10,13 +10,14 @@ BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 TRY := $(HERE)/tmp/try
 
-.PHONY: help setup build run try try-read test lint neovim speed film install clean
+.PHONY: help setup build run try try-read quick test lint neovim speed film install clean
 help:
 	@echo "make setup               once: fetch our two engines and the crates"
 	@echo "make run FILE=page.md    edit a file"
 	@echo "make try                 try it on a copy of a sample, PAGE=page.md for a copy of another one"
 	@echo "make try-read            the same, opened to read and comment: i edits, Escape goes back"
 	@echo "make build               target/release/md-editor"
+	@echo "make quick               after each change: what needs no terminal, in seconds. ONLY='tables front' takes some"
 	@echo "make test                all checks, some minutes"
 	@echo "make lint                clippy, no warning allowed"
 	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
@@ -65,6 +66,11 @@ try-read:
 TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 round_5 modes words links copy whole front hidden down run_a_block closes tables safety random_keys round_trip
 random_keys: ARGS := 60 1
 round_trip: ARGS := $(HERE)
+
+# After each change, in seconds. It leaves out what needs a terminal or the optimised program, so make test stands before a merge.
+quick: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
+	@cargo build --offline --quiet --manifest-path $(HERE)/Cargo.toml
+	@python3 $(HERE)/tests/quick.py $(ONLY)
 
 test: build
 	@cargo test --release --offline --quiet --manifest-path $(HERE)/Cargo.toml -- --nocapture

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """While one reads, V takes a whole paragraph or a whole point of a list, also if it is written in several lines, and so does
 a comment on it. Tab finds the link where one is, with something selected too, and Enter comments if Tab has not chosen one."""
-import subprocess
-from pane import check, done, here, program
+from pane import check, done, here, ran
 
 d = here / "tmp/whole"
 d.mkdir(parents=True, exist_ok=True)
@@ -37,7 +36,7 @@ End.
 def play(how, keys):
     f.write_text(text)
     notes.unlink(missing_ok=True)
-    out = subprocess.run([program, how, f, "--notes", notes, "--keys", keys, "--size", "90x40", "--trace"], capture_output=True, text=True, timeout=60).stdout.splitlines()
+    out = ran(how, f, "--notes", notes, "--keys", keys, "--size", "90x40", "--trace").stdout.splitlines()
     last = [l for l in out if l.startswith("=")][-1].split("\t")
     said = [l[6:] for l in notes.read_text().splitlines() if l.startswith("    > ")] if notes.exists() else []
     return said, last[1], int(last[2].split()[0]), f.read_text() == text
@@ -59,7 +58,7 @@ for how in ("-M", "-R"):
 def wide(cols, keys, page):
     f.write_text(page)
     notes.unlink(missing_ok=True)
-    subprocess.run([program, "-M", f, "--notes", notes, "--keys", keys, "--size", f"{cols}x44"], capture_output=True, timeout=60)
+    ran("-M", f, "--notes", notes, "--keys", keys, "--size", f"{cols}x44")
     return [l[6:] for l in notes.read_text().splitlines() if l.startswith("    > ")] if notes.exists() else []
 
 for cols in (52, 90, 160):

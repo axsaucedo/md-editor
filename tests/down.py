@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """A comment that is finished leaves the cursor below it: on the next row, never on one above the comment, however one chose
 what it is about. At the end of the page it stays on the comment."""
-import concurrent.futures, re, subprocess, sys
-from pane import here, program
+import concurrent.futures, re, sys
+from pane import here, ran
 
 d = here / "tmp/down"
 d.mkdir(parents=True, exist_ok=True)
@@ -49,7 +49,7 @@ def run(job):
     how, keys, i = job
     notes = d / f"{i}.txt"
     notes.unlink(missing_ok=True)
-    said = subprocess.run([program, *how, page, "--notes", notes, "--keys", keys, "--trace", "--size", "90x30"], capture_output=True, text=True, timeout=60).stdout
+    said = ran(*how, page, "--notes", notes, "--keys", keys, "--trace", "--size", "90x30").stdout
     rows = [tuple(map(int, l.split("\t")[2].split())) for l in said.splitlines() if l.startswith("=\t")]
     made = notes.read_text() if notes.exists() else ""
     notes.unlink(missing_ok=True)

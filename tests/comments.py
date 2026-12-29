@@ -1,7 +1,7 @@
 # Comments, with the keys that a hand types. Each of the first ones went wrong in the owner's hands, on their page.
 #   python3 tests/comments.py          MD_EDITOR=another/build shows that they fail there
-import re, subprocess
-from pane import here, program
+import re
+from pane import here, ran
 
 f, notes, out, bad = here / "tmp/comments.md", here / "tmp/comments.notes.txt", here / "tmp/comments.out", 0
 page = """# Try it
@@ -27,7 +27,7 @@ def after(keys, text=page, how="-R", old=""):
     """The page and the comments behind the keys, and the last line that the program says."""
     f.write_text(text)
     notes.write_text(old)
-    p = subprocess.run([program, how, f, "--notes", notes, "--keys", keys, "--out", out], capture_output=True, text=True, timeout=60)
+    p = ran(how, f, "--notes", notes, "--keys", keys, "--out", out)
     heads = re.findall(r"(?m)^\S*comments\.md:(\d+: .*)", notes.read_text())
     return out.read_text(), heads, notes.read_text(), p.stdout
 

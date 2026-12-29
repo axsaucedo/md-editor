@@ -1,5 +1,6 @@
 """Comments of HTML, which a page has for whoever writes it: unseen while one reads, and text when the cursor is in one to edit."""
-import pathlib, subprocess, sys
+import pathlib, sys
+from pane import ran
 
 root = pathlib.Path(__file__).resolve().parents[1]
 program, tmp = root / "target/release/md-editor", root / "tmp/hidden"
@@ -14,7 +15,7 @@ def check(what, good, *saw):
 
 def run(file, how, keys, shot=None):
     """The line of the cursor, the height of the page and its text after each key."""
-    said = subprocess.run([program, *how, file, "--notes", notes, "--keys", keys, "--trace", "--out", out, *(["--shot", shot] if shot else [])], capture_output=True, text=True, timeout=60).stdout
+    said = ran(*how, file, "--notes", notes, "--keys", keys, "--trace", "--out", out, *(["--shot", shot] if shot else [])).stdout
     rows = [l.split("\t") for l in said.splitlines() if l.startswith("=\t")]
     return [(int(r[2].split()[0]), int(r[4])) for r in rows], said
 

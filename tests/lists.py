@@ -1,7 +1,8 @@
 # What goes on by itself in lists, quotes, tasks and code: a text, the keys, and what must stand there then.
 # The rules are our own, after what VS Code and Obsidian do. "|" in the text after is the cursor.
 #   python3 tests/lists.py
-import pathlib, re, subprocess, tempfile
+import pathlib, re, tempfile
+from pane import ran
 
 here = pathlib.Path(__file__).resolve().parent.parent
 CASES = [
@@ -52,7 +53,7 @@ for name, text, keys, want in CASES:
     with tempfile.TemporaryDirectory(dir=here / "tmp") as d:
         f, out = pathlib.Path(d, "a.md"), pathlib.Path(d, "b.md")
         f.write_text(text)
-        p = subprocess.run([here / "target/release/md-editor", f, "--keys", keys, "--out", out, "--size", "80x24"], capture_output=True, text=True, timeout=20)
+        p = ran(f, "--keys", keys, "--out", out, "--size", "80x24")
         got = out.read_text() if out.exists() else p.stderr
         at = re.search(r"times; \S+ \((\d+), (\d+)\)", p.stdout)
         if at and want and "|" in want:
@@ -66,3 +67,4 @@ for name, text, keys, want in CASES:
         bad += 1
         print(f"{name}\n  {text!r} {keys}\n  want {want!r}\n  got  {got!r}\n  {p.stdout.strip()[-300:]}")
 print(f"{len(CASES)} cases, {bad} bad")
+raise SystemExit(bad > 0)

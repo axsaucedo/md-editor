@@ -1,6 +1,5 @@
 # Pictures come only from the folder of the page or below, of a known kind and not too large. One from elsewhere waits to be opened.
-import subprocess
-from pane import here, program
+from pane import here, ran
 
 home, bad = here / "tmp/pictures", 0
 (home / "in").mkdir(parents=True, exist_ok=True)
@@ -18,7 +17,7 @@ for name, to in (("in/link.png", home / "../pictures-far.png"), ("in/endless.png
 def high(leads, keys=""):
     """How high the page is: a picture of 120 dots makes it higher than a line of words."""
     (home / "page.md").write_text(f"![a square]({leads})\n")
-    p = subprocess.run([program, "-R", home / "page.md", "--keys", "j" + keys, "--trace"], capture_output=True, text=True, timeout=20)
+    p = ran("-R", home / "page.md", "--keys", "j" + keys, "--trace")
     return float(next(l for l in reversed(p.stdout.splitlines()) if l.startswith("=")).split("\t")[-2])
 
 

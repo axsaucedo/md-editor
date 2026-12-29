@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """The owner's three comments of the fourth round: the way back from a link, links that can be reached with words that
 are not written yet, and items of a list that are still empty."""
-import subprocess
-from pane import Pane, check, done, here
+from pane import Pane, check, done, here, ran
 
 work = here / "tmp/round-4"
 work.mkdir(parents=True, exist_ok=True)
@@ -127,7 +126,7 @@ f, out = work / "list.md", work / "out.md"
 def keys(text, typed, how="-R"):
     f.write_text(text)
     a = [binary, how, f, "--notes", work / "n.txt", "--keys", typed, "--out", out, "--size", "100x20", "--each", "--trace"]
-    said = subprocess.run(a, capture_output=True, text=True, timeout=60).stdout
+    said = ran(*a[1:]).stdout
     return out.read_text(), [tuple(map(int, l.split("\t")[2].split())) for l in said.splitlines() if l.startswith("=")], said
 
 for a, b, c in (("- ", "- ", "- "), ("1. ", "2. ", "3. "), ("- [ ] ", "- [ ] ", "- [x] "), ("> - ", "> - ", "> - "), ("* ", "* ", "* ")):

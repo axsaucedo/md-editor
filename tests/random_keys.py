@@ -1,7 +1,8 @@
 # Types random keys into the page and says when the cursor stands on something that is not shown, when its
 # place on the page does not lead back to its place in the file, or when the program falls over. The keys come from a seed, so a run can be done again.
 #   python3 tests/check.py [RUNS] [SEED] [PAGE...]
-import os, pathlib, random, re, subprocess, sys
+import os, pathlib, random, re, sys
+from pane import ran
 
 here = pathlib.Path(__file__).resolve().parent.parent
 runs, seed = int((sys.argv + ["60"])[1]) if len(sys.argv) > 1 else 60, int(sys.argv[2]) if len(sys.argv) > 2 else 1
@@ -21,10 +22,11 @@ for n in range(runs):
     page = pages[n % len(pages)]
     keys = "".join(r.choice(moves if r.random() < 0.65 else edits) for _ in range(120))
     (here / "tmp/check.notes.txt").unlink(missing_ok=True)
-    p = subprocess.run([here / "target/release/md-editor", page, "--keys", keys, "--notes", here / "tmp/check.notes.txt", "--size", f"{r.choice([60, 100, 140])}x30"], capture_output=True, text=True, timeout=120)
+    p = ran(page, "--keys", keys, "--notes", here / "tmp/check.notes.txt", "--size", f"{r.choice([60, 100, 140])}x30")
     last = (p.stdout.strip().splitlines() or [""])[-1]
     hidden = re.search(r"hidden 0 times, beside its place 0 times", last)
     if p.returncode or not hidden:
         bad += 1
         print(f"run {n} of {page}: exit {p.returncode}\n  {(p.stderr.strip().splitlines() or p.stdout.strip().splitlines() or ['nothing'])[:3]}\n  {keys}")
 print(f"{runs} runs, {bad} bad")
+raise SystemExit(bad > 0)
