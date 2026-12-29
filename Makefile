@@ -4,12 +4,14 @@
 $(if $(filter 1,$(words $(abspath $(MAKEFILE_LIST)))),,$(error make cannot work here: the path to this folder has a blank in it. Please move it to a path without one))
 
 HERE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
-VIM := $(HERE)/tmp/from/rustvim
+# The same for the signs that end the quotes around a path, or that the shell reads inside of them.
+$(if $(findstring ",$(HERE))$(findstring ',$(HERE))$(findstring `,$(HERE))$(findstring $$,$(HERE)),$(error make cannot work here: the path to this folder has a quote, a backtick or a dollar in it))
 VIM_FROM := https://github.com/axsaucedo/rustvim.git
 VIM_AT := f44fed1c8a649e25dbd9d636266ee642d18f3975
-MERMAID := $(HERE)/tmp/from/micro-mermaid
+VIM := $(HERE)/tmp/from/rustvim-$(VIM_AT)
 MERMAID_FROM := https://github.com/axsaucedo/micro-mermaid.git
 MERMAID_AT := 6c1dd1eb11f80bf94c7b45e5b3bb5ee117eb0f74
+MERMAID := $(HERE)/tmp/from/micro-mermaid-$(MERMAID_AT)
 BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 TRY := $(HERE)/tmp/try
@@ -28,73 +30,78 @@ help:
 	@echo "make film                draw the film of the README anew, without a terminal. It needs Pillow"
 	@echo "make install             put md-editor into ~/.local/bin"
 
-# Only the one commit of each. Whoever has the repositories already names them: make VIM=... MERMAID=...
-fetched = [ -e $(1) ] || { echo "fetching $(2)"; git init -q $(1) && git -C $(1) fetch -q --depth 1 $(2) $(3) && git -C $(1) update-ref HEAD FETCH_HEAD || { rm -rf $(1); exit 1; }; }
+# Only the one commit of each, in a folder with its name, so that a clone from before fetches the next one. Whoever has the
+# repositories already names them: make VIM=... MERMAID=... Such a folder is only read, and never made, filled or removed here.
+fetched = git -C "$(1)" cat-file -e "$(3)^{commit}" 2>/dev/null || { \
+	[ "$(1)" = "$(HERE)/tmp/from/$(4)-$(3)" ] || { echo "$(1) is no repository with the commit $(3)"; exit 1; }; \
+	echo "fetching $(2)"; mkdir -p "$(HERE)/tmp/from" && new=$$(mktemp -d "$(HERE)/tmp/from/new-XXXXXX") && git init -q "$$new" \
+	&& git -C "$$new" fetch -q --depth 1 "$(2)" "$(3)" && git -C "$$new" update-ref HEAD FETCH_HEAD && mv "$$new" "$(1)"; }
 setup: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
-	@cargo fetch --locked --manifest-path $(HERE)/Cargo.toml
+	@cargo fetch --locked --manifest-path "$(HERE)/Cargo.toml"
 
 # Our Vim engine as it was at this commit.
 $(HERE)/tmp/engine/Cargo.toml: $(HERE)/Makefile
-	@rm -rf $(HERE)/tmp/engine && mkdir -p $(HERE)/tmp
-	@$(call fetched,$(VIM),$(VIM_FROM),$(VIM_AT))
-	@git -C $(VIM) archive $(VIM_AT) engine | tar -x -m -C $(HERE)/tmp
+	@$(call fetched,$(VIM),$(VIM_FROM),$(VIM_AT),rustvim)
+	@rm -rf "$(HERE)/tmp/engine" && mkdir -p "$(HERE)/tmp"
+	@git -C "$(VIM)" archive $(VIM_AT) engine | tar -x -m -C "$(HERE)/tmp"
 
 # Our engine for diagrams, as it was at this commit.
 $(HERE)/tmp/micro-mermaid/Cargo.toml: $(HERE)/Makefile
-	@rm -rf $(HERE)/tmp/micro-mermaid && mkdir -p $(HERE)/tmp
-	@$(call fetched,$(MERMAID),$(MERMAID_FROM),$(MERMAID_AT))
-	@git -C $(MERMAID) archive --prefix=micro-mermaid/ $(MERMAID_AT) | tar -x -m -C $(HERE)/tmp
+	@$(call fetched,$(MERMAID),$(MERMAID_FROM),$(MERMAID_AT),micro-mermaid)
+	@rm -rf "$(HERE)/tmp/micro-mermaid" && mkdir -p "$(HERE)/tmp"
+	@git -C "$(MERMAID)" archive --prefix=micro-mermaid/ $(MERMAID_AT) | tar -x -m -C "$(HERE)/tmp"
 
 build: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
-	@cargo build --release --offline --quiet --manifest-path $(HERE)/Cargo.toml
+	@cargo build --release --offline --quiet --manifest-path "$(HERE)/Cargo.toml"
 
 run: build
-	@$(BIN) "$(FILE)"
+	@"$(BIN)" "$(FILE)"
 
 # Copies stand under tmp/try with their whole path, so that links between pages lead where they do in truth.
 # What was tried before is kept, and its comments come along.
 try: build
-	@[ ! -d $(TRY) ] || mv $(TRY) $(HERE)/tmp/tried-$$(date +%m%d-%H%M%S)
-	@mkdir -p $(dir $(TRY)$(abspath $(PAGE))) && cp $(abspath $(PAGE)) $(TRY)$(abspath $(PAGE))
-	@[ ! -f $(basename $(abspath $(PAGE))).notes.txt ] || cp $(basename $(abspath $(PAGE))).notes.txt $(TRY)$(basename $(abspath $(PAGE))).notes.txt
-	@old=$$(ls -d $(HERE)/tmp/tried-* 2>/dev/null | tail -1); n="$$old$(basename $(abspath $(PAGE))).notes.txt"; [ ! -f "$$n" ] || cp "$$n" $(TRY)$(basename $(abspath $(PAGE))).notes.txt
-	@TRY=$(TRY) $(BIN) $(HOW) $(TRY)$(abspath $(PAGE))
+	@[ ! -d "$(TRY)" ] || mv "$(TRY)" "$(HERE)/tmp/tried-$$(date +%m%d-%H%M%S)"
+	@mkdir -p "$(dir $(TRY)$(abspath $(PAGE)))" && cp "$(abspath $(PAGE))" "$(TRY)$(abspath $(PAGE))"
+	@[ ! -f "$(basename $(abspath $(PAGE))).notes.txt" ] || cp "$(basename $(abspath $(PAGE))).notes.txt" "$(TRY)$(basename $(abspath $(PAGE))).notes.txt"
+	@old=$$(ls -d "$(HERE)"/tmp/tried-* 2>/dev/null | tail -1); n="$$old$(basename $(abspath $(PAGE))).notes.txt"; [ ! -f "$$n" ] || cp "$$n" "$(TRY)$(basename $(abspath $(PAGE))).notes.txt"
+	@TRY="$(TRY)" "$(BIN)" $(HOW) "$(TRY)$(abspath $(PAGE))"
 	@echo "Your copy is $(TRY)$(abspath $(PAGE))"
-	@n=$(TRY)$(basename $(abspath $(PAGE))).notes.txt; [ -f $$n ] && echo "Your comments are $$n" || echo "You left no comments on it"
+	@n="$(TRY)$(basename $(abspath $(PAGE))).notes.txt"; [ -f "$$n" ] && echo "Your comments are $$n" || echo "You left no comments on it"
 
 try-read:
-	@$(MAKE) --no-print-directory -f $(HERE)/Makefile try HOW=-R PAGE=$(PAGE)
+	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" try HOW=-R PAGE="$(PAGE)"
 
 # Beside each other, since most of their time is waiting for a terminal.
 TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 round_5 modes words links copy whole front hidden down run_a_block closes tables safety random_keys round_trip
 random_keys: ARGS := 60 1
-round_trip: ARGS := $(HERE)
+round_trip: ARGS := "$(HERE)"
 
 test: build
-	@cargo test --release --offline --quiet --manifest-path $(HERE)/Cargo.toml -- --nocapture
-	@$(MAKE) --no-print-directory -f $(HERE)/Makefile -k -j5 $(TESTS)
+	@cargo test --release --offline --quiet --manifest-path "$(HERE)/Cargo.toml" -- --nocapture
+	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" -k -j5 $(TESTS)
 
 $(TESTS):
-	@python3 $(HERE)/tests/$@.py $(ARGS)
+	@python3 "$(HERE)/tests/$@.py" $(ARGS)
 
 lint: build
-	@cargo clippy --release --offline --quiet --all-targets --manifest-path $(HERE)/Cargo.toml -- -D warnings
+	@cargo clippy --release --offline --quiet --all-targets --manifest-path "$(HERE)/Cargo.toml" -- -D warnings
 	@echo "lint: all good"
 
 # How the engine's project asks Neovim, borrowed as it was at that commit.
 neovim: build
-	@git -C $(VIM) archive $(VIM_AT) check/nvim.py check/options.vim | tar -x -C $(HERE)/tmp
-	@python3 $(HERE)/tests/neovim.py $(A)
+	@$(call fetched,$(VIM),$(VIM_FROM),$(VIM_AT),rustvim)
+	@git -C "$(VIM)" archive $(VIM_AT) check/nvim.py check/options.vim | tar -x -C "$(HERE)/tmp"
+	@python3 "$(HERE)/tests/neovim.py" $(A)
 
 speed: build
-	@python3 $(HERE)/tests/speed.py
+	@python3 "$(HERE)/tests/speed.py"
 
 film: build
-	@python3 $(HERE)/docs/film.py
+	@python3 "$(HERE)/docs/film.py"
 
 install: build
-	@mkdir -p $(HOME)/.local/bin && install $(BIN) $(HOME)/.local/bin/md-editor
+	@mkdir -p "$(HOME)/.local/bin" && install "$(BIN)" "$(HOME)/.local/bin/md-editor"
 	@echo "md-editor is in ~/.local/bin"
 
 clean:
-	@rm -rf $(HERE)/target $(HERE)/tmp/engine $(HERE)/tmp/check $(HERE)/tmp/film
+	@rm -rf "$(HERE)/target" "$(HERE)/tmp/engine" "$(HERE)/tmp/check" "$(HERE)/tmp/film"
