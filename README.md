@@ -7,7 +7,7 @@ A Markdown editor for the terminal. The page looks finished while you edit it, a
 git clone https://github.com/axsaucedo/md-editor && cd md-editor
 make setup                # once: fetches our two engines and the crates
 make run FILE=notes.md    # build it and open a file
-make try                  # try it on a copy of a sample page
+make try                  # try it on a copy of a sample page, which is about another project
 make try-read             # the same, opened to read and comment
 make install              # put md-editor into ~/.local/bin, then: md-editor notes.md
 ```
