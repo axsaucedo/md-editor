@@ -1,7 +1,7 @@
 # The page that is opened to read. With -M no key changes it. With -R only a key that edits does, and Escape comes back.
 #   python3 tests/locked.py [RUNS] [SEED]
-import pathlib, random, re, subprocess, sys
-from pane import Pane, here, opened
+import pathlib, random, re, sys
+from pane import Pane, here, opened, ran
 
 runs, seed = int(sys.argv[1]) if len(sys.argv) > 1 else 60, int(sys.argv[2]) if len(sys.argv) > 2 else 1
 f, notes, bad = here / "tmp/locked.md", here / "tmp/locked.notes.txt", 0
@@ -30,7 +30,7 @@ for n in range(runs):
     f.write_bytes(page.read_bytes())
     notes.unlink(missing_ok=True)
     typed = "".join(command(r) for _ in range(150))
-    p = subprocess.run([here / "target/release/md-editor", "-M", f, "--keys", typed, "--out", here / "tmp/locked.out", "--size", f"{r.choice([60, 100, 140])}x30"], capture_output=True, text=True, timeout=120)
+    p = ran("-M", f, "--keys", typed, "--out", here / "tmp/locked.out", "--size", f"{r.choice([60, 100, 140])}x30")
     now = (here / "tmp/locked.out").read_bytes() if p.returncode == 0 else b""
     # A link may have led to another page.
     whole = {q.read_bytes() for q in [page, *here.rglob("*.md")] if "tmp" not in q.parts and "target" not in q.parts}
@@ -58,7 +58,7 @@ for n in range(runs * 2):
     count, typed = iter(range(1000, 9999)), ""
     for _ in range(100):
         typed += re.sub("N", lambda m: f"n{next(count)}.", re.sub("^0(?=.)", "<Esc><Esc>", r.choice(edits if edited and r.random() < 0.3 else moves)))
-    p = subprocess.run([here / "target/release/md-editor", "-R", f, "--notes", notes, "--keys", typed, "--out", here / "tmp/locked.out", "--size", f"{r.choice([60, 100, 140])}x30"], capture_output=True, text=True, timeout=120)
+    p = ran("-R", f, "--notes", notes, "--keys", typed, "--out", here / "tmp/locked.out", "--size", f"{r.choice([60, 100, 140])}x30")
     text = notes.read_text() if notes.exists() else ""
     # Below a change that was cut off stand the words it would take the place of, once, and they are no second comment.
     alone = re.sub(r"(?m)^    \(in place of\) .*\n(?:    (?!> ).*\n)*", "", text)

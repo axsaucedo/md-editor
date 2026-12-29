@@ -1,6 +1,6 @@
 # What the owner asked for on 27 December, with real keys: pages that are only to read, links by Tab, drawings that stay.
-import base64, re, shutil, subprocess
-from pane import Pane, check, done, here, program
+import base64, re, shutil
+from pane import Pane, check, done, here, ran
 
 f, notes = here / "tmp/three.md", here / "tmp/three.notes.txt"
 for name in ("square.png", "tall.png"):
@@ -26,7 +26,7 @@ six
 def run(keys, how="-M", text=page, *more):
     f.write_text(text)
     notes.unlink(missing_ok=True)
-    p = subprocess.run([program, how, f, "--notes", notes, "--keys", keys, "--trace", *more], capture_output=True, text=True, timeout=60)
+    p = ran(how, f, "--notes", notes, "--keys", keys, "--trace", *more)
     steps = [l.split("\t") for l in p.stdout.splitlines() if l.startswith("=\t")]
     said = re.findall(r"(?m)^\S*three\.md:(\d+: .*)", notes.read_text()) if notes.exists() else []
     return steps, said, p.stdout.strip().splitlines()[-1]

@@ -1,6 +1,6 @@
 # A table is typed in as it is drawn: real keys, and what the file is afterwards.
-import itertools, random, re, subprocess, sys
-from pane import here, program
+import itertools, random, re, sys
+from pane import here, ran
 
 f, bad = here / "tmp/table.md", 0
 T = "| Bed | What grows |\n| --- | ---: |\n| South | Tomatoes |\n| North |  |\n"
@@ -10,7 +10,7 @@ page = "before\n\n" + T + "\nafter\n"
 def run(keys, text=page, *more):
     f.write_text(text)
     f.with_suffix(".notes.txt").unlink(missing_ok=True)  # a comment that a random run has left takes the keys
-    p = subprocess.run([program, "-R", f, "--keys", keys, "--trace", *more], capture_output=True, text=True, timeout=60)
+    p = ran("-R", f, "--keys", keys, "--trace", *more)
     steps = [l.split("\t") for l in p.stdout.splitlines() if l.startswith("=\t")]
     return steps, re.sub(r"\\(.)", lambda m: "\n" if m[1] == "n" else m[1], steps[-1][3]), p.stdout.strip().splitlines()[-1]
 

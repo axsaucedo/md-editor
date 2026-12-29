@@ -6,6 +6,7 @@ use md_editor::{code, disk, lists, png, print, screen};
 use objc2_core_foundation::*;
 use objc2_core_graphics::*;
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -59,7 +60,7 @@ fn typed(s: &str) -> Vec<String> {
 }
 
 fn printed(file: Option<PathBuf>, all: bool) {
-    use std::io::{IsTerminal, Read, Write};
+    use std::io::{IsTerminal, Read};
     let fail = |e: String| -> ! {
         eprintln!("{e}");
         std::process::exit(1)
@@ -90,7 +91,43 @@ fn printed(file: Option<PathBuf>, all: bool) {
 }
 
 fn main() {
-    let mut args = std::env::args().skip(1);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args == ["--many"] {
+        return many().unwrap_or_default();
+    }
+    std::process::exit(one(args, &mut std::io::stdout()));
+}
+
+/// For the tests: takes one order after the other, so that not each of them starts a program. An order is the number of its
+/// words, then each with its length before it. The answer is how it ended and the length of what it said, and then that.
+fn many() -> std::io::Result<()> {
+    use std::io::{BufRead, Read};
+    let (mut from, mut to) = (std::io::stdin().lock(), std::io::stdout().lock());
+    let number = |from: &mut std::io::StdinLock| -> std::io::Result<Option<usize>> {
+        let mut line = String::new();
+        from.read_line(&mut line)?;
+        Ok(line.trim().parse().ok())
+    };
+    while let Some(words) = number(&mut from)? {
+        let mut args = vec![];
+        for _ in 0..words {
+            let mut word = vec![0; number(&mut from)?.unwrap_or(0)];
+            from.read_exact(&mut word)?;
+            args.push(String::from_utf8_lossy(&word).into_owned());
+        }
+        let mut said = vec![];
+        // 101 is how a program ends that has panicked.
+        let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| one(args, &mut said))).unwrap_or(101);
+        write!(to, "{end} {}\n", said.len())?;
+        to.write_all(&said)?;
+        to.flush()?;
+    }
+    Ok(())
+}
+
+/// The program with these words: how it ends.
+fn one(args: Vec<String>, say: &mut dyn Write) -> i32 {
+    let mut args = args.into_iter();
     let (mut file, mut keys, mut shot, mut out, mut each) = (None, None, None, None, false);
     let (mut trace, mut lines, mut notes, mut read, mut fixed) = (false, false, None, false, false);
     let (mut print, mut all, mut with) = (false, false, app::With::default());
@@ -136,15 +173,16 @@ fn main() {
         }
     }
     if print {
-        return printed(file, all);
+        printed(file, all);
+        return 0;
     }
     let Some(file) = file else {
         eprintln!("md-editor [-R | -M] [+LINE] FILE\n\n-R opens it to read and comment, and any key of Vim that moves along a line or changes something goes on to editing. -M opens it only to read and comment.\n--print [--all] prints it, also what comes through a pipe.\n--notes FILE is where comments go, --sent FILE has comments that are only shown, --theme A,B,C are colours as rrggbb.\n--ends y=yes,o=send are keys that close the page while one reads, and are printed with the line. --tab COMMAND is what Tab runs. --run COMMAND is what r on a block for a shell runs, with the block on its input. --edit WORDS says how the page can be changed when it is only to read.\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --notes FILE");
-        std::process::exit(2);
+        return 2;
     };
     if !read && code::language(&file).is_some() {
         eprintln!("{} is no Markdown, and only that is edited here. With -R it opens to read and comment.", file.display());
-        std::process::exit(2);
+        return 2;
     }
     let (disk, text) = disk::Disk::open(file).unwrap_or_else(|e| {
         eprintln!("{e}");
@@ -153,10 +191,10 @@ fn main() {
     let Some(keys) = keys else {
         if let Err(e) = screen::run(disk, text, notes, line, read, fixed, with).map(|ended| ended.iter().for_each(|e| println!("{e}"))) {
             // The terminal may be gone.
-            let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("{e}\n").as_bytes());
-            std::process::exit(1);
+            let _ = std::io::stderr().write_all(format!("{e}\n").as_bytes());
+            return 1;
         }
-        return;
+        return 0;
     };
     let size = Size { cols, rows, cell: (16, 33) };
     let mut a = App::new(disk, text, size, notes);
@@ -188,7 +226,7 @@ fn main() {
         if trace {
             // What Neovim is asked too, one line for each key.
             let text = a.ed.lines().join("\n").replace('\\', "\\\\").replace('\n', "\\n");
-            println!("=\t{}\t{} {}\t{}\t{:.0}\t{}", a.ed.mode().replace('\u{16}', "^V"), a.ed.cursor().0, a.ed.cursor().1, text, a.page.height, a.top);
+            let _ = writeln!(say, "=\t{}\t{} {}\t{}\t{:.0}\t{}", a.ed.mode().replace('\u{16}', "^V"), a.ed.cursor().0, a.ed.cursor().1, text, a.page.height, a.top);
         }
         times.push(t.elapsed().as_secs_f64() * 1000.0);
         let bare = !a.insert();
@@ -208,13 +246,13 @@ fn main() {
         let off = seen && (a.layers || a.insert()) && over.cursor.is_some() && !margin && !behind && !(bare && a.page.near(a.cursor(), a.cursor() - byte, a.cursor() - byte + text.len()).is_none()) && back != Some(a.cursor());
         beside += off as usize;
         if off {
-            println!("{k:?} {} {:?} at {} comes back as {back:?} in {:?}", a.ed.mode(), a.ed.cursor(), a.cursor(), a.ed.lines()[line - 1]);
+            let _ = writeln!(say, "{k:?} {} {:?} at {} comes back as {back:?} in {:?}", a.ed.mode(), a.ed.cursor(), a.cursor(), a.ed.lines()[line - 1]);
         }
         if each || !seen {
-            println!("{k:?} {} {:?} {} laid {} in {:.1} ms, {drawn} strips, {:.1} ms{}", a.ed.mode(), a.ed.cursor(), a.ed.unfinished_command(), a.page.anew, laid.as_secs_f64() * 1000.0, times[times.len() - 1], if seen { String::new() } else { format!("  HIDDEN {:?}", &a.ed.lines()[a.ed.cursor().0.saturating_sub(3)..(a.ed.cursor().0 + 2).min(a.ed.lines().len())]) });
+            let _ = writeln!(say, "{k:?} {} {:?} {} laid {} in {:.1} ms, {drawn} strips, {:.1} ms{}", a.ed.mode(), a.ed.cursor(), a.ed.unfinished_command(), a.page.anew, laid.as_secs_f64() * 1000.0, times[times.len() - 1], if seen { String::new() } else { format!("  HIDDEN {:?}", &a.ed.lines()[a.ed.cursor().0.saturating_sub(3)..(a.ed.cursor().0 + 2).min(a.ed.lines().len())]) });
         }
         if read && a.ed.text() != a.saved {
-            println!("changed by key {} {k:?}", times.len());
+            let _ = writeln!(say, "changed by key {} {k:?}", times.len());
             read = false;
         }
         if a.quit {
@@ -223,7 +261,7 @@ fn main() {
     }
     times.sort_by(f64::total_cmp);
     let at = |p: f64| times.get(((times.len() as f64 * p) as usize).min(times.len().max(1) - 1)).copied().unwrap_or(0.0);
-    println!("{} keys, half in {:.1} ms, 95 of 100 in {:.1}, the slowest {:.1}; cursor on something hidden {hidden} times, beside its place {beside} times; {} {:?} {}", times.len(), at(0.5), at(0.95), at(1.0), a.ed.mode(), a.ed.cursor(), a.says);
+    let _ = writeln!(say, "{} keys, half in {:.1} ms, 95 of 100 in {:.1}, the slowest {:.1}; cursor on something hidden {hidden} times, beside its place {beside} times; {} {:?} {}", times.len(), at(0.5), at(0.95), at(1.0), a.ed.mode(), a.ed.cursor(), a.says);
     if let Some(f) = out {
         let _ = std::fs::write(f, a.ed.text());
     }
@@ -233,8 +271,8 @@ fn main() {
         match apart(&f, &px, w, h) {
             Some(n) if n < 2 => {}
             n => {
-                println!("it looks different: {}", n.map_or("another size, or no picture".into(), |n| format!("{n} of 1000 pixels")));
-                std::process::exit(1);
+                let _ = writeln!(say, "it looks different: {}", n.map_or("another size, or no picture".into(), |n| format!("{n} of 1000 pixels")));
+                return 1;
             }
         }
     }
@@ -243,4 +281,5 @@ fn main() {
         let px = page::grounded(a.page.strip((a.top * 33) as f64, h, &a.over()));
         let _ = std::fs::write(f, png(px, w, h).unwrap_or_default());
     }
+    0
 }

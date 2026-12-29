@@ -126,7 +126,8 @@ impl Reader {
     /// Whether something selected is in these rows. ph looks for its colour only in rows whose picture cells are bold, so a
     /// program that places the rows makes those bold, from the first cell to the last.
     pub fn picked(&self, first: usize, rows: usize) -> bool {
-        let (from, to) = (self.top(first), self.top(first + rows));
+        let from = self.top(first);
+        let to = from + (rows * self.0.size.cell.1) as f64;
         self.over().picked.iter().any(|p| p.y < to && p.y + p.h > from)
     }
 
@@ -135,6 +136,7 @@ impl Reader {
         self.1.get_or_init(|| self.0.over())
     }
 
+    /// A program may ask for a row above the screen too, as a negative number in a usize.
     fn top(&self, first: usize) -> f64 {
         (self.0.top + first as i64) as f64 * self.0.size.cell.1 as f64
     }

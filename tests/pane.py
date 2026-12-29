@@ -1,5 +1,5 @@
 # The program in a terminal of its own, for the tests: type into it, read its last line, end it.
-import atexit, base64, fcntl, os, pathlib, pty, re, select, shutil, signal, struct, sys, termios, time
+import atexit, base64, fcntl, os, pathlib, pty, re, select, shutil, signal, struct, subprocess, sys, termios, threading, time
 
 here = pathlib.Path(__file__).resolve().parent.parent
 program = os.environ.get("MD_EDITOR", here / "target/release/md-editor")  # another build, to see a test fail there
@@ -24,6 +24,26 @@ for name, does in (("pbcopy", "exit 1"), ("pbpaste", f"cat '{clip}'")):
     (own / "bin" / name).write_text(f"#!/bin/sh\n{does}\n")
     (own / "bin" / name).chmod(0o755)
 os.environ["PATH"] = f"{own / 'bin'}:{os.environ['PATH']}"
+
+
+host = {}
+
+
+def ran(*args):
+    """The program with these words and --keys, without a terminal: how it ended and what it said. With MANY one program takes
+    them all, which saves the start of each. That is for make quick; make test starts it each time, as a person does."""
+    args = [str(a) for a in args]
+    if not os.environ.get("MANY") or "--theme" in args:
+        return subprocess.run([program, *args], capture_output=True, text=True, timeout=120)
+    # One for each process and thread, since some scripts have several beside each other.
+    who = os.getpid(), threading.get_ident()
+    if who not in host:
+        host[who] = subprocess.Popen([program, "--many"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    it, words = host[who], [a.encode() for a in args]
+    it.stdin.write(b"%d\n" % len(words) + b"".join(b"%d\n%s" % (len(w), w) for w in words))
+    it.stdin.flush()
+    end, long = map(int, it.stdout.readline().split())
+    return subprocess.CompletedProcess(args, end, it.stdout.read(long).decode(), "")
 
 
 wrong = []

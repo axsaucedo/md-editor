@@ -1,7 +1,7 @@
 # What pages look like, against the pictures in tests/looks. A letter may differ a little, as between versions of macOS.
 #   python3 tests/look.py          LOOK=write python3 tests/look.py takes how it is now, and then one looks at them
-import os, subprocess
-from pane import here
+import os
+from pane import here, ran
 
 # The page, the picture, its size and the keys before it.
 looks = [("words.md", "words", "95x70", ""), ("tables.md", "tables", "95x60", "j"), ("tables.md", "tables-narrow", "40x90", ""), ("diagrams.md", "diagrams", "95x110", ""),
@@ -12,7 +12,7 @@ for page, name, size, keys in looks:
     notes, picture = here / "tmp/look.notes.txt", folder / f"{name}.png"
     notes.unlink(missing_ok=True)
     how = "--shot" if os.environ.get("LOOK") == "write" else "--same"
-    p = subprocess.run([here / "target/release/md-editor", "-R", folder / page, "--notes", notes, "--keys", keys, "--size", size, how, picture], capture_output=True, text=True, timeout=60)
+    p = ran("-R", folder / page, "--notes", notes, "--keys", keys, "--size", size, how, picture)
     if p.returncode:
         bad += 1
         print(f"{name}: {p.stdout.splitlines()[-1:]} {p.stderr[-300:]}")

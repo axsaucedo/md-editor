@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """The view goes along when what one is at comes to a third of it from its edge, and it stays under a click."""
-import subprocess
-from pane import Pane, check, done, here
+from pane import Pane, check, done, here, ran
 
 f = here / "tmp/five.md"
 f.write_text("".join(f"- item {i}\n" for i in range(1, 121)))
 
 def steps(how, keys, rows=40, cols=100):
     a = [here / "target/release/md-editor", how, f, "--keys", keys, "--size", f"{cols}x{rows}", "--each", "--trace"]
-    out = subprocess.run(a, capture_output=True, text=True, timeout=60).stdout
+    out = ran(*a[1:]).stdout
     return [(int(l.split("\t")[2].split()[0]), int(l.split("\t")[-1])) for l in out.splitlines() if l.startswith("=")]
 
 for rows in (24, 40, 60):

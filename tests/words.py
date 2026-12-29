@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Two ways in which words were lost: a letter typed on the row of dashes of a table, which nobody sees, and a comment
 deleted by one d, since another d had been typed long before."""
-import multiprocessing, subprocess
-from pane import Pane, check, done, here, program
+import multiprocessing
+from pane import Pane, check, done, here, ran
 
 d = here / "tmp/words"
 d.mkdir(parents=True, exist_ok=True)
@@ -16,15 +16,15 @@ for how in ([], ["-R"]):
             f.write_text(page)
             notes.unlink(missing_ok=True)
             start = "i<Esc>" if how else ""
-            p = subprocess.run([program, *how, f, "--notes", notes, "--keys", start + keys, "--trace"], capture_output=True, text=True, timeout=60)
+            p = ran(*how, f, "--notes", notes, "--keys", start + keys, "--trace")
             at = int([l for l in p.stdout.splitlines() if l.startswith("=")][-1].split("\t")[2].split()[0])
             check(f"{how} {keys} goes to line {line}", at == line, at)
-            subprocess.run([program, *how, f, "--notes", notes, "--keys", start + keys + then, "--out", out], capture_output=True, timeout=60)
+            ran(*how, f, "--notes", notes, "--keys", start + keys + then, "--out", out)
             check(f"{how} {keys}{then} leaves the dashes", "\n| - | - |\n" in out.read_text(), out.read_text())
 
 def text(keys, before):
     f.write_text(before)
-    subprocess.run([program, f, "--notes", notes, "--keys", keys, "--out", out], capture_output=True, timeout=60)
+    ran(f, "--notes", notes, "--keys", keys, "--out", out)
     return out.read_text()
 
 # The row can still be written and be deleted with its head, and a table with nothing under it can be left.
