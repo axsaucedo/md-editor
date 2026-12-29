@@ -1,4 +1,8 @@
 # md-editor: make setup once, then make run FILE=..., make test. Only make setup downloads, and only make install writes outside of this folder.
+
+# make takes a path with a blank in it for two, and rules below remove folders by their whole path. So it ends here, before any of them.
+$(if $(filter 1,$(words $(abspath $(MAKEFILE_LIST)))),,$(error make cannot work here: the path to this folder has a blank in it. Please move it to a path without one))
+
 HERE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 VIM := $(HERE)/tmp/from/rustvim
 VIM_FROM := https://github.com/axsaucedo/rustvim.git
