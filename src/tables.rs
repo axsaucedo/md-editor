@@ -42,8 +42,9 @@ pub fn cells(line: &str) -> Vec<Cell> {
 impl App {
     /// The first line of the table that a line is a row of. The line of dashes is none.
     fn table(&mut self, n: usize) -> Option<usize> {
-        // What stands right under a table is a row of it too, with or without the signs.
-        if n > self.ed.lines().len() || !self.line(n).contains('|') && !self.line(n.max(1) - 1).contains('|') {
+        // What stands under a table is a row of it too, with or without the signs, down to the next empty line.
+        let near = |n: &usize| !self.line(*n).trim().is_empty();
+        if n > self.ed.lines().len() || !self.line(n).contains('|') && !(1..n).rev().take_while(near).any(|n| self.line(n).contains('|')) {
             return None;
         }
         self.show();
