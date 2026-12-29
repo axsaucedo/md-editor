@@ -39,13 +39,15 @@ impl Disk {
         if self.path.metadata().is_ok_and(|m| m.file_type().is_char_device()) {
             return Err(format!("{} is a device and no file", self.path.display()));
         }
-        self.stamp = stamp(&self.path);
+        let now = stamp(&self.path);
         self.raw = match fs::read_to_string(&self.path) {
             Ok(t) => Some(t),
             Err(e) if e.kind() == ErrorKind::NotFound => None,
-            Err(e) if e.kind() == ErrorKind::InvalidData => return Err(format!("{} is not text in UTF-8", self.path.display())),
+            Err(e) if e.kind() == ErrorKind::InvalidData => return Err(format!("not text in UTF-8: {}", self.path.display())),
             Err(e) => return Err(format!("{}: {e}", self.path.display())),
         };
+        // Not before: what could not be read is still somebody else's.
+        self.stamp = now;
         let raw = self.raw.as_deref().unwrap_or("");
         let text = raw.strip_prefix('\u{feff}').unwrap_or(raw);
         self.bom = text.len() < raw.len();

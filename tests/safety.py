@@ -111,19 +111,40 @@ p.close()
 # before the editor has had a moment to look. The last two say the same of the same words in two places.
 notes = box / "page.notes.txt"
 twins = "page.md:5: twin\n    > same\npage.md:7: twin\n    > same\n"
-f.write_text("one\n\ntwo words\n\nsame\n\nsame\n")
-notes.write_text("page.md:3: mine\n    > two words\n" + twins)
+f.write_text("one\n\ntwo old words\n\nsame\n\nsame\n")
+notes.write_text("page.md:3: mine\n    > two old words\n" + twins)
 p = Pane(f)
-notes.write_text("page.md:3: mine\n    an answer\n    > two words\n" + twins + "page.md:1: theirs\n    > one\n")
-p.type("3Gcwthree\x1bggOnew line\x1b:w\r")
+notes.write_text("page.md:3: mine\n    an answer\n    > two old words\n" + twins + "page.md:1: theirs\n    > one\n")
+p.type("3Gwcwnew\x1bggOnew line\x1b:w\r")
 said = re.sub(r"(?m)^\S*page\.md:", "page.md:", notes.read_text())
-check("the page is as it was typed", f.read_text() == "new line\none\n\nthree words\n\nsame\n\nsame\n", f.read_text())
-for name, one in (("a new comment of an agent", "page.md:2: theirs\n    > one\n"), ("an answer, at the changed words", "page.md:4: mine\n    an answer\n    > three words\n"),
+check("the page is as it was typed", f.read_text() == "new line\none\n\ntwo new words\n\nsame\n\nsame\n", f.read_text())
+for name, one in (("a new comment of an agent", "page.md:2: theirs\n    > one\n"), ("an answer, at the changed words", "page.md:4: mine\n    an answer\n    > two new words\n"),
                   ("two of the same", "page.md:6: twin\n    > same\npage.md:8: twin\n    > same\n")):
     check(f":w keeps {name}", said.count(one) == 1, said)
 check("and no more than these", said.count("page.md:") == 4, said)
 p.close()
 notes.unlink()
+
+# Somebody else writes the page, and it is no text any more: nothing of ours goes over what could not be read.
+f.write_text("one two\n")
+p = Pane(f)
+theirs = b"caf\xe9 of somebody else\n"
+new = f.with_suffix(".others")
+new.write_bytes(theirs)
+new.replace(f)
+check("it says that the page is no text now", "not text" in p.until(lambda foot: "not text" in foot), p.foot())
+was = len(p.seen)
+p.pump(2)
+check("and draws nothing anew for it", len(p.seen) == was, p.seen[was:][:200])
+p.type("x:w\r")
+check(":w does not write over it", f.read_bytes() == theirs, f.read_bytes())
+p.type(":e!\r")
+check(":e! says it too", "not text" in p.foot(), p.foot())
+p.type("x:w\r")
+check("nor does :w after :e!", f.read_bytes() == theirs, f.read_bytes())
+p.type(":w!\r")
+check(":w! does", f.read_bytes() not in (theirs, b"one two\n") and f.read_bytes().endswith(b"two\n"), f.read_bytes())
+p.close()
 
 # Odd files: one word is changed, and all else stays.
 def odd(name, before, after, keys="cwnew\x1b:w\r"):
