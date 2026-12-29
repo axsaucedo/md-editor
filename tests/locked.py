@@ -22,7 +22,7 @@ def command(r):
 
 
 opened.write_text("")
-pages = [here / "sample/page.md", here / "README.md", here / "RUN.md", here / "src/code.rs", here / "Makefile", here / "tests/looks/diagrams.md", here / "tests/looks/tables.md"]
+pages = [here / "sample/page.md", here / "README.md", here / "sample/second.md", here / "src/code.rs", here / "Makefile", here / "tests/looks/diagrams.md", here / "tests/looks/tables.md"]
 for n in range(runs):
     r = random.Random(f"{seed}/{n}")
     page = pages[n % len(pages)]
