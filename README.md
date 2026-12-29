@@ -26,7 +26,7 @@ Vim's keys, from our own engine [rustvim](https://github.com/axsaucedo/rustvim).
 | Enter | begins a comment on the line or on what is selected, and Enter again finishes it. A line can have several. Pictures and lines with links are commented on the same way |
 | Tab, Shift+Tab | the first link or picture at or after the line you are at, and the one before it, with a frame around it. In normal mode it counts from the cursor. The last row says where it leads, and Enter opens it. `:/ID` of Joplin opens `ID.md` |
 | on the row of a comment | Enter edits it, `dd` deletes it |
-| Escape in a comment | asks, and a second Escape deletes it. Any other key goes on typing |
+| Escape in a comment | asks, and a second Escape deletes a new one and leaves an old one as it was. Any other key goes on typing |
 | Backspace, `Ctrl-O` | goes back to where a link led away from, and `Ctrl-I` there again. `Ctrl-O` takes the jumps on the page first, as in Vim. Words that you have not written yet wait on their page, and `q` takes you to them |
 | `]l` `[l` | the same as Tab and Shift+Tab, and so are Down and Up while you read |
 | `Ctrl-D` `Ctrl-U` | half a window, by height: a tall picture is passed step by step |
@@ -47,7 +47,7 @@ The last row has the colours of the mode: purple, blue and red while you read, p
 
 `md-editor --print notes.md` prints the page into the terminal, and `md-editor` without a file says what else a program can ask for.
 
-Front matter, the lines between two `---` at the top as Joplin writes them, is not shown while you read. In the editor it is text as soon as the cursor goes into it, with `k` or `gg`. On a page that has nothing else, `i` types below it.
+Front matter, the lines between two `---` at the top as Joplin writes them, is not shown while you read. In the editor it is text as soon as the cursor goes into it, with `k` or `gg`. On a page that has nothing else, `i` types below it. Comments of HTML, `<!-- ... -->`, are not shown either while you read, and are text once the cursor goes into them. The search finds neither while you read.
 
 Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff && md-editor -R tmp/a.diff`. A comment in a diff names the file that has changed and its line.
 
@@ -68,7 +68,7 @@ Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff
 
 ## Working on it
 
-`make test` runs all checks and takes some minutes, `make lint` runs clippy. `make neovim` sends the same keys into Neovim and into this and compares the two. `make speed` measures from a key to the finished screen. Why it is as it is: [the decision record](.github/adrs/001-markdown-editor/adrs/ADR-001-one-page-on-our-own-engine.md) and [what we learned while building](.github/adrs/001-markdown-editor/learnings/first-version-learnings.md).
+`make test` runs all checks and takes some minutes, `make lint` runs clippy. `make neovim` sends the same keys into Neovim and into this and compares the two. `make speed` measures from a key to the finished screen. Why it is as it is: [the architecture](adrs/README.md) and [what we learned while building](.github/adrs/001-markdown-editor/learnings/first-version-learnings.md).
 
 ## Licence
 

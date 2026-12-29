@@ -3,7 +3,8 @@
 A Markdown editor for the terminal. The page looks finished while you edit it, and the keys are Vim's. ph (phactory) shows its pages with it.
 
 - **Keep it simple.** The simplest thing that works. Fewer files and fewer lines win. Nothing brittle, and no cleverness where existing knowledge will do.
-- **Read first.** The design record in `.github/adrs/001-markdown-editor/` says why it is as it is: research, ADRs, plan, learnings.
+- **Architecture.** `adrs/README.md` is the architecture as it is and the single source of truth. A change that alters a decision edits it in the same change. If it disagrees with the code, the code wins: fix the file.
+- **Read first.** What was tried and measured on the way is in `.github/adrs/001-markdown-editor/`: research, plan, learnings.
 - **The file is the truth.** It stays plain Markdown, and only what the person changed is changed in it. Never lose what somebody typed.
 - **A page may come from a stranger.** Its text never reaches the terminal as a command, and its links open only what is safe.
 - **Vim decides.** What a key does is what Neovim does. `make neovim` compares the two. A fault of the engine is mended in [rustvim](https://github.com/axsaucedo/rustvim), and then `VIM_AT` in the Makefile moves.
