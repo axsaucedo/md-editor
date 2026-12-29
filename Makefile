@@ -11,7 +11,7 @@ VIM_FROM := https://github.com/axsaucedo/rustvim.git
 VIM_AT := 65793cb2e2f39382825e16088dacf1fd620ca114
 VIM := $(HERE)/tmp/from/rustvim-$(VIM_AT)
 MERMAID_FROM := https://github.com/axsaucedo/micro-mermaid.git
-MERMAID_AT := 179e9606c6318dbfde90f9ae6b22a882464389bb
+MERMAID_AT := 7bfcb05f73c7ce64f98dc1adfd0adbc8c72d06e0
 MERMAID := $(HERE)/tmp/from/micro-mermaid-$(MERMAID_AT)
 BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
@@ -74,7 +74,7 @@ try-read:
 	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" try HOW=-R PAGE="$(PAGE)"
 
 # Beside each other, since most of their time is waiting for a terminal.
-TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 round_5 modes words links copy whole front hidden down run_a_block closes tables safety random_keys round_trip
+TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 round_5 modes words links copy whole front hidden down run_a_block glide closes tables safety random_keys round_trip
 random_keys: ARGS := 60 1
 round_trip: ARGS := "$(HERE)"
 
