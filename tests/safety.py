@@ -193,8 +193,8 @@ for name, page in (("a page that is a device", box / "device.md"), ("a picture t
     else:
         page.symlink_to("/dev/null")
     try:
-        done = subprocess.run([program, "-R", page, "--keys", "j"], capture_output=True, text=True, timeout=20)
-        check(f"{name} is not read", "picture" in name or done.returncode and "device" in done.stderr, done)
+        ran = subprocess.run([program, "-R", page, "--keys", "j"], capture_output=True, text=True, timeout=20)
+        check(f"{name} is not read", "picture" in name or ran.returncode and "device" in ran.stderr, ran)
     except subprocess.TimeoutExpired:
         check(f"{name} is not read", False)
 p = Pane("+3", f)
