@@ -85,10 +85,18 @@ shutil.rmtree(state, ignore_errors=True)
 f.write_text("one two\n\nthree\n")
 p = Pane(f)
 p.type("G")
-f.write_text("new\n\none two\n\nthree\n")
+# In one step, as programs save. Written in place the file is empty for a moment, and if the editor reads it then, the x below
+# falls on an empty page.
+def others(text):
+    new = f.with_suffix(".others")
+    new.write_text(text)
+    new.replace(f)
+
+
+others("new\n\none two\n\nthree\n")
 check("it is taken when nothing is open", "somebody else" in p.until(lambda foot: "somebody else" in foot), p.foot())
 p.type("ggx")
-f.write_text("theirs\n")
+others("theirs\n")
 check("it says so when something is", "somebody else" in p.until(lambda foot: "somebody else" in foot), p.foot())
 p.type(":w\r")
 check(":w does not write over it", f.read_text() == "theirs\n")
