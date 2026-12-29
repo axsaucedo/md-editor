@@ -77,6 +77,9 @@ for sign in ("*", "**", "*)"):
 check("/y<CR>i<S-Tab><C-w>", "| a | b |\n| - | - |\n|x  | y |\n", "| a | b |\n| - | - |\n|x * | y |\n")
 check("/South<CR>eaX<Esc>u", page)
 check("/South<CR>oX<Esc>uuu", page)
+# The second row below a table that has no signs is one of it too, and the cursor stays off the blank before its words.
+for keys in ("/two<CR>i<Left>X", "/two<CR>i<Left><Left><Left>X", "/two<CR>i<Home>X"):
+    check(keys, "| a | b |\n| - | - |\n| x | y |\n one\n Xtwo\n", "| a | b |\n| - | - |\n| x | y |\n one\n two\n")
 # Any keys in any order: the number of cells in a row stays, the lines around it too, and undo brings all back.
 seed = int(sys.argv[2]) if len(sys.argv) > 2 else random.randrange(10**6)
 count = lambda l: l.replace("\\|", "").count("|")

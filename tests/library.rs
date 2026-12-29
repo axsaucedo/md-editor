@@ -126,3 +126,78 @@ fn a_program_shares_tab() {
     r.key("\r");
     assert!(!r.tab(true));
 }
+
+/// The page scrolls by whole rows of the terminal, on which its own rows do not lie. Of one that has gone out at the top
+/// nobody sees the feet of its letters alone, or the lines under its links, at any size of the letters.
+#[test]
+fn nothing_is_left_of_a_row_that_has_gone() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/library-zoom");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut text = "# A page about [links](a.md) and words with a long title that wraps over\n\nA first one with [a link](a.md) and [more](b.md), `code`, [`code in a link`](c.md) and [the last](d.md).\n\n## Work and [the way](e.md) of it\n\n| A | B |\n|---|---|\n| [in a table](f.md) | words |\n| two | [and here](g.md) |\n\n".to_string();
+    (1..9).for_each(|i| text += &format!("{i}. **Point {i}** with [a file](x.md), [`src/app.rs`](y.md) and ~~old words~~, long enough that it goes over the edge of the page and has a second row with [another](z.md) link.\n\n"));
+    std::fs::write(dir.join("one.md"), text).unwrap();
+    let size = |cell: (usize, usize)| Size { cols: 1600 / cell.0, rows: 990 / cell.1, cell };
+    let mut r = Reader::open(dir.join("one.md"), Some(dir.join("n.txt")), 1, size((16, 33)), With::default()).unwrap();
+    let mut left = vec![];
+    // Larger and smaller, as one does it, with the page open.
+    // Then once more with a comment in the middle of a row's paragraph and one that is being typed.
+    let cells = [(16, 33), (18, 37), (20, 41), (22, 45), (14, 29), (13, 27), (11, 23), (16, 33)];
+    for (n, cell) in cells.into_iter().chain(cells).enumerate() {
+        if n == cells.len() {
+            r.go(14);
+            r.key("w");
+            for k in ["v", "l", "\r", "o", "n", "e", "\r"] {
+                r.key(k);
+            }
+            r.go(16);
+            r.key("\r");
+            "half typed, and long enough for more than one row of the box if the letters are large".chars().for_each(|c| assert!(!r.key(&c.to_string())));
+        }
+        r.resize(size(cell));
+        (0..60).for_each(|_| r.mouse(64, 200.0, 200.0, true));
+        for step in 0..40 {
+            let (wide, high) = (1600 / cell.0 * cell.0, cell.1);
+            let px = r.picture(0, 1);
+            // Behind the mark at the left that says where one is.
+            let ink = |y: usize| (cell.1 * 2..wide).filter(|x| { let p = &px[(y * wide + x) * 4..][..4]; p[3] as usize * p[0].max(p[1]).max(p[2]) as usize / 255 > 40 }).count() > 0;
+            let some = (0..high).take_while(|y| ink(*y)).count();
+            let none = (some..high).take_while(|y| !ink(*y)).count();
+            if some > 0 && some <= high / 6 && none > 1 {
+                left.push((cell, step, some));
+            }
+            r.key("\x05");
+        }
+    }
+    assert!(left.is_empty(), "size, step and how many pixels are left: {left:?}");
+}
+
+/// However long the page is and however many comments it has: a key and a new screen behind it, row by row as the board asks
+/// for them, take less than the 16 ms of a frame. Of several tries the best counts, since the Mac does other things too.
+#[test]
+fn a_key_on_a_long_page_takes_no_longer_than_a_frame() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/library-long");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let part = |i: usize| format!("Paragraph {i} has a few words, [a link](a.md) and `code`, and it goes on until it fills more than one row of the page, as they do.");
+    let text: String = (0..2500).map(|i| if i % 9 == 0 { format!("## Part {i}\n\n") } else { part(i) + "\n\n" }).collect();
+    let notes: String = (0..20).map(|i| format!("one.md:{}: a comment\n    > {}\n", (i * 90 + 1) * 2 + 1, part(i * 90 + 1).replace("[a link](a.md)", "a link").replace('`', ""))).collect();
+    std::fs::write(dir.join("one.md"), text).unwrap();
+    std::fs::write(dir.join("n.txt"), notes).unwrap();
+    let mut r = Reader::open(dir.join("one.md"), Some(dir.join("n.txt")), 1, Size { cols: 120, rows: 50, cell: (16, 33) }, With::default()).unwrap();
+    let mut seen = std::collections::HashSet::new();
+    let mut slow = vec![];
+    for (name, keys) in [("j", vec!["j"; 12]), ("J", vec!["J"; 8]), ("Escape", vec!["\x1b"; 3]), ("w", vec!["w"; 8]), ("Tab", vec!["\x1b", "\t", "\t", "\t"]), ("a letter in a comment", ["\x1b", "\x1b", "\r"].into_iter().chain(["a"; 10]).collect())] {
+        let best = keys.iter().map(|k| {
+            let t = std::time::Instant::now();
+            r.key(k);
+            (0..r.rows()).for_each(|y| if seen.insert(r.sign(y, 1)) { std::hint::black_box(r.picture(y, 1)); });
+            t.elapsed().as_secs_f64() * 1000.0
+        }).fold(f64::MAX, f64::min);
+        println!("{name}: {best:.1} ms");
+        if best > 16.0 {
+            slow.push((name, best));
+        }
+    }
+    assert!(slow.is_empty(), "too slow, in ms: {slow:?}");
+}

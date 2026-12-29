@@ -426,7 +426,8 @@ impl App {
         };
         let link = self.link(self.cursor()).filter(|_| self.at_link);
         let frames = link.map_or(vec![], |l| self.page.frames(l.from, l.to));
-        Over { band, frames, picked: self.picked(), found: self.found(), notes, cursor: cursor.filter(|_| !line && !self.at_link) }
+        let past = self.page.past(self.top as f64 * self.size.cell.1 as f64);
+        Over { band, frames, past, picked: self.picked(), found: self.found(), notes, cursor: cursor.filter(|_| !line && !self.at_link) }
     }
 
     // ---- comments ----
