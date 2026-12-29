@@ -3,7 +3,7 @@
 use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
-use std::os::unix::{ffi::OsStrExt, fs::MetadataExt, fs::PermissionsExt};
+use std::os::unix::{ffi::OsStrExt, fs::{FileTypeExt, MetadataExt, PermissionsExt}};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -35,6 +35,10 @@ impl Disk {
 
     /// Read it again, and take what it is now as what we know.
     pub fn read(&mut self) -> Result<String, String> {
+        // A page of a stranger can be a link to a device that never ends.
+        if self.path.metadata().is_ok_and(|m| m.file_type().is_char_device()) {
+            return Err(format!("{} is a device and no file", self.path.display()));
+        }
         self.stamp = stamp(&self.path);
         self.raw = match fs::read_to_string(&self.path) {
             Ok(t) => Some(t),

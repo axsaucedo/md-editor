@@ -185,6 +185,18 @@ aside.unlink()
 p = Pane("+3", f)
 f.write_text("a\n\nb\n\nc\n")
 p.close()
+# What a page leads to and never ends is not read.
+for name, page in (("a page that is a device", box / "device.md"), ("a picture that never ends", box / "picture.md")):
+    if "picture" in name:
+        os.mkfifo(box / "pipe.png")
+        page.write_text("one\n\n![a](pipe.png)\n")
+    else:
+        page.symlink_to("/dev/null")
+    try:
+        done = subprocess.run([program, "-R", page, "--keys", "j"], capture_output=True, text=True, timeout=20)
+        check(f"{name} is not read", "picture" in name or done.returncode and "device" in done.stderr, done)
+    except subprocess.TimeoutExpired:
+        check(f"{name} is not read", False)
 p = Pane("+3", f)
 check("begins at a line", "3/5" in p.foot(), p.foot())
 p.close()
