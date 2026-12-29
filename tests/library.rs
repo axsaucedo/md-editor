@@ -341,3 +341,22 @@ fn a_page_that_is_empty_for_a_moment_keeps_its_place() {
     std::thread::sleep(std::time::Duration::from_millis(500));
     assert!(r.idle() && r.line() == 1, "it stays empty: line {}", r.line());
 }
+
+/// The board draws rows above the screen too, while it moves, and names them as negative numbers in a usize.
+#[test]
+fn a_row_above_the_screen_is_a_row() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/library-above");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("one.md"), "Some words of a paragraph.\n\n".repeat(60)).unwrap();
+    let mut r = Reader::open(dir.join("one.md"), Some(dir.join("n.txt")), 1, Size { cols: 60, rows: 20, cell: (16, 33) }, With::default()).unwrap();
+    r.go(61);
+    r.key("V");
+    let above = |n: i64| (-n) as usize;
+    let on = (0..r.rows()).find(|y| r.picked(*y, 1)).expect("something is selected");
+    // Three rows from above the screen on, which end before what is selected, and as many as reach it.
+    assert!(!r.picked(above(3), 3) || on == 0);
+    assert!(r.picked(above(3), 3 + on + 1));
+    assert_eq!(r.picture(above(2), 1).len(), r.picture(0, 1).len());
+    r.sign(above(2), 1);
+}
