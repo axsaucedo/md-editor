@@ -343,12 +343,10 @@ impl App {
         // Who has moved the view keeps it so, also if the cursor goes on from an empty line.
         let calm = self.calm == Some(self.cursor());
         self.pass_front(true);
-        // Where the cursor may be only the page knows, so one that is new is laid out first.
-        let new = self.page.row_count() == 0;
+        // Where the cursor may be only the page knows, so what is new is laid out first: all of it, what follows below, or
+        // another text, since somebody else may have written it and the places of the old one lead nowhere.
+        let new = self.page.row_count() == 0 || !self.page.has(&text, self.cursor());
         if new {
-            self.lay(&text);
-        }
-        if !self.page.has(self.cursor()) {
             self.lay(&text);
         }
         let was = self.cursor();
@@ -1336,7 +1334,8 @@ impl App {
             if let Some(first) = self.page.near(from, from, to.max(from + 1)).or_else(|| self.page.drawn(from).then_some(from)) {
                 return Some(first);
             }
-            at = if down { to + 1 } else { from.wrapping_sub(1) };
+            // Always on, whatever the page says.
+            at = if down { to.max(at) + 1 } else { from.min(at).wrapping_sub(1) };
         }
         None
     }

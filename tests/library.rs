@@ -269,3 +269,42 @@ fn a_page_that_is_not_finished_answers_as_one_that_is() {
     println!("{} lines open in {best} ms", text.lines().count() * 5);
     assert!(best < 150, "{best} ms to open a long page");
 }
+
+/// Another program writes the page while it is open: longer, shorter, with empty lines at its end or none. It is there again
+/// at once each time, and never turns in a circle: once an editor did so for hours.
+#[test]
+fn a_page_that_others_write_never_hangs() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/library-others");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let texts = ["one\n\ntwo\n", "one\n\ntwo\n\n\n\n", "one\n\ntwo\n\n\n\nthree\n\n- four\n- five\n", "\n\n\n", "", "one\n\n\n\n\n\n\n\n\n\n", "---\ntitle: x\n---\n", "---\ntitle: x\n---\n\n\n<!-- a -->\n\n\n", "| a |\n|---|\n| b |\n\n\n", "```\ncode\n\n\n```\n\n"];
+        let page = dir.join("one.md");
+        for old in texts {
+            for new in texts {
+                for keys in ["", "G", "Gk", "jj", "w", "Gw", "\rhalf"] {
+                    std::fs::write(&page, old).unwrap();
+                    let _ = std::fs::remove_file(dir.join("n.txt"));
+                    let size = Size { cols: 60, rows: 20, cell: (16, 33) };
+                    let mut r = Reader::open(page.clone(), Some(dir.join("n.txt")), 1, size, With::default()).unwrap();
+                    keys.chars().for_each(|k| _ = r.key(&k.to_string()));
+                    let _ = tell.send(format!("{old:?} becomes {new:?} behind {keys:?}"));
+                    std::fs::write(page.with_extension("new"), new).unwrap();
+                    std::fs::rename(page.with_extension("new"), &page).unwrap();
+                    r.idle();
+                    r.key("!");
+                    r.idle();
+                    ["j", "k", "G", "\x1b"].iter().for_each(|k| _ = r.key(k));
+                }
+            }
+        }
+        let _ = tell.send("done".into());
+    });
+    let mut last = String::new();
+    while last != "done" {
+        let next = told.recv_timeout(std::time::Duration::from_secs(10));
+        assert!(next.is_ok(), "it hangs, or fell over: {last}");
+        last = next.unwrap();
+    }
+}

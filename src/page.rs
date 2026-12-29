@@ -1461,9 +1461,9 @@ impl Page {
         Some((p, p.laid.rows.get(n - p.above)?))
     }
 
-    /// Whether a place in the file is laid out.
-    pub fn has(&self, at: usize) -> bool {
-        self.whole || self.placed.last().is_some_and(|p| at < p.from)
+    /// Whether what is laid out is this text, and a place in it is there.
+    pub fn has(&self, s: &str, at: usize) -> bool {
+        self.read.as_ref().is_none_or(|r| r.0 == s) && (self.whole || self.placed.last().is_some_and(|p| at < p.from))
     }
 
     /// Whether a place is in front matter or in a comment of HTML that is not drawn.
