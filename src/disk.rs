@@ -43,7 +43,7 @@ impl Disk {
         self.raw = match fs::read_to_string(&self.path) {
             Ok(t) => Some(t),
             Err(e) if e.kind() == ErrorKind::NotFound => None,
-            Err(e) if e.kind() == ErrorKind::InvalidData => return Err(format!("{} is not text in UTF-8", self.path.display())),
+            Err(e) if e.kind() == ErrorKind::InvalidData => return Err(format!("not text in UTF-8: {}", self.path.display())),
             Err(e) => return Err(format!("{}: {e}", self.path.display())),
         };
         // Not before: what could not be read is still somebody else's.
