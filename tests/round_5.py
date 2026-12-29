@@ -1,16 +1,10 @@
 #!/usr/bin/env python3
 """The view goes along when what one is at comes to a third of it from its edge, and it stays under a click."""
-import subprocess, sys
-from pane import Pane, here
+import subprocess
+from pane import Pane, check, done, here
 
-f, bad = here / "tmp/five.md", 0
+f = here / "tmp/five.md"
 f.write_text("".join(f"- item {i}\n" for i in range(1, 121)))
-
-def check(what, ok, *more):
-    global bad
-    if not ok:
-        bad += 1
-        print(what + ":", *more)
 
 def steps(how, keys, rows=40, cols=100):
     a = [here / "target/release/md-editor", how, f, "--keys", keys, "--size", f"{cols}x{rows}", "--each", "--trace"]
@@ -55,5 +49,4 @@ p.type("\x1b[<0;300;700M\x1b[<0;300;700m", 0.1)
 p.type("\x1b[<0;300;700M\x1b[<0;300;700m")
 check("and two clicks comment on that line", "COMMENT" in p.foot(), p.foot())
 p.kill()
-print("round 5:", "all good" if not bad else f"{bad} bad")
-sys.exit(bool(bad))
+done("round 5")

@@ -39,9 +39,10 @@ for how in ("-M", "-R"):
     for x in (120, 700, 1500):  # at the left, in the middle and far behind the words
         cases += [(how, [click(3, x), T], O + "one.md"), (how, [click(5, x), T], O + "one.md"), (how, [click(5, x), T, T], O + "two.md"), (how, [click(5, x), T, T, T], O + "item.md"),
                   (how, [click(5, x), S], O + "top.md"), (how, [click(9, x), T], O + "item.md"), (how, [click(9, x), S], O + "two.md"), (how, [click(9, x), T, S], O + "two.md"), (how, [click(11, x), S], O + "item.md")]
-    cases += [(how, ["jj", T], O + "one.md"), (how, ["jj", S], O + "top.md"), (how, ["/more\r", T], O + "one.md"), (how, ["G", T], O + "top.md"), (how, [T, T], O + "one.md"), (how, ["jj", T, "j", "k", T], O + "one.md")]
+    cases += [(how, ["jj", T], O + "one.md"), (how, ["jj", S], O + "top.md"), (how, ["/more\r", T], O + "one.md"), (how, ["G", T], O + "top.md"), (how, [T, T], O + "one.md"), (how, ["jj", T, "j", "k", T], O + "one.md"),
+              (how, ["]l", "]l"], O + "one.md"), (how, ["]l", "]l", "]l"], O + "two.md"), (how, ["G", "[l", "[l"], O + "two.md"), (how, [T, "]l", T], O + "two.md")]
 # In normal mode one sees the letter, and it goes from there.
-cases += [("-R", ["i\x1b", "5G0", T], O + "one.md"), ("-R", ["i\x1b", "5G0fa", T], O + "two.md"), ("-R", ["i\x1b", "5G$", T], O + "item.md"), ("-R", ["i\x1b", "5G$", S], O + "two.md"), ("-R", ["i\x1b", "5G$", T, S], O + "two.md"), ("-R", ["i\x1b", "5G0", S], O + "top.md")]
+cases += [("-R", ["i\x1b", "5G0", "]l", "]l"], O + "two.md"), ("-R", ["i\x1b", "5G0", T], O + "one.md"), ("-R", ["i\x1b", "5G0fa", T], O + "two.md"), ("-R", ["i\x1b", "5G$", T], O + "item.md"), ("-R", ["i\x1b", "5G$", S], O + "two.md"), ("-R", ["i\x1b", "5G$", T, S], O + "two.md"), ("-R", ["i\x1b", "5G0", S], O + "top.md")]
 with multiprocessing.get_context("fork").Pool(6) as pool:
     wrong = [w for w in pool.starmap(play, [(n, *c) for n, c in enumerate(cases)]) if w]
 print(*wrong, sep="\n", end="\n" if wrong else "")

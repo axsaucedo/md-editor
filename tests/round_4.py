@@ -1,20 +1,13 @@
 #!/usr/bin/env python3
 """The owner's three comments of the fourth round: the way back from a link, links that can be reached with words that
 are not written yet, and items of a list that are still empty."""
-import subprocess, sys
-from pane import Pane, here
+import subprocess
+from pane import Pane, check, done, here
 
 work = here / "tmp/round-4"
 work.mkdir(parents=True, exist_ok=True)
 page, other, third = work / "page.md", work / "other.md", work / "third.md"
-bad = 0
 ESC, TAB, O, I, BACK = "\x1b", "\t", "\x0f", "\x1b[105;5u", "\x7f"
-
-def check(what, ok, *more):
-    global bad
-    if not ok:
-        bad += 1
-        print(what + ":", *more)
 
 def fresh():
     for f in work.iterdir():
@@ -183,5 +176,4 @@ p.type("inew" + ESC)
 p.type(":w\r")
 check("and one can type there", f.read_text() == "- one\n- \n- new\n- last\n", f.read_text())
 p.kill()
-print("round 4:", "all good" if not bad else f"{bad} bad")
-sys.exit(bool(bad))
+done("round 4")

@@ -5,7 +5,7 @@
 **What I leave out for that:** scrolling by pixels, selecting words inside a drawn diagram, other keys than Vim's, and settings. Code, diffs and entries of the board are only to read. And it is still a program of about 5000 lines with its own drawer, so it is simple to use and not small.
 
 ```sh
-make -C md-editor try-read
+make -C md-editor try-read PAGE=.github/adrs/001-markdown-editor/research/ph-view-and-the-editor.md
 ```
 
 It opens a copy of this page, so nothing you do there changes it. From there these links show what is new. Down and Up go from one to the next, Enter or a click opens it, Backspace comes back:

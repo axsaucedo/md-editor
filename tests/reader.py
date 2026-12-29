@@ -1,16 +1,9 @@
 # What the programs that open a page need of it: ph, its panel beside the phantom, and the board.
 import fcntl, os, pty, re, select, signal, struct, subprocess, termios, time
-from pane import Pane, here, left
+from pane import Pane, check, done, here, left
 
-program, f, notes, sent, bad = here / "target/release/md-editor", here / "tmp/reader.md", here / "tmp/reader.notes.txt", here / "tmp/reader.sent.txt", 0
+program, f, notes, sent = here / "target/release/md-editor", here / "tmp/reader.md", here / "tmp/reader.notes.txt", here / "tmp/reader.sent.txt"
 page = "# Title\n\none two\n\nthree [four](reader.md#title)\n\nfive\n\nsix\n"
-
-
-def check(name, good, *seen):
-    global bad
-    if not good:
-        bad += 1
-        print(f"{name}:", *map(repr, seen))
 
 
 def start(*args):
@@ -220,5 +213,7 @@ seen = printed(True, f)
 check("as pictures", b"f=100" in seen and b"\x1b_ph;" in seen and b"one two" not in seen, seen[:200])
 seen = printed(False, f)
 check("in colour", b"one two" in seen and b"f=100" not in seen and b"\x1b[1m" in seen, seen[:200])
-print("reader:", f"{bad} bad" if bad else "all good")
-raise SystemExit(bad > 0)
+f.write_text("a\x1b]0;made up\x07b\n")
+seen = printed(False, f)
+check("in colour without control characters", b"a]0;made upb" in seen and b"\x1b]0;" not in seen, seen[:200])
+done("reader")

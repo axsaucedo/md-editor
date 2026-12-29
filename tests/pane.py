@@ -7,9 +7,9 @@ program = os.environ.get("MD_EDITOR", here / "target/release/md-editor")  # anot
 own = here / "tmp/pane" / pathlib.Path(sys.argv[0]).stem
 shutil.rmtree(own, ignore_errors=True)
 (own / "bin").mkdir(parents=True)
-opened, state = own / "opened.txt", own / "state"
-# What a link opens outside is only written down, and words that are not saved are kept in our own folder.
-(own / "open.sh").write_text(f"#!/bin/sh\necho \"$1\" >> '{opened}'\n")
+opened, where, state = own / "opened.txt", own / "where.txt", own / "state"
+# What a link opens outside is only written down, with the folder that it is opened from, and words that are not saved are kept in our own folder.
+(own / "open.sh").write_text(f"#!/bin/sh\npwd > '{where}'\necho \"$1\" >> '{opened}'\n")
 (own / "open.sh").chmod(0o755)
 # The pictures of the pages lie here and not among those of the real ones.
 left = own / "T"
@@ -24,6 +24,20 @@ for name, does in (("pbcopy", "exit 1"), ("pbpaste", f"cat '{clip}'")):
     (own / "bin" / name).write_text(f"#!/bin/sh\n{does}\n")
     (own / "bin" / name).chmod(0o755)
 os.environ["PATH"] = f"{own / 'bin'}:{os.environ['PATH']}"
+
+
+wrong = []
+
+
+def check(what, good, *saw):
+    if not good:
+        wrong.append(what)
+        print(f"{what}:", *map(repr, saw))
+
+
+def done(name):
+    print(f"{name}: {len(wrong)} bad" if wrong else f"{name}: all good")
+    raise SystemExit(bool(wrong))
 
 
 class Pane:

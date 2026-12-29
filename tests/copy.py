@@ -1,20 +1,14 @@
 #!/usr/bin/env python3
 """What is selected while one reads is copied with y, each time and not only the first, as words without their marks, and the
 last row says so. In a terminal, and through ph to the terminal around it."""
-import shutil, sys
-from pane import Pane, clip, here
+import shutil
+from pane import Pane, check, clip, done, here
 
 d = here / "tmp/copy"
 shutil.rmtree(d, ignore_errors=True)
 d.mkdir(parents=True)
-page, bad = d / "page.md", 0
+page = d / "page.md"
 page.write_text("# A **big** title\n\none *two* three [four](a.md)\n\n- item `five`\n- six\n\n```sh\nls **x**\n```\n")
-
-def check(what, ok, *more):
-    global bad
-    if not ok:
-        bad += 1
-        print(what + ":", *more)
 
 drag = "\x1b[<0;112;{y}M\x1b[<32;300;{y}M\x1b[<32;1500;{y}M\x1b[<0;1500;{y}m"
 ways = {"V and y": ("jV", "one two three four"), "v and y": ("jv$", "one two three four"), "Vj and y": ("jjVj", "item five\nsix"), "V in a title": ("V", "A big title"), "yy": ("j", "one two three four"), "two paragraphs": ("Vj", "A big title\n\none two three four"), "all of it": ("VG", "A big title\n\none two three four\n\nitem five\nsix\n\nls **x**"), "in code nothing is a mark": ("GV", "ls **x**"), "yy in code": ("G", "ls **x**")}
@@ -46,5 +40,14 @@ for how in ("-M", "-R"):
     p.type("yfZ", 0.6)
     check(f"{how} what fails copies nothing", clip.read_text() == "from elsewhere" and "copied" not in p.foot(), repr(clip.read_text()), p.foot())
     p.kill()
-print("copy:", "all good" if not bad else f"{bad} bad")
-sys.exit(bool(bad))
+odd = d / "odd.md"
+odd.write_text("# Title\n\n```sh\nls \x1b[31mx\ry\n```\n")
+p = Pane("-R", odd, "--notes", d / "n.txt")
+clip.write_text("from elsewhere")
+p.type("GV", 0.2)
+p.type("y", 0.1)
+p.until(lambda f: "copied" in f, 3)
+now = clip.read_bytes()
+check("control characters are not copied", b"[31mx" in now and b"\x1b" not in now and b"\r" not in now, now)
+p.kill()
+done("copy")

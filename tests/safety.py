@@ -1,22 +1,15 @@
 # Nothing is lost and nothing is changed that nobody changed. The program is killed while one types and while it
 # saves, others write the same file, and files that are odd stay as they are.
 #   python3 tests/safety.py [HOW MANY KILLS]
-import os, random, shutil, subprocess, sys, time
-from pane import Pane, here, state
+import os, random, shutil, subprocess, sys
+from pane import Pane, check, done, here, program, state
 
 kills = int(sys.argv[1]) if len(sys.argv) > 1 else 15
 box = here / "tmp/safety"
 shutil.rmtree(box, ignore_errors=True)
 shutil.rmtree(state, ignore_errors=True)
 box.mkdir(parents=True)
-f, bad = box / "page.md", 0
-
-
-def check(name, good, *more):
-    global bad
-    if not good:
-        bad += 1
-        print("BAD", name, *more)
+f = box / "page.md"
 
 
 def kept():
@@ -30,6 +23,7 @@ p = Pane(f)
 p.type("Ohello there\x1b")
 p.kill(9)
 check("the file was not touched", f.read_text() == "one\n\ntwo\n")
+check("what is kept is for its owner only", (state / "md-editor").stat().st_mode & 0o777 == 0o700, oct((state / "md-editor").stat().st_mode))
 p = Pane(f)
 check("it asks", "never saved" in p.foot(), p.foot())
 p.type("x")
@@ -92,10 +86,18 @@ shutil.rmtree(state, ignore_errors=True)
 f.write_text("one two\n\nthree\n")
 p = Pane(f)
 p.type("G")
-f.write_text("new\n\none two\n\nthree\n")
+# In one step, as programs save. Written in place the file is empty for a moment, and if the editor reads it then, the x below
+# falls on an empty page.
+def others(text):
+    new = f.with_suffix(".others")
+    new.write_text(text)
+    new.replace(f)
+
+
+others("new\n\none two\n\nthree\n")
 check("it is taken when nothing is open", "somebody else" in p.until(lambda foot: "somebody else" in foot), p.foot())
 p.type("ggx")
-f.write_text("theirs\n")
+others("theirs\n")
 check("it says so when something is", "somebody else" in p.until(lambda foot: "somebody else" in foot), p.foot())
 p.type(":w\r")
 check(":w does not write over it", f.read_text() == "theirs\n")
@@ -158,11 +160,45 @@ save(inner / "a.md")
 inner.chmod(0o755)
 check("a folder that may not be written", (inner / "a.md").read_text() == "new\n", (inner / "a.md").read_text())
 
+# A notes file beside the page that is a link, is no text or never ends: it stays as it is, and the comment stays in its box.
+f.write_text("one\n")
+aside, odd_bytes = box / "page.notes.txt", b"\xff\xfe no text\n"
+for name, at in (("a link", box / "else.txt"), ("no text", aside)):
+    at.write_bytes(odd_bytes)
+    if at != aside:
+        aside.symlink_to(at)
+    p = Pane(f)
+    p.type("\r")
+    p.type("hey")
+    foot = p.type("\r")
+    check(f"notes that are {name} are not written over", at.read_bytes() == odd_bytes, at.read_bytes())
+    check(f"and it says so: {name}", "cannot keep" in foot, foot)
+    p.close()
+    check(f"nor when the page is closed: {name}", at.read_bytes() == odd_bytes, at.read_bytes())
+    aside.unlink()
+os.mkfifo(aside)
+try:
+    subprocess.run([program, "-R", f, "--keys", "j"], capture_output=True, timeout=20)
+except subprocess.TimeoutExpired:
+    check("notes that never end are not read", False)
+aside.unlink()
+
 p = Pane("+3", f)
 f.write_text("a\n\nb\n\nc\n")
 p.close()
+# What a page leads to and never ends is not read.
+for name, page in (("a page that is a device", box / "device.md"), ("a picture that never ends", box / "picture.md")):
+    if "picture" in name:
+        os.mkfifo(box / "pipe.png")
+        page.write_text("one\n\n![a](pipe.png)\n")
+    else:
+        page.symlink_to("/dev/null")
+    try:
+        ran = subprocess.run([program, "-R", page, "--keys", "j"], capture_output=True, text=True, timeout=20)
+        check(f"{name} is not read", "picture" in name or ran.returncode and "device" in ran.stderr, ran)
+    except subprocess.TimeoutExpired:
+        check(f"{name} is not read", False)
 p = Pane("+3", f)
 check("begins at a line", "3/5" in p.foot(), p.foot())
 p.close()
-print("safety: all good" if not bad else f"safety: {bad} bad")
-sys.exit(bad > 0)
+done("safety")

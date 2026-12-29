@@ -58,6 +58,8 @@ pub fn text(doc: &str, code: Option<&str>) {
     let mut lines = code.map(|l| Lines::new(l, lead()[0]));
     let mut out = std::io::stdout().lock();
     for l in doc.lines() {
+        // What stands in a page never reaches the terminal as a command.
+        let l = &l.chars().filter(|c| !c.is_control() || *c == '\t').collect::<String>();
         let fence = l.trim_start().strip_prefix("```").filter(|_| code.is_none());
         let line = match (&mut lines, fence) {
             (now, Some(language)) => {

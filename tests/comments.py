@@ -69,7 +69,30 @@ for k in "D C s S r R p P X o O ~ < > = c".split():
 check("Escape once asks", "j<CR>one<Esc>", ["3: (unfinished) one"])
 check("and any other key goes on", "j<CR>one<Esc> two<CR>", ["3: one two"])
 check("twice deletes", "j<CR>one<Esc><Esc>", [])
-check("twice deletes one that was there", "j<CR>one<CR>k<CR> two<Esc><Esc>", [])
+check("twice leaves one that was there as it was", "j<CR>one<CR>k<CR> two<Esc><Esc>", ["3: one"])
+check("also if all of its words were taken away and others typed", "j<CR>one<CR>k<CR><C-u>two<Esc><Esc>", ["3: one"])
+check("and one goes on with it", "j<CR>one<CR>k<CR> two<Esc><Esc><CR> three<CR>", ["3: one three"])
+check("dd deletes it still", "j<CR>one<CR>k<CR> two<Esc><Esc>dd", [])
+# A change that is cut off, as by a closed pane, keeps the finished words in the file until one says what becomes of it.
+cut = after("j<CR>one<CR>k<CR> two<Esc>")[2]
+check("a change cut off", "j<CR>one<CR>k<CR> two<Esc>", ["3: (unfinished) one two"])
+if "(in place of) one\n" not in cut:
+    bad += 1
+    print("the finished words are in no file any more:", repr(cut))
+check("opened again, twice brings the old one back", "jj<CR><Esc><Esc>", ["3: one"], old=cut)
+check("also if one goes on typing", "jj<CR> three<Esc><Esc>", ["3: one"], old=cut)
+check("and Enter finishes the change", "jj<CR><CR>", ["3: one two"], old=cut)
+check("cut off twice", "jj<CR> three<Esc>", ["3: (unfinished) one two three"], old=cut)
+for keys, stays in (("jj<CR> three<Esc>", True), ("jj<CR><Esc>", True), ("jj<CR><CR>", False), ("jj<CR><Esc><Esc>", False)):
+    now = after(keys, old=cut)[2]
+    if ("(in place of) one\n" in now) != stays or now.count("in place of") > 1:
+        bad += 1
+        print(f"{keys}: the finished words are {'not ' if stays else ''}there still:", repr(now))
+new = after("j<CR>one<Esc>")[2]
+check("a new one cut off is still that after a look at it", "jj<CR><Esc>", ["3: (unfinished) one"], old=new)
+if "in place of" in new:
+    bad += 1
+    print("a new one is in the place of nothing:", repr(new))
 check("Escape without a change leaves it", "j<CR>one<CR>k<CR><Esc>", ["3: one"])
 check("one that was cut off goes on", "j<CR>one<CR>k<CR> two", ["3: (unfinished) one two"])
 check("and is one", "ggjj<CR>!<CR>", ["3: one!"], old="comments.md:3: (unfinished) one\n    > One two three. Four five six.\n")

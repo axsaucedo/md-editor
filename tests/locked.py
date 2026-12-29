@@ -60,7 +60,10 @@ for n in range(runs * 2):
         typed += re.sub("N", lambda m: f"n{next(count)}.", re.sub("^0(?=.)", "<Esc><Esc>", r.choice(edits if edited and r.random() < 0.3 else moves)))
     p = subprocess.run([here / "target/release/md-editor", "-R", f, "--notes", notes, "--keys", typed, "--out", here / "tmp/locked.out", "--size", f"{r.choice([60, 100, 140])}x30"], capture_output=True, text=True, timeout=120)
     text = notes.read_text() if notes.exists() else ""
-    twice = [w for w in set(re.findall(r"n\d{4}\.", text)) if text.count(w) > 1]
+    # Below a change that was cut off stand the words it would take the place of, once, and they are no second comment.
+    alone = re.sub(r"(?m)^    \(in place of\) .*\n(?:    (?!> ).*\n)*", "", text)
+    twice = [w for w in set(re.findall(r"n\d{4}\.", alone)) if alone.count(w) > 1]
+    twice += ["two old ones in one"] if any(c.count("(in place of) ") > 1 or "(in place of) " in c and "(unfinished) " not in c for c in re.split(r"(?m)^(?=\S)", text)) else []
     whole = {q.read_bytes() for q in [page, *here.rglob("*.md")] if "tmp" not in q.parts and "target" not in q.parts}
     if p.returncode or twice or not edited and ((here / "tmp/locked.out").read_bytes() not in whole or f.read_bytes() != page.read_bytes()) or "hidden 0 times, beside its place 0 times" not in p.stdout:
         worse += 1
