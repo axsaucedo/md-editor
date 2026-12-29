@@ -260,8 +260,27 @@ impl App {
     }
 
     fn lay(&mut self, text: &str) {
+        // Two screens more than one sees, so that no step goes beyond it. Once all is there it stays so.
+        let screen = self.shown() as f64 * self.size.cell.1 as f64;
+        let all = self.page.whole && self.page.need.0 == f64::MAX;
+        self.page.need = if all { (f64::MAX, 0.0) } else { (self.top as f64 * self.size.cell.1 as f64 + 3.0 * screen, 2.0 * screen) };
         let eye = Eye { cursor: self.cursor(), insert: self.insert(), reads: self.locked, shut: self.shut(text) };
         self.page.show(text, eye, &self.said(text));
+        if self.page.whole {
+            self.page.need.0 = f64::MAX;
+        }
+    }
+
+    /// The rest of a long page, all of it or for so many milliseconds. Says whether something is left.
+    pub fn rest(&mut self, ms: Option<u64>) -> bool {
+        if !self.page.whole && self.page.row_count() > 0 {
+            let far = Duration::from_secs(1000);
+            self.page.time = Some(Instant::now() + ms.map_or(far, Duration::from_millis));
+            let text = self.text();
+            self.lay(&text);
+            self.page.time = None;
+        }
+        !self.page.whole
     }
 
     /// Whether the front matter stays hidden also with the cursor in it: while one only reads, and on a page that has nothing
@@ -327,6 +346,9 @@ impl App {
         // Where the cursor may be only the page knows, so one that is new is laid out first.
         let new = self.page.row_count() == 0;
         if new {
+            self.lay(&text);
+        }
+        if !self.page.has(self.cursor()) {
             self.lay(&text);
         }
         let was = self.cursor();
@@ -865,6 +887,7 @@ impl App {
 
     /// With nothing to do: look whether somebody else has written the page or its comments. Says if so.
     pub fn idle(&mut self) -> bool {
+        self.rest(Some(20));
         // While a comment is typed the page goes on, once there is a word of it.
         if self.left.is_some() || self.ask.is_some() && self.comments.drafted().is_none() {
             return false;
@@ -1525,6 +1548,11 @@ impl App {
     }
 
     pub fn key(&mut self, k: &str) {
+        // What goes no further than a screen, or is typed, needs only what is there. All else may lead anywhere.
+        let near = self.ask.is_some() || self.insert() || self.ed.unfinished_command().is_empty() && matches!(k, "j" | "k" | "h" | "l" | "w" | "b" | "e" | "0" | "$" | "\r" | "\x1b" | "i" | "a" | "V" | "v" | "J" | "K" | "\x04" | "\x15" | "\x05" | "\x19" | "\x1b[A" | "\x1b[B" | "\t");
+        if !near {
+            self.rest(None);
+        }
         let was = (self.chosen, self.cursor());
         let linkward = std::mem::take(&mut self.at_link);
         let page = self.disk.path.clone();

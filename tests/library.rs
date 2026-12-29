@@ -201,3 +201,64 @@ fn a_key_on_a_long_page_takes_no_longer_than_a_frame() {
     }
     assert!(slow.is_empty(), "too slow, in ms: {slow:?}");
 }
+
+/// Only what one sees is laid out when a page opens, and the rest when there is time. Nobody can tell: the same keys lead to
+/// the same place and the same screen as on a page that had that time.
+#[test]
+fn a_page_that_is_not_finished_answers_as_one_that_is() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/library-open");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut text = "---\ntitle: x\n---\n# Long\n\n".to_string();
+    for i in 0..600 {
+        text += &match i % 11 {
+            0 => format!("## Part {i}\n\n"),
+            3 => format!("| A | B |\n|---|---|\n| {i} | [in it](t{i}.md) |\n| more | words |\n\n"),
+            5 => format!("- point {i} with `code`\n- another\n  - inner\n\n"),
+            7 => "```sh\nmake build\necho two\n```\n\n<!-- hidden -->\n\n".into(),
+            _ => format!("Paragraph {i} has a few words and [a link](a{i}.md), and it goes on until it fills more than one row of the page, as they do.\n\n"),
+        };
+    }
+    std::fs::write(dir.join("one.md"), &text).unwrap();
+    let notes = "one.md:7: near\n    > Paragraph 1 has a few words\none.md:1901: far\n    > Paragraph 595 has a few words\n";
+    let open = |n: usize, line: usize| {
+        let notes_file = dir.join(format!("{n}/notes.txt"));
+        std::fs::create_dir_all(dir.join(n.to_string())).unwrap();
+        std::fs::write(&notes_file, notes).unwrap();
+        Reader::open(dir.join("one.md"), Some(notes_file), line, Size { cols: 90, rows: 30, cell: (16, 33) }, With::default()).unwrap()
+    };
+    let keys = ["j", "k", "J", "\x04", "\x15", "\x05", "\x05", "G", "gg", "\t", "\x1b[Z", "]c", "[c", "/Paragraph 5\r", "n", "N", "50j", "30\x04", "w", "b", "V", "\x1b", "}", "{", "L", "H", "M", "zt", "zb", "300G", "*", "WHEEL", "WHEEL", "WHEEL", "CLICK", "ZOOM", "\rwords\r"];
+    let mut at = 7usize;
+    for run in 0..60 {
+        let line = [1, 1, 400, 1700][run % 4];
+        let (mut quick, mut slow) = (open(0, line), open(1, line));
+        let mut done = vec![];
+        for _ in 0..12 {
+            at = (at * 1103 + 12345) % 1_000_003;
+            let k = keys[at / 7 % keys.len()];
+            done.push(k);
+            (0..15).for_each(|_| _ = slow.idle());
+            for r in [&mut quick, &mut slow] {
+                match k {
+                    "WHEEL" => (0..9).for_each(|_| r.mouse(65, 300.0, 300.0, true)),
+                    "CLICK" => [true, false].into_iter().for_each(|p| r.mouse(0, 300.0, 500.0, p)),
+                    "ZOOM" => r.resize(Size { cols: 80, rows: 26, cell: (18, 37) }),
+                    k if k.starts_with('\x1b') => _ = r.key(k),
+                    k => k.chars().for_each(|c| _ = r.key(&c.to_string())),
+                }
+            }
+            assert_eq!((quick.line(), words(&quick)), (slow.line(), words(&slow)), "line {line}, {done:?}");
+            assert!((0..quick.rows()).all(|y| quick.sign(y, 1) == slow.sign(y, 1)), "another screen: line {line}, {done:?}");
+        }
+    }
+    // And it is quick, however long the page is.
+    std::fs::write(dir.join("long.md"), text.repeat(5)).unwrap();
+    let best = (0..5).map(|_| {
+        let t = std::time::Instant::now();
+        let r = Reader::open(dir.join("long.md"), None, 1, Size { cols: 90, rows: 30, cell: (16, 33) }, With::default()).unwrap();
+        (0..r.rows()).for_each(|y| drop(std::hint::black_box(r.picture(y, 1))));
+        t.elapsed().as_millis()
+    }).min().unwrap();
+    println!("{} lines open in {best} ms", text.lines().count() * 5);
+    assert!(best < 150, "{best} ms to open a long page");
+}
