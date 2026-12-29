@@ -28,7 +28,7 @@ def kept():
 f.write_text("one\n\ntwo\n")
 p = Pane(f)
 p.type("Ohello there\x1b")
-p.kill()
+p.kill(9)
 check("the file was not touched", f.read_text() == "one\n\ntwo\n")
 p = Pane(f)
 check("it asks", "never saved" in p.foot(), p.foot())
@@ -77,7 +77,7 @@ for n in range(kills):
     p = Pane(f)
     os.write(p.fd, b"".join(b"Oa%d\x1b:w\r" % i for i in range(20)))
     p.pump(r.random() * 0.5)
-    p.kill()
+    p.kill(9)
     now, whole = f.read_text(), [long]
     for i in range(20):
         whole.append(f"a{i}\n" + whole[-1])

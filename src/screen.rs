@@ -20,8 +20,17 @@ struct Screen {
     /// The pictures that are in the terminal: which strip, what it shows, its number.
     strips: HashMap<i64, (u64, u32)>,
     next: u32,
-    tmp: PathBuf,
+    tmp: Folder,
     old: Vec<(Instant, PathBuf)>,
+}
+
+/// Where the pictures lie for the terminal, some MB each. It goes with the one that holds it, so also if we fall over.
+struct Folder(PathBuf);
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 impl Screen {
@@ -38,7 +47,7 @@ impl Screen {
             }
             let id = self.next;
             self.next += 1;
-            let file = self.tmp.join(format!("{id}.rgba"));
+            let file = self.tmp.0.join(format!("{id}.rgba"));
             let _ = std::fs::write(&file, straight(a.page.strip(top, high, &over)));
             s += &format!("\x1b_Ga=T,U=1,t=f,f=32,s={wide},v={high},i={id},c={},r={ROWS},q=2;{}\x1b\\", a.size.cols, term::b64(file.to_string_lossy().as_bytes()));
             if let Some((_, was)) = self.strips.insert(n, (sign, id)) {
@@ -78,7 +87,7 @@ impl Screen {
 
     fn forget(&mut self, id: u32, after: &mut String) {
         *after += &term::delete(id);
-        self.old.push((Instant::now(), self.tmp.join(format!("{id}.rgba"))));
+        self.old.push((Instant::now(), self.tmp.0.join(format!("{id}.rgba"))));
     }
 }
 
@@ -93,12 +102,13 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
     if !shows {
         return Err("this terminal shows no pictures. Try it in Ghostty, or in ph inside Ghostty.".into());
     }
-    for s in [libc::SIGWINCH, libc::SIGHUP, libc::SIGTERM] {
+    for s in [libc::SIGWINCH, libc::SIGHUP, libc::SIGTERM, libc::SIGINT, libc::SIGQUIT] {
         // SAFETY: the handler only sets a flag.
         unsafe { libc::signal(s, on_signal as *const () as libc::sighandler_t) };
     }
     let tmp = std::env::temp_dir().join(format!("md-editor-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let tmp = Folder(tmp);
     tty.write(OURS);
     // If it falls over, what it says is to be read on the screen as it was before.
     let say = std::panic::take_hook();
@@ -168,7 +178,6 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
         s.forget(id, &mut after);
     }
     s.tty.write(&(after + BACK));
-    let _ = std::fs::remove_dir_all(&s.tmp);
     // Whoever started it can tell that nobody closed the page.
     if a.quit { Ok(a.ended) } else { Err("ended from outside, and what was typed is kept".into()) }
 }
