@@ -223,7 +223,9 @@ impl Guard {
 
     /// What a program that no longer runs has left of this page, the newest first.
     pub fn left(&self, page: &Path) -> Option<Left> {
-        let page = std::path::absolute(page).unwrap_or(page.into()).display().to_string();
+        // By a link it is the same page.
+        let real = |p: &Path| fs::canonicalize(p).or_else(|_| std::path::absolute(p)).unwrap_or(p.into());
+        let page = real(page);
         let mut all: Vec<(SystemTime, PathBuf, String)> = vec![];
         for e in fs::read_dir(&self.dir).ok()?.flatten() {
             let file = e.path();
@@ -233,7 +235,7 @@ impl Guard {
             let runs = File::open(file.with_extension("lock")).is_ok_and(|l| l.try_lock().is_err());
             let Ok(all_of_it) = fs::read_to_string(&file) else { continue };
             if let Some((name, text)) = all_of_it.split_once('\n')
-                && name == page
+                && real(Path::new(name)) == page
                 && !runs
                 && let Ok(at) = e.metadata().and_then(|m| m.modified())
             {
