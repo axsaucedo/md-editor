@@ -59,7 +59,7 @@ try: build
 	@n=$(TRY)$(basename $(abspath $(PAGE))).notes.txt; [ -f $$n ] && echo "Your comments are $$n" || echo "You left no comments on it"
 
 try-read:
-	@$(MAKE) --no-print-directory -f $(HERE)/Makefile try HOW=-R PAGE=$(if $(filter file,$(origin PAGE)),$(HERE)/.github/adrs/001-markdown-editor/research/ph-view-and-the-editor.md,$(PAGE))
+	@$(MAKE) --no-print-directory -f $(HERE)/Makefile try HOW=-R PAGE=$(PAGE)
 
 # Beside each other, since most of their time is waiting for a terminal.
 TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 round_5 modes words links copy whole front hidden down run_a_block closes tables safety random_keys round_trip

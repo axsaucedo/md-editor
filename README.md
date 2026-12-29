@@ -12,7 +12,7 @@ make try-read             # the same, opened to read and comment
 make install              # put md-editor into ~/.local/bin, then: md-editor notes.md
 ```
 
-It runs in Ghostty and in ph inside Ghostty, on a Mac, because real type needs a terminal that shows pictures. kitty should work and nobody has tried it. You need [Rust](https://rustup.rs) and `git`.
+It runs in Ghostty on a Mac, because real type needs a terminal that shows pictures, and there also inside [ph](https://github.com/axsaucedo/phactory), a program for many agent sessions in one terminal. kitty should work and nobody has tried it. It is built with Rust from what is on this Mac already, and downloads nothing.
 
 ## Keys
 
@@ -35,13 +35,13 @@ Vim's keys, from our own engine [rustvim](https://github.com/axsaucedo/rustvim).
 | Tab while typing in a list | one step in, Shift+Tab one step out |
 | while typing in a table | Tab or `\|` goes to the next cell, Shift+Tab to the one before, Enter makes a new row, and Enter in an empty last row ends the table |
 | `o` `O` `D` `C` in a table | a new row under or over this one, and delete or change to the end of the cell |
-| Mouse | click on a link, a comment or the box of a task, drag to select, two clicks for a word, three for a line |
+| Mouse | click on a link, a comment or the box of a task, drag to select, two clicks for a word, three for a line. While you read, two clicks comment on the line |
 
 A list, a quote or a block of code goes on by itself when you press Enter or `o`, and an empty item ends it.
 
 ## Reading
 
-The last row has the colours of the mode: the three of ph, purple, blue and red, while you read, purple in normal mode, gold to orange while you type, orange to pink in a comment, and blue while you select.
+The last row has the colours of the mode: purple, blue and red while you read, purple in normal mode, gold to orange while you type, orange to pink in a comment, and blue while you select.
 
 `md-editor -R notes.md` opens a page to read and comment, and with `-M` no key changes it: there one `q` closes, whatever stood before it. `j` and `k` go from paragraph to paragraph, and the view goes along when that comes within a third of its edge, Tab from link to link, two clicks on a line comment on it, and `q` closes. All of Vim's keys work from here: what goes sideways or changes something, such as `w` or `dd`, takes you to normal mode, and `i`, `a` or `o` to typing. Escape goes one step back, from typing to normal mode and from there to reading. The marks of Markdown show only while you type. A picture or a diagram has its source above it then, and that stays open for visual mode until you leave it. What is not saved stays, and `:w` saves from everywhere. With `-M` in place of `-R` no key changes the page: `dd` deletes a comment and nothing else, and `--edit "ph edit notes.md"` is what the bottom row then says to who tries. With `--run COMMAND` an `r` on a block for a shell hands that block to the command, which shows it and runs it. It has to be in view from its first line to its last, without characters that cannot be seen, and unchanged by others just before. A table or diagram that is wider than the page moves with the left and right arrow keys while you read, or with two fingers. What you drag over or copy with `y` while you read is in the clipboard, as words without their marks, and the last row says so.
 

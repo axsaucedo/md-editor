@@ -1530,6 +1530,8 @@ impl App {
         let seeks = matches!(k, "n" | "N") || k == "\r" && self.ed.command_line().is_some_and(|c| c.starts_with(['/', '?']));
         self.stay_in_cell();
         self.press_key(k, linkward);
+        // The first half of ]l leaves the link chosen, or the second half would begin at the first one again.
+        self.at_link |= linkward && matches!(&*self.ed.unfinished_command(), "]" | "[");
         self.stay_in_cell();
         if seeks && (self.locked || self.fixed) {
             self.past_unseen(k, was.1);
