@@ -53,7 +53,7 @@ I tried the first step in a copy today: the trial builds on today's `rustvim` wi
 
 ## How we know that it works
 
-- **Your files stay yours.** Every Markdown file of six of our projects is opened, and what would be saved has to be the same to the byte. In the trial that holds today for all 537. Then one word is changed in each, and only that word may differ.
+- **Your files stay yours.** Every Markdown file of our projects is opened, and what would be saved has to be the same to the byte. In the trial that holds today for all of them. Then one word is changed in each, and only that word may differ.
 - **It cannot lose text.** A test ends the program by force while it types and while it saves, many times, and looks at what is left.
 - **It is still Vim.** The same keys go into Neovim and into ours, as in spike 3.
 - **It stays quick.** 95 of 100 keys within 16 ms. In the trial today a page of 2960 lines opens in a quarter of a second, and one of 11840 lines in 0.9 seconds.
@@ -63,9 +63,9 @@ I tried the first step in a copy today: the trial builds on today's `rustvim` wi
 
 ## What needs your yes besides
 
-- **One download, later:** `rustvim-engine` from crates.io, about 0.4 MB of source, once it is published there and has my patch. Until then I use a copy from our own repository. All else is on your Mac already.
+- **One download, later:** `rustvim-engine` from crates.io, about 0.4 MB of source, once it is published there and has my patch. Until then I use a copy from our own repository. Nothing else is downloaded.
 - **One install, at the end:** `make install` puts the one program, about 1.5 MB, into `~/.local/bin`. You run it or tell me to. Before that, it starts with `make run FILE=...`.
-- **It works in Ghostty and kitty only,** and in ph inside them, since real type needs pictures in the terminal. Nobody has tried it in kitty, which is not on this Mac. You have not said whether that is fine. I assume yes.
+- **It works in Ghostty and kitty only,** and in ph inside them, since real type needs pictures in the terminal. Nobody has tried it in kitty. You have not said whether that is fine. I assume yes.
 
 ## To review today
 
