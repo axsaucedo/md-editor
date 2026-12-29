@@ -1,18 +1,12 @@
 """Front matter, the lines between --- at the top of a page: unseen while one reads, and text when the cursor goes into it to edit."""
-import pathlib, subprocess, sys
+import subprocess
+from pane import check, done, here, program
 
-root = pathlib.Path(__file__).resolve().parents[1]
-program, tmp = root / "target/release/md-editor", root / "tmp/front"
+tmp = here / "tmp/front"
 tmp.mkdir(parents=True, exist_ok=True)
-page, plain, notes, bad = tmp / "page.md", tmp / "plain.md", tmp / "notes.txt", 0
+page, plain, notes = tmp / "page.md", tmp / "plain.md", tmp / "notes.txt"
 FRONT = '---\ntitle: "Tides"\ntags:\n  - sea\nupdated: 2026-12-01\n---\n'
 REST = "High water. [there](x.md)\n\n| Day | Time |\n|---|---|\n| Monday | 06:10 |\n\nThe end.\n"
-
-def check(what, good, *saw):
-    global bad
-    if not good:
-        bad += 1
-        print(f"{what}: {' '.join(str(s) for s in saw)}")
 
 def run(file, how, keys, shot=None):
     """The line, the height of the page and the mode after each key."""
@@ -93,5 +87,4 @@ for text, last in ((FRONT + "\n", 8), (FRONT, 7), (FRONT.rstrip("\n"), 7)):
     page.write_text(text)
     check("and k shows it to edit", run(page, [], "kk")[0][-1][1] > 150, run(page, [], "kk")[0])
 
-print("front:", f"{bad} bad" if bad else "all good")
-sys.exit(bad > 0)
+done("front")

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """While one reads, V takes a whole paragraph or a whole point of a list, also if it is written in several lines, and so does
 a comment on it. Tab finds the link where one is, with something selected too, and Enter comments if Tab has not chosen one."""
-import subprocess, sys
-from pane import here, program
+import subprocess
+from pane import check, done, here, program
 
 d = here / "tmp/whole"
 d.mkdir(parents=True, exist_ok=True)
-f, notes, bad = d / "l.md", d / "n.txt", 0
+f, notes = d / "l.md", d / "n.txt"
 first = "First point has a first line that goes on in a second line and a third one with link and a fourth."
 second = "Second point " + "is long and wraps " * 12 + "there."
 text = f"""# T
@@ -41,12 +41,6 @@ def play(how, keys):
     last = [l for l in out if l.startswith("=")][-1].split("\t")
     said = [l[6:] for l in notes.read_text().splitlines() if l.startswith("    > ")] if notes.exists() else []
     return said, last[1], int(last[2].split()[0]), f.read_text() == text
-
-def check(what, ok, *more):
-    global bad
-    if not ok:
-        bad += 1
-        print(what + ":", *more)
 
 for how in ("-M", "-R"):
     for keys, want in {"/First<CR>V": [first], "/third one<CR>V": [first], "/First<CR>": [first], "/goes on in<CR>": [first], "/Second point<CR>V": [second], "/inner<CR>V": ["inner one goes on"], "/of the<CR>V": ["top of the page and more."],
@@ -83,5 +77,4 @@ for cols in (52, 90, 160):
 
 # In normal mode V is Vim's: a line of the file.
 check("in normal mode V takes a line", play("-R", "/First<CR>i<Esc>V<CR>why<CR>")[0] == ["First point has a first line"], play("-R", "/First<CR>i<Esc>V<CR>why<CR>")[0])
-print("whole:", "all good" if not bad else f"{bad} bad")
-sys.exit(bool(bad))
+done("whole")

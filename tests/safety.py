@@ -1,22 +1,15 @@
 # Nothing is lost and nothing is changed that nobody changed. The program is killed while one types and while it
 # saves, others write the same file, and files that are odd stay as they are.
 #   python3 tests/safety.py [HOW MANY KILLS]
-import os, random, shutil, subprocess, sys, time
-from pane import Pane, here, state
+import os, random, shutil, subprocess, sys
+from pane import Pane, check, done, here, state
 
 kills = int(sys.argv[1]) if len(sys.argv) > 1 else 15
 box = here / "tmp/safety"
 shutil.rmtree(box, ignore_errors=True)
 shutil.rmtree(state, ignore_errors=True)
 box.mkdir(parents=True)
-f, bad = box / "page.md", 0
-
-
-def check(name, good, *more):
-    global bad
-    if not good:
-        bad += 1
-        print("BAD", name, *more)
+f = box / "page.md"
 
 
 def kept():
@@ -164,5 +157,4 @@ p.close()
 p = Pane("+3", f)
 check("begins at a line", "3/5" in p.foot(), p.foot())
 p.close()
-print("safety: all good" if not bad else f"safety: {bad} bad")
-sys.exit(bad > 0)
+done("safety")

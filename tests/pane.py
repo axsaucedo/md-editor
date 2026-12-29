@@ -26,6 +26,20 @@ for name, does in (("pbcopy", "exit 1"), ("pbpaste", f"cat '{clip}'")):
 os.environ["PATH"] = f"{own / 'bin'}:{os.environ['PATH']}"
 
 
+wrong = []
+
+
+def check(what, good, *saw):
+    if not good:
+        wrong.append(what)
+        print(f"{what}:", *map(repr, saw))
+
+
+def done(name):
+    print(f"{name}: {len(wrong)} bad" if wrong else f"{name}: all good")
+    raise SystemExit(bool(wrong))
+
+
 class Pane:
     def __init__(self, *args, early="", rows=24, cols=100):
         self.seen, self.pid, self.cell = b"", None, (33, 16)
