@@ -734,6 +734,8 @@ pub struct Over {
     pub cursor: Option<(Rect, bool)>,
     /// Around the link that Enter opens.
     pub frames: Vec<Rect>,
+    /// From where to where a row goes that has gone out at the top but for what is below its letters.
+    pub past: Vec<(f64, f64)>,
 }
 
 impl Page {
@@ -1653,10 +1655,24 @@ impl Page {
 
     // ---- drawing ----
 
+    /// The rows of which a view that begins at top shows no more than the feet of the letters and the lines under them. The
+    /// view goes by rows of the terminal, on which those of the page do not lie. With the last row of a part goes all of it, as the
+    /// line under a title and the edge of a table.
+    pub fn past(&self, top: f64) -> Vec<(f64, f64)> {
+        let cut = self.placed.iter().filter(|p| !p.laid.drawn && p.y < top && p.y + p.laid.height > top);
+        cut.flat_map(|p| p.laid.rows.iter().enumerate().filter_map(move |(i, r)| {
+            let base = r.pieces.iter().map(|q| q.base).reduce(f64::max)?;
+            let last = p.laid.rows[i + 1..].iter().all(|r| r.pieces.is_empty());
+            let end = if last { p.laid.boxes.iter().map(|b| b.1.y).filter(|y| *y > r.y).fold(p.laid.height, f64::min) } else { r.y + r.h };
+            (p.y + base - 0.25 * (base - r.y) < top && p.y + end > top).then_some((p.y + if last { 0.0 } else { r.y }, p.y + end))
+        })).collect()
+    }
+
     /// What a strip shows, as a number: the same number is the same picture.
     pub fn sign(&self, top: f64, high: f64, over: &Over) -> u64 {
-        let Over { band, picked, found, notes, cursor, frames, .. } = over;
+        let Over { band, picked, found, notes, cursor, frames, past } = over;
         let mut h = DefaultHasher::new();
+        past.iter().filter(|p| p.0 < top + high && p.1 > top).for_each(|p| [p.0 - top, p.1 - top].map(f64::to_bits).hash(&mut h));
         band.filter(|r| r.y < top + high && r.y + r.h > top).map(|r| [r.y - top, r.h].map(f64::to_bits)).hash(&mut h);
         for p in self.placed.iter().filter(|p| p.y - 4.0 < top + high && p.bars_to.max(p.y + p.laid.height) + 4.0 > top) {
             (p.key, (p.y - top).to_bits(), p.bars_to.to_bits()).hash(&mut h);
@@ -1673,7 +1689,8 @@ impl Page {
 
     /// The page from top on, so high, as red, green, blue and alpha.
     pub fn strip(&self, top: f64, high: usize, over: &Over) -> Vec<u8> {
-        let Over { band, picked, found, notes, cursor, frames } = over;
+        let Over { band, picked, found, notes, cursor, frames, past } = over;
+        let gone = |r: &Rect| past.iter().any(|p| r.y > p.0 - 1.0 && r.y + r.h < p.1 + 1.0);
         let (w, h) = (self.width as usize, high as f64);
         let mut px = vec![0u8; w * high * 4];
         // SAFETY: the context writes into px, which is that large and lives longer.
@@ -1697,6 +1714,7 @@ impl Page {
             }
             for d in &p.laid.ground {
                 match d {
+                    Deco::Fill(r, ..) | Deco::Frame(r, ..) if gone(&Rect { y: r.y + p.y, ..*r }) => {}
                     Deco::Fill(r, k, round) => tone(Rect { y: r.y + p.y, ..*r }, *k, *round),
                     Deco::Frame(r, k, round) => {
                         let [red, green, blue, a] = glass(*k);
@@ -1712,7 +1730,7 @@ impl Page {
         if let Some(r) = band {
             fill(*r, lead()[0], 1.5 * self.u);
         }
-        for (r, on) in notes {
+        for (r, on) in notes.iter().filter(|n| !gone(&n.0)) {
             CGContext::set_alpha(Some(&ctx), if *on { 0.34 } else { 0.18 });
             fill(Rect { x: r.x - self.u, w: r.w + 2.0 * self.u, ..*r }, lead()[2], 2.0 * self.u);
             CGContext::set_alpha(Some(&ctx), 1.0);
@@ -1730,14 +1748,14 @@ impl Page {
                 _ => {}
             }
         }
-        for r in frames {
+        for r in frames.iter().filter(|r| !gone(r)) {
             let k = lead()[2];
             CGContext::set_rgb_stroke_color(Some(&ctx), k.0 as f64 / 255.0, k.1 as f64 / 255.0, k.2 as f64 / 255.0, 1.0);
             CGContext::set_line_width(Some(&ctx), 1.5 * self.u);
             self.path(&ctx, Rect { x: r.x - 3.0 * self.u, w: r.w + 6.0 * self.u, ..*r }, top, h, 4.0 * self.u);
             CGContext::stroke_path(Some(&ctx));
         }
-        found.iter().for_each(|r| fill(Rect { x: r.x - self.u, y: r.y + 1.5 * self.u, w: r.w + 2.0 * self.u, h: r.h - 3.0 * self.u }, FOUND, 3.0 * self.u));
+        found.iter().filter(|r| !gone(r)).for_each(|r| fill(Rect { x: r.x - self.u, y: r.y + 1.5 * self.u, w: r.w + 2.0 * self.u, h: r.h - 3.0 * self.u }, FOUND, 3.0 * self.u));
         let at = cursor.map(|(r, block)| (Rect { y: r.y + self.u, h: r.h - 2.0 * self.u, ..r }, block));
         // Under the block of the cursor is nothing else, so that it has its full colour.
         if let Some((r, true)) = at {
@@ -1748,7 +1766,9 @@ impl Page {
         }
         for p in &near {
             for q in p.laid.rows.iter().flat_map(|r| &r.pieces).chain(&p.laid.bullet).chain(&p.laid.words).chain(p.laid.said.iter().map(|q| &q.1)) {
-                self.draw(&ctx, q, p.y - top, h);
+                if !past.iter().any(|a| (a.0..a.1).contains(&(p.y + q.base))) {
+                    self.draw(&ctx, q, p.y - top, h);
+                }
             }
         }
         drop(ctx);

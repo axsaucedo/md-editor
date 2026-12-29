@@ -126,3 +126,48 @@ fn a_program_shares_tab() {
     r.key("\r");
     assert!(!r.tab(true));
 }
+
+/// The page scrolls by whole rows of the terminal, on which its own rows do not lie. Of one that has gone out at the top
+/// nobody sees the feet of its letters alone, or the lines under its links, at any size of the letters.
+#[test]
+fn nothing_is_left_of_a_row_that_has_gone() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/library-zoom");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut text = "# A page about [links](a.md) and words with a long title that wraps over\n\nA first one with [a link](a.md) and [more](b.md), `code`, [`code in a link`](c.md) and [the last](d.md).\n\n## Work and [the way](e.md) of it\n\n| A | B |\n|---|---|\n| [in a table](f.md) | words |\n| two | [and here](g.md) |\n\n".to_string();
+    (1..9).for_each(|i| text += &format!("{i}. **Point {i}** with [a file](x.md), [`src/app.rs`](y.md) and ~~old words~~, long enough that it goes over the edge of the page and has a second row with [another](z.md) link.\n\n"));
+    std::fs::write(dir.join("one.md"), text).unwrap();
+    let size = |cell: (usize, usize)| Size { cols: 1600 / cell.0, rows: 990 / cell.1, cell };
+    let mut r = Reader::open(dir.join("one.md"), Some(dir.join("n.txt")), 1, size((16, 33)), With::default()).unwrap();
+    let mut left = vec![];
+    // Larger and smaller, as one does it, with the page open.
+    // Then once more with a comment in the middle of a row's paragraph and one that is being typed.
+    let cells = [(16, 33), (18, 37), (20, 41), (22, 45), (14, 29), (13, 27), (11, 23), (16, 33)];
+    for (n, cell) in cells.into_iter().chain(cells).enumerate() {
+        if n == cells.len() {
+            r.go(14);
+            r.key("w");
+            for k in ["v", "l", "\r", "o", "n", "e", "\r"] {
+                r.key(k);
+            }
+            r.go(16);
+            r.key("\r");
+            "half typed, and long enough for more than one row of the box if the letters are large".chars().for_each(|c| assert!(!r.key(&c.to_string())));
+        }
+        r.resize(size(cell));
+        (0..60).for_each(|_| r.mouse(64, 200.0, 200.0, true));
+        for step in 0..40 {
+            let (wide, high) = (1600 / cell.0 * cell.0, cell.1);
+            let px = r.picture(0, 1);
+            // Behind the mark at the left that says where one is.
+            let ink = |y: usize| (cell.1 * 2..wide).filter(|x| { let p = &px[(y * wide + x) * 4..][..4]; p[3] as usize * p[0].max(p[1]).max(p[2]) as usize / 255 > 40 }).count() > 0;
+            let some = (0..high).take_while(|y| ink(*y)).count();
+            let none = (some..high).take_while(|y| !ink(*y)).count();
+            if some > 0 && some <= high / 6 && none > 1 {
+                left.push((cell, step, some));
+            }
+            r.key("\x05");
+        }
+    }
+    assert!(left.is_empty(), "size, step and how many pixels are left: {left:?}");
+}
