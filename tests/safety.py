@@ -1,7 +1,7 @@
 # Nothing is lost and nothing is changed that nobody changed. The program is killed while one types and while it
 # saves, others write the same file, and files that are odd stay as they are.
 #   python3 tests/safety.py [HOW MANY KILLS]
-import os, random, shutil, subprocess, sys
+import os, random, re, shutil, subprocess, sys
 from pane import Pane, check, done, here, program, state
 
 kills = int(sys.argv[1]) if len(sys.argv) > 1 else 15
@@ -106,6 +106,24 @@ check(":e does not drop words", "not written" in p.foot(), p.foot())
 p.type(":e!\rAx\x1b:w\r")
 check(":e! takes theirs", f.read_text() == "theirsx\n", f.read_text())
 p.close()
+
+# An agent answers a comment and writes a new one, while the words of the first are changed and all moves down a line. :w comes
+# before the editor has had a moment to look. The last two say the same of the same words in two places.
+notes = box / "page.notes.txt"
+twins = "page.md:5: twin\n    > same\npage.md:7: twin\n    > same\n"
+f.write_text("one\n\ntwo words\n\nsame\n\nsame\n")
+notes.write_text("page.md:3: mine\n    > two words\n" + twins)
+p = Pane(f)
+notes.write_text("page.md:3: mine\n    an answer\n    > two words\n" + twins + "page.md:1: theirs\n    > one\n")
+p.type("3Gcwthree\x1bggOnew line\x1b:w\r")
+said = re.sub(r"(?m)^\S*page\.md:", "page.md:", notes.read_text())
+check("the page is as it was typed", f.read_text() == "new line\none\n\nthree words\n\nsame\n\nsame\n", f.read_text())
+for name, one in (("a new comment of an agent", "page.md:2: theirs\n    > one\n"), ("an answer, at the changed words", "page.md:4: mine\n    an answer\n    > three words\n"),
+                  ("two of the same", "page.md:6: twin\n    > same\npage.md:8: twin\n    > same\n")):
+    check(f":w keeps {name}", said.count(one) == 1, said)
+check("and no more than these", said.count("page.md:") == 4, said)
+p.close()
+notes.unlink()
 
 # Odd files: one word is changed, and all else stays.
 def odd(name, before, after, keys="cwnew\x1b:w\r"):

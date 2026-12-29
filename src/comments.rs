@@ -142,7 +142,10 @@ impl Comments {
         if now == self.known {
             return false;
         }
-        (self.all, self.rest) = (vec![], String::new());
+        let mut old = std::mem::take(&mut self.all);
+        self.rest.clear();
+        // Each with its line, and whether it has its place.
+        let mut found: Vec<(usize, bool, Comment)> = vec![];
         let mut lines = now.lines().peekable();
         while let Some(head) = lines.next() {
             let mut more = vec![];
@@ -155,12 +158,7 @@ impl Comments {
                     let about: Vec<&str> = more[said..].iter().map(|l| l[1..].strip_prefix(' ').unwrap_or(&l[1..])).collect();
                     let says = std::iter::once(first).chain(more[..said].iter().copied()).collect::<Vec<_>>().join("\n");
                     let quote = about.join("\n");
-                    let gone = || {
-                        let at = self.text.split_inclusive('\n').take(line.saturating_sub(1)).map(str::len).sum();
-                        (at, at)
-                    };
-                    let (from, to) = locate(&self.text, &self.letters().1, &quote, line).unwrap_or_else(gone);
-                    self.all.push(Comment { from, to, says, quote });
+                    found.push((line, false, Comment { says, quote, ..Comment::default() }));
                 }
                 None => {
                     self.rest += &format!("{head}\n");
@@ -168,6 +166,27 @@ impl Comments {
                 }
             }
         }
+        // One that we know keeps its place, since its words on the page may be others by now than in the file. First those that say
+        // the same, then those with an answer behind that.
+        for answered in [false, true] {
+            for (line, placed, c) in found.iter_mut().filter(|f| !f.1) {
+                let says = c.says.trim();
+                let same = |o: &Comment| o.quote == c.quote && if answered { says.starts_with(o.says.trim()) } else { says == o.says.trim() };
+                let near = (0..old.len()).filter(|i| same(&old[*i])).min_by_key(|i| line_of(&self.text, old[*i].from).abs_diff(*line));
+                if let Some(i) = near {
+                    let o = old.remove(i);
+                    (c.from, c.to, *placed) = (o.from, o.to, true);
+                }
+            }
+        }
+        for (line, _, c) in found.iter_mut().filter(|f| !f.1) {
+            let gone = || {
+                let at = self.text.split_inclusive('\n').take(line.saturating_sub(1)).map(str::len).sum();
+                (at, at)
+            };
+            (c.from, c.to) = locate(&self.text, &self.letters().1, &c.quote, *line).unwrap_or_else(gone);
+        }
+        self.all = found.into_iter().map(|f| f.2).collect();
         self.known = now;
         // The file has the one that is being typed too, where the one stood that it changes.
         if let Some(i) = self.draft.as_ref().and_then(|d| self.all.iter().position(|c| c.is(d))) {
