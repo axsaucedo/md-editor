@@ -39,7 +39,7 @@ pub struct App {
     pub saved: String,
     /// One reads: j and k go from paragraph to paragraph. Any key that goes along a line or changes something leads on to normal mode.
     pub locked: bool,
-    /// Reading, and what is ours in normal mode. Not where the tests ask for Vim alone.
+    /// Reading, j and k by the rows one sees, and what else is ours. Not where the tests ask for Vim alone.
     pub layers: bool,
     /// No key changes the page.
     pub fixed: bool,
@@ -79,8 +79,6 @@ pub struct App {
     shut: bool,
     /// The key that came last, if it is one that goes along a line and nothing waits for more, and where the cursor was before.
     pub along: Option<(Key, usize)>,
-    /// j and k go by the rows one sees.
-    pub by_row: bool,
     /// Where j and k aim for, in pixels.
     pub want: Option<f64>,
     /// The view was moved while the cursor was here, and need not show all of a picture.
@@ -175,7 +173,7 @@ fn editor(text: &str) -> Editor {
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), editor(&text).lines().join("\n").as_str());
-        let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, aims: None, shut: false, along: None, by_row: true, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, came: 1, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, aims: None, shut: false, along: None, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, came: 1, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
@@ -564,7 +562,7 @@ impl App {
     /// Up or down by the rows one sees, and those of comments are some of them.
     fn by_lines(&mut self, n: i64) {
         if !self.layers || self.insert() || self.ed.selection().is_some() || self.comments.all.is_empty() {
-            return self.by_rows(n);
+            return self.layerss(n);
         }
         for _ in 0..n.abs().min(10_000) {
             let Some((row, r, _)) = self.page.find(self.cursor()) else { return };
@@ -748,7 +746,7 @@ impl App {
                 }
             },
         };
-        (new.by_row, new.how, new.layers) = (self.by_row, self.how, self.layers);
+        (new.how, new.layers) = (self.how, self.layers);
         if self.page.code.is_some() {
             new.open_to(self.how.0, self.how.1);
         } else if new.page.code.is_none() {
@@ -1633,10 +1631,10 @@ impl App {
             return;
         }
         let rows = match k {
-            "j" | "\x1b[B" if moves && plain && (self.by_row || g) => Some(1),
-            "k" | "\x1b[A" if moves && plain && (self.by_row || g) => Some(-1),
-            "\x1b[B" if self.insert() && self.by_row => Some(1),
-            "\x1b[A" if self.insert() && self.by_row => Some(-1),
+            "j" | "\x1b[B" if moves && plain && (self.layers || g) => Some(1),
+            "k" | "\x1b[A" if moves && plain && (self.layers || g) => Some(-1),
+            "\x1b[B" if self.insert() && self.layers => Some(1),
+            "\x1b[A" if self.insert() && self.layers => Some(-1),
             "\x04" if moves && plain => Some(half),
             "\x15" if moves && plain => Some(-half),
             "\x06" if moves && plain => Some(half * 2),
@@ -1652,18 +1650,18 @@ impl App {
                 }
                 self.ed.key(Key::Esc);
             }
-            if n.abs() == 1 { self.by_lines(n * count) } else if self.layers { self.by_height(n) } else { self.by_rows(n) }
+            if n.abs() == 1 { self.by_lines(n * count) } else if self.layers { self.by_height(n) } else { self.layerss(n) }
             return;
         }
         // Enter is one line down in Vim, which j does too. Beside Neovim it is that.
-        if moves && waits.is_empty() && k == "\r" && self.by_row && self.ed.command_line().is_none() {
+        if moves && waits.is_empty() && k == "\r" && self.layers && self.ed.command_line().is_none() {
             let link = self.link(self.cursor()).filter(|_| mode == "n" && linkward);
             return match link {
                 Some(l) => self.enter_link(&l),
                 None => self.ask(),
             };
         }
-        if mode == "n" && moves && k == "\x7f" && waits.is_empty() && self.by_row && !self.back.is_empty() {
+        if mode == "n" && moves && k == "\x7f" && waits.is_empty() && self.layers && !self.back.is_empty() {
             return self.return_back();
         }
         if moves && k == "l" && matches!(&*waits, "]" | "[") {
