@@ -2,10 +2,10 @@
 HERE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 VIM := $(HERE)/tmp/from/rustvim
 VIM_FROM := https://github.com/axsaucedo/rustvim.git
-VIM_AT := f44fed1c8a649e25dbd9d636266ee642d18f3975
+VIM_AT := 02d24258bb88926fe4a002c6eb3a48740849b4fa
 MERMAID := $(HERE)/tmp/from/micro-mermaid
 MERMAID_FROM := https://github.com/axsaucedo/micro-mermaid.git
-MERMAID_AT := 6c1dd1eb11f80bf94c7b45e5b3bb5ee117eb0f74
+MERMAID_AT := 179e9606c6318dbfde90f9ae6b22a882464389bb
 BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 TRY := $(HERE)/tmp/try
