@@ -115,7 +115,7 @@ pub fn put(path: &Path, bytes: &[u8], sure: bool) -> std::io::Result<()> {
     };
     // Under two names it is one file, and stays that.
     if is.as_ref().is_some_and(|m| m.nlink() > 1) {
-        return fs::write(path, bytes);
+        return over(path, bytes, sure);
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let new = path.with_file_name(format!(".{name}.{}.new", std::process::id()));
@@ -135,13 +135,28 @@ pub fn put(path: &Path, bytes: &[u8], sure: bool) -> std::io::Result<()> {
     })();
     match made {
         // The file may be written and its folder not.
-        Err(e) if e.kind() == ErrorKind::PermissionDenied && is.is_some() => fs::write(path, bytes),
+        Err(e) if e.kind() == ErrorKind::PermissionDenied && is.is_some() => over(path, bytes, sure),
         Err(e) => {
             let _ = fs::remove_file(&new);
             Err(e)
         }
         Ok(()) => Ok(()),
     }
+}
+
+/// Write into the file itself, where none can take its place. It is never empty on the way, and if the new text does not
+/// go in, as on a full disk, the old one is put back.
+fn over(path: &Path, bytes: &[u8], sure: bool) -> std::io::Result<()> {
+    let was = fs::read(path)?;
+    let into = |bytes: &[u8]| {
+        let mut f = File::options().write(true).open(path)?;
+        f.write_all(bytes)?;
+        f.set_len(bytes.len() as u64)?;
+        if sure { f.sync_all() } else { Ok(()) }
+    };
+    into(bytes).inspect_err(|_| {
+        let _ = into(&was);
+    })
 }
 
 /// Where words are kept that are not saved: one file for each program that runs, which begins with the
