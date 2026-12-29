@@ -1511,7 +1511,7 @@ impl App {
 
     /// The search goes on past what nobody sees. If there is nothing else, one stays where one was.
     fn past_unseen(&mut self, k: &str, was: usize) {
-        let (text, first) = (self.ed.lines().join("\n"), self.cursor());
+        let (text, first) = (self.text(), self.cursor());
         while self.ed.mode() == "n" && self.ed.command_line().is_none() && self.page.unseen(&text, self.cursor()) {
             self.ed.key(Key::Char(if k == "N" { 'N' } else { 'n' }));
             if self.cursor() == first {
