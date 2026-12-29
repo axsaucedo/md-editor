@@ -192,7 +192,7 @@ impl App {
     }
 
     pub fn with(&mut self, with: With) {
-        self.sent = with.sent.clone().map(|f| Comments::new(&self.disk.path, Some(f), &self.ed.lines().join("\n")));
+        self.sent = with.sent.clone().map(|f| Comments::new(&self.disk.path, Some(f), &self.text()));
         self.with = with;
     }
 
@@ -268,6 +268,11 @@ impl App {
         self.ed.key(Key::Char('o'));
     }
 
+    /// The page as it is laid out: its lines, since the text of the engine cannot say whether an empty line at its end is one.
+    pub fn text(&self) -> String {
+        self.ed.lines().join("\n")
+    }
+
     /// A command or a line behind : or / is half typed.
     fn waits(&self) -> bool {
         self.ed.command_line().is_some() || !self.ed.unfinished_command().is_empty()
@@ -280,7 +285,7 @@ impl App {
 
     /// Whether the cursor is in front matter that nobody sees, since the page has nothing else.
     fn in_front(&self) -> bool {
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         self.page.code.is_none() && page::front(&text) == Some(text.len()) && self.shut(&text) && self.ed.mode() == "n" && !self.waits()
     }
 
@@ -290,7 +295,7 @@ impl App {
         if self.page.code.is_some() || reads && !(self.locked || self.fixed) {
             return;
         }
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         if let Some(end) = page::front(&text).filter(|end| self.cursor() <= *end) {
             let words = text[end..].find(|c: char| !c.is_whitespace()).map(|n| end + n);
             self.go(words.map_or((end + 1).min(text.len()), |at| text[..at].rfind('\n').map_or(0, |n| n + 1)));
@@ -299,8 +304,7 @@ impl App {
 
     /// Lay out what is there now, and bring the cursor into view.
     pub fn show(&mut self) {
-        // The lines and not the text, which cannot say whether an empty line at its end is one.
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         self.comments.follow(&text);
         if let Some(s) = &mut self.sent {
             s.follow(&text);
@@ -392,7 +396,7 @@ impl App {
     pub fn over(&self) -> Over {
         let on = self.comment();
         // A comment on a whole line stands under it, and only one on some of its words has to say on which.
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         let part = |c: &Comment| {
             let (from, to) = self.page.stop(&text, c.from);
             c.to > c.from && (self.page.near(from, from, to.max(from + 1)).is_some_and(|f| c.from > f) || c.to + 1 < to && text.get(c.to..to).is_some_and(|t| !t.trim().is_empty()))
@@ -426,7 +430,7 @@ impl App {
 
     /// The paragraph, title or item, or the line of code, that the cursor is in.
     fn stop(&self) -> (usize, usize) {
-        self.page.stop(&self.ed.lines().join("\n"), self.cursor())
+        self.page.stop(&self.text(), self.cursor())
     }
 
     /// The part of the file from the first to the last place that is selected.
@@ -450,7 +454,7 @@ impl App {
             // Only marks are selected: then it is about the paragraph, and what is typed next is not taken for commands.
             // There is always a line that has words, so that what is typed next is a comment.
             let all = self.stop();
-            let text = self.ed.lines().join("\n");
+            let text = self.text();
             let near = self.beside(&text, all.0, true).or_else(|| self.beside(&text, all.0.wrapping_sub(1), false));
             let all = near.map_or(all, |at| self.page.stop(&text, at));
             Some(new(from, to)).filter(|c| !c.quote.is_empty()).unwrap_or_else(|| new(all.0, all.1))
@@ -529,7 +533,7 @@ impl App {
                     self.show();
                     // From the last row of what it is about, since it hangs under that one, and in the same column.
                     let x = self.want.or(self.page.find(self.cursor()).map(|f| f.1.x));
-                    self.go(App::end(&self.ed.lines().join("\n"), &new));
+                    self.go(App::end(&self.text(), &new));
                     self.want = x;
                     if self.locked { self.step_line(1) } else { self.by_lines(1) }
                     self.says = says;
@@ -547,7 +551,7 @@ impl App {
 
     /// The cursor goes into the line over the row of a comment.
     fn over_comment(&mut self, i: usize) {
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         self.go(App::end(&text, &self.comments.all[i]));
         self.chosen = Some(i);
     }
@@ -597,7 +601,7 @@ impl App {
             }
             return self.ed.key(Key::Char(if down { 'j' } else { 'k' }));
         }
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         let here = self.stop();
         let began = picked.map_or(here, |s| self.page.stop(&text, self.offset(s.start.0, s.start.1)));
         let next = self.beside(&text, if down { here.1 + 1 } else { here.0.wrapping_sub(1) }, down).map_or(here, |at| self.page.stop(&text, at));
@@ -699,7 +703,7 @@ impl App {
                 return;
             }
         }
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         // In code #L12 is a line.
         let line = || name.strip_prefix('L')?.split('-').next()?.parse::<usize>().ok().map(|n| self.offset(n.clamp(1, self.ed.lines().len()), 0));
         let place = if self.page.code.is_some() { line() } else { page::title(&text, name) };
@@ -824,14 +828,14 @@ impl App {
     /// The page as somebody else has written it. The cursor stays on its words, those on their row of the screen, and
     /// what was searched for is still that.
     fn follow_page(&mut self, text: &str) {
-        let (old, was) = (self.ed.lines().join("\n"), self.cursor());
+        let (old, was) = (self.text(), self.cursor());
         let row = |a: &App, at: usize| a.page.find(at).map(|f| (f.1.y / a.size.cell.1 as f64) as i64);
         let below = row(self, was).unwrap_or(0) - self.top;
         self.ed = editor(text);
         if self.lit && !self.sought.is_empty() {
             self.sought.clone().chars().chain(['\r']).for_each(|c| self.ed.key(if c == '\r' { Key::Enter } else { Key::Char(c) }));
         }
-        let new = self.ed.lines().join("\n");
+        let new = self.text();
         let same = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b).count();
         let tail = old.bytes().rev().zip(new.bytes().rev()).take(old.len().min(new.len()) - same).take_while(|(a, b)| a == b).count();
         let mut at = if was <= same { was } else if was >= old.len() - tail { was + new.len() - old.len() } else { same }.min(new.len());
@@ -949,7 +953,7 @@ impl App {
     /// runs: so it is in view from its first line to its last, and nothing in it looks like something else or like nothing.
     fn block(&self) -> Option<(String, Result<String, &'static str>)> {
         let command = self.with.run.clone()?;
-        let (block, y, end) = self.page.shell(&self.ed.lines().join("\n"), self.cursor())?;
+        let (block, y, end) = self.page.shell(&self.text(), self.cursor())?;
         let (top, high) = (self.top as f64, self.size.cell.1 as f64);
         Some((command, match () {
             _ if !block.chars().all(seen) => Err("not run: it has characters that cannot be seen"),
@@ -996,7 +1000,7 @@ impl App {
             return;
         };
         // On its first word, and not on the bracket before it.
-        let words = page::plain(&self.ed.lines().join("\n"));
+        let words = page::plain(&self.text());
         self.go(words.iter().map(|w| w.1).find(|w| (from..to).contains(w)).unwrap_or(from));
         (self.at_link, self.chosen) = (true, None);
     }
@@ -1272,7 +1276,7 @@ impl App {
 
     /// Up or down by paragraphs, titles, items and lines of code. In one that is longer than the view it goes on first.
     fn step_line(&mut self, n: i64) {
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         for _ in 0..n.abs().min(10_000) {
             let (from, to) = self.stop();
             let high = self.size.cell.1 as f64;
@@ -1761,7 +1765,7 @@ impl App {
                     now if now == "\0" => self.ed.set_register('"', &had),
                     // As one reads it, without the marks. The cursor is where it begins, or in its first line.
                     now => {
-                        let (text, n) = (self.ed.lines().join("\n"), now.trim_end_matches('\n').len());
+                        let (text, n) = (self.text(), now.trim_end_matches('\n').len());
                         let begins = [self.cursor(), self.offset(self.ed.cursor().0, 0)].into_iter().find(|a| text.get(*a..a + n) == now.get(..n));
                         let picked = picked.or(begins.map(|a| (a, a + n)));
                         self.copied(&picked.map_or(now, |(a, b)| self.as_read(a, b)));
@@ -1784,7 +1788,7 @@ impl App {
     /// A part of the page as one reads it: without the marks, and a line of marks alone is none. An empty line stays one, so
     /// that two paragraphs are two.
     fn as_read(&self, from: usize, to: usize) -> String {
-        let text = self.ed.lines().join("\n");
+        let text = self.text();
         let (mut at, mut out) = (from, vec![]);
         for line in text.get(from..to).unwrap_or_default().split('\n') {
             let words = self.comments.words(at, at + line.len());
@@ -2009,7 +2013,7 @@ impl App {
         let mut file = self.disk.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
         // An ID says nothing to a person, and the title of the page does.
         if file.strip_suffix(".md").is_some_and(hex) && let Some(at) = self.page.first_title() {
-            let (from, to) = self.page.stop(&self.ed.lines().join("\n"), at);
+            let (from, to) = self.page.stop(&self.text(), at);
             file = self.comments.words(from, to).chars().take(40).collect();
         }
         file.retain(|c| !c.is_control());
