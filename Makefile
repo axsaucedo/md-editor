@@ -1,5 +1,7 @@
 # md-editor: make setup once, then make run FILE=..., make test. Only make setup downloads, and only make install writes outside of this folder.
 HERE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+# make takes a path with a blank in it for two, and what is removed below begins with this one.
+$(if $(wildcard $(HERE)/Cargo.toml),,$(error make cannot work in a folder whose path has a blank in it))
 VIM_FROM := https://github.com/axsaucedo/rustvim.git
 VIM_AT := 65793cb2e2f39382825e16088dacf1fd620ca114
 VIM := $(HERE)/tmp/from/rustvim-$(VIM_AT)
@@ -25,22 +27,26 @@ help:
 	@echo "make film                draw the film of the README anew, without a terminal. It needs Pillow"
 	@echo "make install             put md-editor into ~/.local/bin"
 
-# Only the one commit of each, in a folder with its name, so that a clone from before fetches the next one. Whoever has the repositories already names them: make VIM=... MERMAID=...
-fetched = [ -e $(1) ] || { echo "fetching $(2)"; git init -q $(1) && git -C $(1) fetch -q --depth 1 $(2) $(3) && git -C $(1) update-ref HEAD FETCH_HEAD || { rm -rf $(1); exit 1; }; }
+# Only the one commit of each, in a folder with its name, so that a clone from before fetches the next one. Whoever has the
+# repositories already names them: make VIM=... MERMAID=... Such a folder is only read, and never made, filled or removed here.
+fetched = git -C "$(1)" cat-file -e "$(3)^{commit}" 2>/dev/null || { \
+	[ "$(1)" = "$(HERE)/tmp/from/$(4)-$(3)" ] || { echo "$(1) is no repository with the commit $(3)"; exit 1; }; \
+	echo "fetching $(2)"; mkdir -p "$(HERE)/tmp/from" && new=$$(mktemp -d "$(HERE)/tmp/from/new-XXXXXX") && git init -q "$$new" \
+	&& git -C "$$new" fetch -q --depth 1 "$(2)" "$(3)" && git -C "$$new" update-ref HEAD FETCH_HEAD && mv "$$new" "$(1)"; }
 setup: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
 	@cargo fetch --locked --manifest-path $(HERE)/Cargo.toml
 
 # Our Vim engine as it was at this commit.
 $(HERE)/tmp/engine/Cargo.toml: $(HERE)/Makefile
-	@rm -rf $(HERE)/tmp/engine && mkdir -p $(HERE)/tmp
-	@$(call fetched,$(VIM),$(VIM_FROM),$(VIM_AT))
-	@git -C $(VIM) archive $(VIM_AT) engine | tar -x -m -C $(HERE)/tmp
+	@$(call fetched,$(VIM),$(VIM_FROM),$(VIM_AT),rustvim)
+	@rm -rf "$(HERE)/tmp/engine" && mkdir -p "$(HERE)/tmp"
+	@git -C "$(VIM)" archive $(VIM_AT) engine | tar -x -m -C "$(HERE)/tmp"
 
 # Our engine for diagrams, as it was at this commit.
 $(HERE)/tmp/micro-mermaid/Cargo.toml: $(HERE)/Makefile
-	@rm -rf $(HERE)/tmp/micro-mermaid && mkdir -p $(HERE)/tmp
-	@$(call fetched,$(MERMAID),$(MERMAID_FROM),$(MERMAID_AT))
-	@git -C $(MERMAID) archive --prefix=micro-mermaid/ $(MERMAID_AT) | tar -x -m -C $(HERE)/tmp
+	@$(call fetched,$(MERMAID),$(MERMAID_FROM),$(MERMAID_AT),micro-mermaid)
+	@rm -rf "$(HERE)/tmp/micro-mermaid" && mkdir -p "$(HERE)/tmp"
+	@git -C "$(MERMAID)" archive --prefix=micro-mermaid/ $(MERMAID_AT) | tar -x -m -C "$(HERE)/tmp"
 
 build: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
 	@cargo build --release --offline --quiet --manifest-path $(HERE)/Cargo.toml
