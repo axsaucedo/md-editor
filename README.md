@@ -8,11 +8,11 @@ git clone https://github.com/axsaucedo/md-editor && cd md-editor
 make setup                # once: fetches our two engines and the crates
 make run FILE=notes.md    # build it and open a file
 make try                  # try it on a copy of a sample page
-make try-read             # the same, opened to read and comment
+make try-read             # another page, opened to read and comment
 make install              # put md-editor into ~/.local/bin, then: md-editor notes.md
 ```
 
-It runs in Ghostty and in ph inside Ghostty, on a Mac, because real type needs a terminal that shows pictures. kitty should work and nobody has tried it. You need [Rust](https://rustup.rs) and `git`.
+It runs in Ghostty on a Mac, because real type needs a terminal that shows pictures, and there also inside [ph](https://github.com/axsaucedo/phactory), a program for many agent sessions in one terminal. kitty should work and nobody has tried it. You need [Rust](https://rustup.rs) and `git`.
 
 ## Keys
 
@@ -35,7 +35,7 @@ Vim's keys, from our own engine [rustvim](https://github.com/axsaucedo/rustvim).
 | Tab while typing in a list | one step in, Shift+Tab one step out |
 | while typing in a table | Tab or `\|` goes to the next cell, Shift+Tab to the one before, Enter makes a new row, and Enter in an empty last row ends the table |
 | `o` `O` `D` `C` in a table | a new row under or over this one, and delete or change to the end of the cell |
-| Mouse | click on a link, a comment or the box of a task, drag to select, two clicks for a word, three for a line |
+| Mouse | click on a link, a comment or the box of a task, drag to select, two clicks for a word, three for a line. While you read, two clicks comment on the line |
 
 A list, a quote or a block of code goes on by itself when you press Enter or `o`, and an empty item ends it.
 
