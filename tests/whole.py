@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """While one reads, V takes a whole paragraph or a whole point of a list, also if it is written in several lines, and so does
 a comment on it. Tab finds the link where one is, with something selected too, and Enter comments if Tab has not chosen one."""
+import multiprocessing
 from pane import check, done, here, ran
 
 d = here / "tmp/whole"
@@ -55,24 +56,31 @@ for how in ("-M", "-R"):
         check(f"{how} {keys} on a link and Enter comments", len(said) == 1, said)
 # V marks the same each time: paragraphs and points of one to five rows on the screen, written in one line of the file or in
 # several, at three widths, from their first word, one in the middle and the last.
-def wide(cols, keys, page):
-    f.write_text(page)
-    notes.unlink(missing_ok=True)
-    ran("-M", f, "--notes", notes, "--keys", keys, "--size", f"{cols}x44")
-    return [l[6:] for l in notes.read_text().splitlines() if l.startswith("    > ")] if notes.exists() else []
-
-for cols in (52, 90, 160):
+def wide(cols):
+    """What went wrong at that width, each as check() takes it. With files of its own, since the widths run beside each other."""
+    f, notes, wrong, seen = d / f"{cols}.md", d / f"{cols}.txt", [], 0
     for lead, hang in (("", ""), ("- ", "  "), ("3. ", "   "), ("> ", "> ")):
         for rows in (1, 2, 3, 5):
             words = [f"w{i:03}" for i in range(max(3, rows * cols // 8))]
             for lines in (1, 2, 4):
                 step = -(-len(words) // lines)
                 text_ = ("\n" + hang).join(" ".join(words[i:i + step]) for i in range(0, len(words), step))
-                whole = f"before\n\n{lead}{text_}\n\nafter\n"
                 for word in (words[0], words[len(words) // 2], words[-1]):
                     for go in ("V", ""):
-                        said = wide(cols, f"/{word}<CR>{go}<CR>x<CR>", whole)
-                        check(f"{cols} wide, {lead!r}, {rows} rows, {lines} lines in the file, from {word}, {go or 'no V'}", said == [" ".join(words)], said)
+                        f.write_text(f"before\n\n{lead}{text_}\n\nafter\n")
+                        notes.unlink(missing_ok=True)
+                        ran("-M", f, "--notes", notes, "--keys", f"/{word}<CR>{go}<CR>x<CR>", "--size", f"{cols}x44")
+                        said = [l[6:] for l in notes.read_text().splitlines() if l.startswith("    > ")] if notes.exists() else []
+                        seen += 1
+                        if said != [" ".join(words)]:
+                            wrong.append((f"{cols} wide, {lead!r}, {rows} rows, {lines} lines in the file, from {word}, {go or 'no V'}", said))
+    return seen, wrong
+
+with multiprocessing.get_context("fork").Pool(3) as pool:
+    for seen, wrong_ in pool.map(wide, (52, 90, 160)):
+        check("all of them were tried", seen == 288, seen)
+        for what, said in wrong_:
+            check(what, False, said)
 
 # In normal mode V is Vim's: a line of the file.
 check("in normal mode V takes a line", play("-R", "/First<CR>i<Esc>V<CR>why<CR>")[0] == ["First point has a first line"], play("-R", "/First<CR>i<Esc>V<CR>why<CR>")[0])
