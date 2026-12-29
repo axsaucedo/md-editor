@@ -33,12 +33,24 @@ flowchart LR
 1. **The file is the only truth.** The engine holds its text as it is. The page is laid out from that text, and each letter on the page knows its byte in the file. Marks, front matter and comments of HTML are hidden or shown by the layout and never taken out of the text. So a save writes back what was read, with what was typed.
 2. **The keys come from [rustvim](https://github.com/axsaucedo/rustvim), as a library.** It does what Neovim does for all but a few commands, and nothing has to be installed. The cost: a command that it lacks is lacking here. It is taken unchanged, at the commit that the `Makefile` names.
 3. **The page is drawn here, with the type of the Mac.** Core Text gives real letters and italics. Only what has changed is laid out and drawn again, and it goes to the terminal as pictures. The cost: it runs on a Mac, in a terminal that shows pictures.
-4. **It is a library too, since other programs show pages inside a screen of their own.** Such a program cannot give its terminal away for one part of its window. So `Reader` never touches the terminal: keys, the mouse and a size go in, pictures of rows, the last row and words for the clipboard come out, and the other program places them. It is the same `App` and the same page as in `md-editor`, so a page looks and answers the same everywhere, and there is no second viewer to keep in step. `Reader` only reads and comments. To edit, a program starts `md-editor`.
-5. **It knows no program that uses it.** What such a program needs is an argument or a field of `With`: keys that close the page, a word for the last row, comments that are only shown, a command for a block of code. Back come files and one printed line.
+4. **It is a library too, since other programs show pages inside a screen of their own.** Such a program draws its own window and cannot hand the terminal over for one part of it. So `Reader` never touches the terminal, and the other program places what it gives. It is the same page and the same keys as in `md-editor -M`, so a page looks and answers the same everywhere, and there is no second viewer to keep in step. `Reader` only reads and comments: a key that would change the page is refused, and the last row says how to edit it. For that the program starts `md-editor`, which takes the whole terminal until it is closed.
+5. **It knows no program that uses it.** Whatever is particular to one is given from outside: as arguments to `md-editor`, or as `With`, the same wishes for `Reader`. They are the keys that close the page, words for the last row, comments that are only shown, and a command for a block of code.
 6. **Reading and editing are one program, in layers:** reading, Vim's normal mode, insert. Escape goes one back, and what is not saved stays. What goes up and down, searches, selects or copies stays in reading, a list in `App::read`, and all else leads to normal mode. The marks of Markdown show only while one types. A page that must not change refuses what would change it, in `App::refuse`.
 7. **Comments stand on the page, each under its words and as a row of its own.** They are kept in a text file beside the page and never in it, so that an agent can read them. A comment is known by its words and its place, since the page changes under it. While one is changed, what is typed stands in that file in its place, so nothing is lost and there is never a second one.
 8. **Nothing that was typed gets lost.** A save goes into a file beside the page, which then takes its place. Words that are not saved are written to `~/.local/state/md-editor` before the key is on the screen, one file for each running program, with a lock that ends with it.
 9. **Diagrams come from [micro-mermaid](https://github.com/axsaucedo/micro-mermaid)** as shapes with places, and are drawn here in the same type.
+
+## For a program that uses it
+
+| | `md-editor` as a command | `Reader` as a library |
+|---|---|---|
+| It gets | the path of the page, `--notes` for the path of the comments, the wishes as arguments | the same paths, the line to begin at, the size in cells and pixels, `With`, then each key, click and `idle()` twice a second |
+| It reads and writes | the page and the file of comments | the file of comments, and it reads the page |
+| It gives | its own screen | `picture()`, RGBA pixels for some rows and as wide as the reader, `foot()`, the last row as text with colours, and `copied()`, words for the clipboard |
+| How one knows that it is closed | it ends, and prints the key and the line if a key of `--ends` closed it | `key()` returns true, and `ended()` has the key and the line |
+| Links and blocks of code | it follows and runs them itself | the same |
+
+`sign()` is a number for what `picture()` would show: as long as it stays the same there is nothing to draw. A picture goes to the terminal in the way the program likes, as with the graphics protocol of kitty.
 
 ## What proves it
 
