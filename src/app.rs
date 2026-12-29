@@ -923,10 +923,14 @@ impl App {
                         self.saved = text;
                         self.says = "somebody else has written this page: this is how it is now".into();
                         self.told = Some(Instant::now());
+                        news = true;
                     }
-                    Err(e) => self.says = e,
+                    // It is so at each look, and is said once.
+                    Err(e) => {
+                        news |= self.says != e;
+                        self.says = e;
+                    }
                 }
-                news = true;
             } else if self.says.is_empty() {
                 self.says = OTHERS.into();
                 news = true;
