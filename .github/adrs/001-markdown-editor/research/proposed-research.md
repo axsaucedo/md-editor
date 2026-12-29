@@ -30,7 +30,7 @@ It is a project of its own and not a part of `ph view`. edamame does not do this
 
 ## How VS Code's Markdown Editor does it
 
-I read the program that is on your Mac, version 1.134. I have not run it.
+I read the program, version 1.134. I have not run it.
 
 - **The file's text is the truth.** Every edit changes that text, and the page is drawn from it again.
 - **The marks appear for the whole paragraph the cursor is in,** and not only for the one link. In a list it is the one item. They are small and grey, and the text keeps its style.
