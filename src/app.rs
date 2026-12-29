@@ -886,10 +886,6 @@ impl App {
     }
 
     /// To the page that a link was followed from.
-    pub fn return_back(&mut self) {
-        self.go_back(true);
-    }
-
     /// To where a link led away from, or forward again.
     fn go_back(&mut self, back: bool) {
         let here = self.here();
@@ -1486,7 +1482,7 @@ impl App {
             "\x1b[C" | "\x1b[D" if self.page.slide(self.cursor(), if k == "\x1b[C" { 0.3 } else { -0.3 }) => self.drop_count(),
             "\x7f" => {
                 self.drop_count();
-                self.return_back();
+                self.go_back(true);
             }
             _ => {
                 let stays = matches!(k, "g" | "G" | "{" | "}" | "(" | ")" | "H" | "L" | "M" | "'" | "`" | "\x04" | "\x15" | "\x06" | "\x02" | "\x05" | "\x19" | "\x0f" | "\x1b[i" | "\x1b[5~" | "\x1b[6~" | "\x1b" | "z" | "]" | "[" | "m" | "y" | "Y" | "\"" | ":" | "\x0c" | "/" | "?" | "n" | "N" | "*" | "#" | "u" | "\x12" | "v" | "V" | "\x16" | "q" | "\t");
@@ -1674,7 +1670,7 @@ impl App {
             };
         }
         if mode == "n" && moves && k == "\x7f" && waits.is_empty() && self.layers && !self.back.is_empty() {
-            return self.return_back();
+            return self.go_back(true);
         }
         if moves && k == "l" && matches!(&*waits, "]" | "[") {
             self.ed.key(Key::Esc);
