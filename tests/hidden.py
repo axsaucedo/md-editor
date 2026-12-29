@@ -40,6 +40,7 @@ same("at the end of one", "- a point <!-- a note -->\n- another\n\nTwo.\n", "- a
 same("both, and front matter", "---\ntitle: x\n---\nOne <!-- a --> goes on.\n\n<!-- b -->\n\nTwo.\n", "One goes on.\n\nTwo.\n")
 
 same("in a quote", "> One\n> <!-- a note -->\n\nTwo.\n", "> One\n\nTwo.\n")
+same("between two paragraphs without an empty line", "- One\n  <!-- a -->\n- Two\n", "- One\n- Two\n")
 same("two on a line", "One.\n\n<!-- a --> <!-- b -->\n\nTwo.\n", "One.\n\nTwo.\n")
 same("right under a table", "| h |\n|---|\n<!-- a -->\n\nTwo.\n", "| h |\n|---|\n\nTwo.\n")
 same("beside each other in a sentence", "One <!-- a --><!-- b --> goes <!-- c --> <!-- d --> on.\n\nTwo.\n", "One goes on.\n\nTwo.\n")

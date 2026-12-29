@@ -832,9 +832,11 @@ impl Page {
             kept.insert(key, laid.clone());
             let next = r.leaves.get(i + 1);
             let after = match (l.kind, next.map(|n| n.kind)) {
-                (Kind::Blank, _) | (_, Some(Kind::Blank) | None) => if l.kind == Kind::Heading(1) { 5.0 } else { 0.0 },
+                (Kind::Blank, _) | (_, Some(Kind::Blank | Kind::Hidden) | None) => if l.kind == Kind::Heading(1) { 5.0 } else { 0.0 },
                 (Kind::Heading(n), _) => [18.0, 13.0, 8.0, 5.0, 5.0, 5.0][n as usize - 1],
-                (Kind::Line { .. } | Kind::Hidden, _) => 0.0,
+                (Kind::Line { .. }, _) => 0.0,
+                // The gap of what one sees before it. At the top and behind an empty line there is none.
+                (Kind::Hidden, _) if r.leaves[..i].iter().rfind(|l| l.kind != Kind::Hidden).is_none_or(|l| l.kind == Kind::Blank) => 0.0,
                 _ => 4.5,
             } * u;
             let bars_to = y + laid.height + if next.is_some_and(|n| n.bars.len() >= l.bars.len()) { after } else { 0.0 };
