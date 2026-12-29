@@ -83,6 +83,8 @@ pub struct App {
     pub want: Option<f64>,
     /// The view was moved while the cursor was here, and need not show all of a picture.
     calm: Option<usize>,
+    /// Since when the file is empty, and was not before.
+    emptied: Option<Instant>,
     /// Since when it stands there that somebody else has written the page.
     told: Option<Instant>,
     pub says: String,
@@ -181,7 +183,7 @@ fn editor(text: &str) -> Editor {
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), editor(&text).lines().join("\n").as_str());
-        let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, aims: None, shut: false, along: None, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, came: 1, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, aims: None, emptied: None, shut: false, along: None, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, came: 1, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
@@ -902,7 +904,12 @@ impl App {
             (self.told, news) = (None, true);
             self.says.clear();
         }
-        if self.quiet() && self.disk.changed() {
+        // Who writes a page in place empties it first, so an empty one is believed only if it stays so. Else one would lose
+        // the place one is at.
+        let changed = self.quiet() && self.disk.changed();
+        let empty = changed && !self.saved.is_empty() && self.disk.is_empty();
+        self.emptied = self.emptied.filter(|_| empty).or(empty.then(Instant::now));
+        if changed && self.emptied.is_none_or(|t| t.elapsed() > Duration::from_millis(400)) {
             if self.ed.text() == self.saved {
                 match self.disk.read() {
                     Ok(text) => {

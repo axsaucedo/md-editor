@@ -54,6 +54,10 @@ impl Disk {
         Ok(if self.crlf { text.replace("\r\n", "\n") } else { text.into() })
     }
 
+    pub fn is_empty(&self) -> bool {
+        fs::metadata(&self.path).is_ok_and(|m| m.len() == 0)
+    }
+
     /// Whether somebody else has written it since.
     pub fn changed(&mut self) -> bool {
         let now = stamp(&self.path);

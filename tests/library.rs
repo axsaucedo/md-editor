@@ -311,3 +311,32 @@ fn a_page_that_others_write_never_hangs() {
         last = next.unwrap();
     }
 }
+
+/// Who writes a page in place empties it first. A reader that looks just then keeps the page, and so the place one is at. A
+/// page that stays empty is shown so.
+#[test]
+fn a_page_that_is_empty_for_a_moment_keeps_its_place() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/library-empty");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = dir.join("one.md");
+    let text: String = (0..60).map(|i| format!("Paragraph {i} has some words.\n\n")).collect();
+    std::fs::write(&page, &text).unwrap();
+    let mut r = Reader::open(page.clone(), Some(dir.join("n.txt")), 1, Size { cols: 60, rows: 20, cell: (16, 33) }, With::default()).unwrap();
+    r.go(81);
+    let screen = |r: &Reader| (0..r.rows()).map(|y| r.sign(y, 1)).collect::<Vec<_>>();
+    // Twice, so that the second time is no different.
+    for word in ["other", "more"] {
+        let was = screen(&r);
+        std::fs::write(&page, "").unwrap();
+        (0..5).for_each(|_| _ = r.idle());
+        assert_eq!((r.line(), screen(&r) == was), (81, true), "while it is empty");
+        std::fs::write(&page, text.replace("Paragraph 41 has some", &format!("Paragraph 41 has {word}"))).unwrap();
+        assert!(r.idle(), "the new text is there at once");
+        assert_eq!((r.line(), screen(&r) == was), (81, false), "with the new text");
+    }
+    std::fs::write(&page, "").unwrap();
+    assert!(!r.idle());
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(r.idle() && r.line() == 1, "it stays empty: line {}", r.line());
+}
