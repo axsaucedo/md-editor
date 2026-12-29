@@ -92,6 +92,9 @@ fn printed(file: Option<PathBuf>, all: bool) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args == ["--version"] {
+        return println!("md-editor {}", env!("CARGO_PKG_VERSION"));
+    }
     if args == ["--many"] {
         return many().unwrap_or_default();
     }

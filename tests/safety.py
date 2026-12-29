@@ -268,4 +268,7 @@ for name, page in (("a page that is a device", box / "device.md"), ("a picture t
 p = Pane("+3", f)
 check("begins at a line", "3/5" in p.foot(), p.foot())
 p.close()
+said = subprocess.run([program, "--version"], capture_output=True, text=True).stdout
+check("it says its version", re.fullmatch(r"md-editor \d+\.\d+\.\d+\n", said), said)
+
 done("safety")
