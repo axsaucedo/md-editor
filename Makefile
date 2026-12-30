@@ -105,7 +105,8 @@ $(TESTS):
 PARTS := rust neovim $(TESTS)
 ALONE := quick speed
 JOBS ?= 4
-ALL := $(HERE)/tmp/test-all
+# override: test-all removes it, so nobody else says which folder it is.
+override ALL := $(HERE)/tmp/test-all
 test-all: build
 	@command -v ph >/dev/null || { echo "missing: ph, which tests/in_ph.py plays in"; exit 1; }
 	@rm -rf "$(ALL)" && mkdir -p "$(ALL)"
