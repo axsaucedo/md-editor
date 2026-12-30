@@ -3,7 +3,7 @@
 #   python3 tests/newer.py          MD_EDITOR=another/build shows that it fails there
 #   python3 tests/newer.py --show   what stands in the last row and in the page after each step, at 100 and at 80 columns
 import os, shutil, sys, time
-from pane import Pane, check, done, here, state
+from pane import Pane, check, done, here, state, wrong
 
 box = here / "tmp/newer"
 shutil.rmtree(box, ignore_errors=True)
@@ -64,10 +64,13 @@ for name, words in (("words from before", ("Omine" + ESC, "")), ("words from bef
     p = Pane(f, cols=80)
     foot = p.foot()
     check(f"{name}: it says that the page changed, and both keys", all(w in foot for w in ("never saved", "changed since", "y takes", "n leaves them")), foot)
-    check(f"{name}: and after y what one can do", all(w in p.type("y") for w in ("newer", ":w!", ":e!")), p.foot())
+    foot = p.type("y")
+    check(f"{name}: and after y what one can do", all(w in foot for w in ("newer", ":w!", ":e!")), foot)
     for keys in (":w\r", ":wq\r", "ZZ"):
         p.type(keys)
         check(f"{name}: {keys!r} does not write over it", f.read_text() == theirs, f.read_text())
+        if wrong:
+            break  # an editor that wrote closes at the next one
     # Killed once more before anybody has decided: it is asked in the same way.
     p.kill(9)
     p = Pane(f, cols=80)
