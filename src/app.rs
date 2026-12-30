@@ -114,6 +114,8 @@ pub struct App {
     /// The file for the comments of every page, if one was named.
     pub notes: Option<PathBuf>,
     pub clicked: (Option<Instant>, f64, f64, u32),
+    /// The swipe of 2 fingers: its last report, how far it went sideways and up or down of late, and whether it is one sideways.
+    swipe: (Option<Instant>, f64, f64, bool),
 }
 
 /// A page that a link led away from: where the cursor was, and how far down the page.
@@ -183,7 +185,7 @@ fn editor(text: &str) -> Editor {
 impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), editor(&text).lines().join("\n").as_str());
-        let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, aims: None, emptied: None, shut: false, along: None, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, came: 1, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0) };
+        let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, aims: None, emptied: None, shut: false, along: None, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, came: 1, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0), swipe: (None, 0.0, 0.0, false) };
         // Code and diffs are only to read.
         let code = language(&a.disk.path).is_some();
         (a.locked, a.fixed) = (code, code);
@@ -1932,6 +1934,21 @@ impl App {
         }
     }
 
+    /// Whether a report of the wheel goes the way of its swipe. No swipe is quite straight, so each has reports of the other
+    /// way in it. What counts is how far the fingers went of late, since a column is only half as far as a row: a swipe is one
+    /// sideways once it went 3 columns, and twice as far as up or down. It stays one until it is the other way round, or the fingers rest.
+    fn leads(&mut self, sideways: bool) -> bool {
+        let (cell, (last, mut across, mut along, mut aside)) = (self.size.cell, self.swipe);
+        if last.is_none_or(|t| t.elapsed() > Duration::from_millis(300)) {
+            (across, along, aside) = (0.0, 0.0, false);
+        }
+        across = across * 0.8 + if sideways { cell.0 as f64 } else { 0.0 };
+        along = along * 0.8 + if sideways { 0.0 } else { cell.1 as f64 };
+        aside = if aside { 2.0 * across > along } else { across > (3 * cell.0) as f64 && across > 2.0 * along };
+        self.swipe = (Some(Instant::now()), across, along, aside);
+        aside == sideways
+    }
+
     pub fn mouse(&mut self, b: u32, x: f64, y: f64, press: bool) {
         self.doomed = false;
         self.came = self.ed.cursor().0;
@@ -1939,14 +1956,16 @@ impl App {
             self.says.clear();
         }
         match b {
+            64..=67 if !self.leads(b > 65) => {}
             // A terminal sends one for each row that the fingers go.
             64 => self.scroll(-1),
             65 => self.scroll(1),
-            // Two fingers sideways, over something that is wider than the page.
+            // And one for each column sideways, over something that is wider than the page.
             66 | 67 => {
                 let row = self.page.row_at(y + (self.top * self.size.cell.1 as i64) as f64);
                 if let Some(at) = self.page.at_row(row, 0.0, false) {
-                    self.page.slide(at, if b == 67 { 0.04 } else { -0.04 });
+                    let column = 1.0 / self.size.cols as f64;
+                    self.page.slide(at, if b == 67 { column } else { -column });
                 }
             }
             0 if press && self.ask.is_some() => {

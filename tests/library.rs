@@ -381,3 +381,95 @@ fn too_much_for_an_engine_is_no_fault() {
     assert_eq!(r.line(), 607);
     assert!(t.elapsed().as_secs() < 10, "{:?}", t.elapsed());
 }
+
+/// A page with a table that is wider than it, between much text.
+fn with_a_wide_table(name: &str) -> impl Fn() -> Reader {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/library-swipes");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = dir.join(name);
+    let row = |w: &str| format!("|{}\n", format!(" {w} |").repeat(14));
+    let text = |n: usize| (0..n).map(|i| format!("Words {i}.\n\n")).collect::<String>();
+    std::fs::write(&page, format!("{}{}{}{}\n{}", text(6), row("Unbreakablehead"), row("---"), row("unbreakablecell").repeat(12), text(60))).unwrap();
+    move || Reader::open(page.clone(), None, 1, Size { cols: 100, rows: 40, cell: (16, 33) }, With::default()).unwrap()
+}
+
+/// Reports of the wheel over the table, D and U for down and up, R and L for sideways, with a wait after each.
+fn swipe(r: &mut Reader, reports: &str, y: f64, wait: u64) {
+    for c in reports.chars() {
+        r.mouse(match c { 'U' => 64, 'D' => 65, 'L' => 66, 'R' => 67, _ => unreachable!() }, 500.0, y, true);
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+    }
+}
+
+const TABLE: f64 = 700.0;
+
+#[test]
+fn a_swipe_sideways_moves_the_table_and_not_the_page() {
+    let open = with_a_wide_table("sideways.md");
+    for (mixed, wait) in [("RRRRRRDRRRRRRRRURRRRRR", 0), ("RRRRRRDDRRRRRRRRRRRRRR", 0), ("RRRRRRDRRRRRRRRURRRRRR", 20), ("LLLLLLLL", 0)] {
+        let (mut a, mut b) = (open(), open());
+        let was = a.sign(0, 39);
+        if mixed.starts_with('L') {
+            [&mut a, &mut b].into_iter().for_each(|r| swipe(r, &"R".repeat(40), TABLE, 0));
+            // Both rest, so that the way back is a new swipe on each, however slow the Mac is.
+            std::thread::sleep(std::time::Duration::from_millis(350));
+            assert_ne!(a.sign(0, 39), was);
+        }
+        let was = a.sign(0, 39);
+        swipe(&mut a, mixed, TABLE, wait);
+        swipe(&mut b, &mixed.replace(['U', 'D'], ""), TABLE, wait);
+        assert_ne!(a.sign(0, 39), was, "{mixed}: the table stands still");
+        assert!(a.sign(0, 39) == b.sign(0, 39), "{mixed}: the page moved too");
+    }
+}
+
+#[test]
+fn a_swipe_down_moves_the_page_and_not_the_table() {
+    let open = with_a_wide_table("down.md");
+    // From straight to as much sideways as down, which in reports is twice as many, since a cell is twice as high as wide.
+    for part in ["DDDDDDDDR", "DDDR", "DR", "RD", "RRD", "DDDDRRRR", "DDDDDDDDDDRRRRR", "RRRDDDDDD", "DDDDL", "LRD"] {
+        for (times, wait) in [(4, 0), (2, 20), (1, 350)] {
+            let (mut a, mut b) = (open(), open());
+            let was = a.sign(0, 39);
+            let mixed = part.repeat(times);
+            swipe(&mut a, &mixed, TABLE, wait);
+            swipe(&mut b, &mixed.replace(['L', 'R'], ""), TABLE, 0);
+            assert_ne!(a.sign(0, 39), was, "{mixed}, {wait} ms: the page stands still");
+            assert!(a.sign(0, 39) == b.sign(0, 39), "{mixed}, {wait} ms: the table moved too");
+        }
+    }
+    // Sideways at once after a long scroll: the table follows after at most 8 reports. Up counts as down does, and at the top
+    // of the page it leaves the table under the pointer.
+    let (mut a, mut b) = (open(), open());
+    swipe(&mut a, &("U".repeat(200) + &"R".repeat(8)), TABLE, 0);
+    swipe(&mut b, &"U".repeat(200), TABLE, 0);
+    assert!(a.sign(0, 39) != b.sign(0, 39), "the table does not follow after a long scroll");
+    // One way after the other, without lifting the hand for long.
+    let (mut a, mut b) = (open(), open());
+    swipe(&mut a, &("R".repeat(12) + &"D".repeat(20)), TABLE, 0);
+    swipe(&mut b, &"R".repeat(12), TABLE, 0);
+    assert!(a.sign(0, 39) != b.sign(0, 39), "the page does not follow after a swipe sideways");
+}
+
+#[test]
+fn a_swipe_sideways_ends_with_the_table() {
+    let open = with_a_wide_table("ends.md");
+    // Its pictures and not sign(), which also changes when a table that was never moved is pushed against its beginning.
+    let mut r = open();
+    let first = r.picture(0, 39);
+    swipe(&mut r, "LLLLLLLLLL", TABLE, 0);
+    assert!(r.picture(0, 39) == first, "before its beginning");
+    swipe(&mut r, &"R".repeat(600), TABLE, 0);
+    let end = r.picture(0, 39);
+    assert!(end != first);
+    swipe(&mut r, "RRRRRRRRRR", TABLE, 0);
+    assert!(r.picture(0, 39) == end, "past its end");
+    // 4 reports, since a new swipe needs them to begin and a slow Mac makes it one. What went past the end is more than that.
+    swipe(&mut r, "LLLL", TABLE, 0);
+    assert!(r.picture(0, 39) != end, "and it comes back at once");
+    swipe(&mut r, &"L".repeat(600), TABLE, 0);
+    assert!(r.picture(0, 39) == first);
+    // Over words nothing moves, neither the page nor the table under them.
+    swipe(&mut r, "RRRRRRRRRRDRRRRRRR", 100.0, 0);
+    assert!(r.picture(0, 39) == first, "over text");
+}

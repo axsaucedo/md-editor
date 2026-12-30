@@ -130,6 +130,20 @@ p.type("\x1b", 0.4)
 p.type("[<65;900;600M", 0.4)
 check("the rest of a report is no key", row(p) == 1 and "READING" in p.foot(), p.foot())
 p.kill()
+# 2 fingers sideways reach the program too: a wide table moves, and stands still while the reports lean downwards.
+wide = lambda w: "|" + f" {w} |" * 14 + "\n"
+# Without the comments of before, or the page is longer than the pane and moves.
+notes.unlink(missing_ok=True)
+f.write_text(wide("Unbreakablehead") + wide("---") + wide("unbreakablecell") * 4)
+p = Pane("-R", f)
+side = "\x1b[<67;900;150M"
+for what, keys, moves in (("down with sideways in it", (down + side) * 40, False), ("sideways", side * 20, True), ("to its end", side * 600, True), ("past its end", side * 20, False)):
+    p.seen = b""
+    p.type(keys, 0.6)
+    if moves:
+        p.until(lambda _: b"\x1b_G" in p.seen, 5)
+    check(f"a wide table, {what}", (b"\x1b_G" in p.seen) == moves, len(p.seen))
+p.kill()
 # Keys typed before the page is there.
 fast = here / "tmp/fast.md"
 fast.unlink(missing_ok=True)
