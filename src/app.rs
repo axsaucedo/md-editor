@@ -846,7 +846,7 @@ impl App {
     pub fn keep(&mut self) {
         let text = self.ed.text();
         if let Some(g) = &mut self.guard {
-            g.keep(&self.disk.path, (text != self.saved && !self.quit).then_some(&text));
+            g.keep(&self.disk, (text != self.saved && !self.quit).then_some(&text));
         }
         if self.quit {
             self.aside.iter_mut().for_each(|a| {
@@ -1606,10 +1606,13 @@ impl App {
         if let Some(left) = &self.left {
             match k {
                 "y" => {
-                    let text = left.text.clone();
+                    let (text, newer) = (left.text.clone(), left.newer);
                     self.put(&text);
+                    if newer {
+                        self.disk.is_newer();
+                    }
                     self.keep();
-                    self.says = "here they are, and not saved yet: :w saves, :e! goes back to the file".into();
+                    self.says = if newer { "the page is newer: :w! writes over it, :e! takes it" } else { "here they are, and not saved yet: :w saves, :e! goes back to the file" }.into();
                 }
                 "n" => self.says = {
                     let (at, home) = (left.aside().display().to_string(), std::env::var("HOME").unwrap_or_default());
@@ -2093,7 +2096,12 @@ impl App {
     pub fn status(&self) -> (String, Option<usize>) {
         if let Some(l) = &self.left {
             let lines = l.text.lines().count();
-            let ask = format!("Words that were never saved, from {} ({lines} lines).  y takes them  n leaves them", l.ago);
+            let ask = if l.newer {
+                // Both keys are seen in 80 columns too.
+                format!("Words never saved, and the page has changed since.  y takes  n leaves them  (from {}, {lines} lines)", l.ago)
+            } else {
+                format!("Words that were never saved, from {} ({lines} lines).  y takes them  n leaves them", l.ago)
+            };
             return (format!("\x1b[38;2;255;94;135m {}", fit(&ask, self.size.cols.saturating_sub(2))), None);
         }
         let name = match self.ed.mode().chars().next() {

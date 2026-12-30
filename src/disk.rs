@@ -24,6 +24,11 @@ fn stamp(path: &Path) -> Stamp {
     fs::metadata(path).ok().and_then(|m| Some((m.modified().ok()?, m.len(), m.ino())))
 }
 
+/// The same in letters, to be kept with the words that are not saved. Empty for a file that is not there.
+fn known(stamp: Stamp) -> String {
+    stamp.map_or(String::new(), |(at, len, ino)| format!("{} {len} {ino}", at.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()))
+}
+
 impl Disk {
     /// The file and its text. A name that is not there yet is a new file, as in Vim.
     pub fn open(path: PathBuf) -> Result<(Disk, String), String> {
@@ -54,6 +59,11 @@ impl Disk {
         let breaks = text.matches('\n').count();
         self.crlf = breaks > 0 && text.matches("\r\n").count() == breaks;
         Ok(if self.crlf { text.replace("\r\n", "\n") } else { text.into() })
+    }
+
+    /// What is there now is newer than the words in the editor, so it counts as written by somebody else.
+    pub fn is_newer(&mut self) {
+        (self.raw, self.stamp) = (None, None);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -160,7 +170,8 @@ fn over(path: &Path, bytes: &[u8], sure: bool) -> std::io::Result<()> {
 }
 
 /// Where words are kept that are not saved: one file for each program that runs, which begins with the
-/// name of its page. A lock that ends with the program tells whether it still runs.
+/// name of its page and, behind a zero byte, the time, length and number of the page that they were typed on.
+/// A lock that ends with the program tells whether it still runs.
 pub struct Guard {
     dir: PathBuf,
     name: String,
@@ -174,6 +185,8 @@ pub struct Left {
     file: PathBuf,
     pub text: String,
     pub ago: String,
+    /// Somebody else has written the page since.
+    pub newer: bool,
 }
 
 impl Guard {
@@ -196,14 +209,14 @@ impl Guard {
     }
 
     /// Keep the words of a page, or let go of them when there is nothing to lose.
-    pub fn keep(&mut self, page: &Path, text: Option<&str>) {
+    pub fn keep(&mut self, disk: &Disk, text: Option<&str>) {
         let file = self.file();
         match text {
             Some(text) if self.kept.as_deref() == Some(text) => {}
             Some(text) => {
-                let page = std::path::absolute(page).unwrap_or(page.into());
+                let page = std::path::absolute(&disk.path).unwrap_or(disk.path.clone());
                 let new = file.with_extension("new");
-                let done = fs::write(&new, format!("{}\n{text}", page.display())).and_then(|_| fs::rename(&new, &file));
+                let done = fs::write(&new, format!("{}\0{}\n{text}", page.display(), known(disk.stamp))).and_then(|_| fs::rename(&new, &file));
                 if done.is_ok() {
                     self.kept = Some(text.into());
                 }
@@ -226,7 +239,8 @@ impl Guard {
         // By a link it is the same page.
         let real = |p: &Path| fs::canonicalize(p).or_else(|_| std::path::absolute(p)).unwrap_or(p.into());
         let page = real(page);
-        let mut all: Vec<(SystemTime, PathBuf, String)> = vec![];
+        let now = stamp(&page);
+        let mut all: Vec<(SystemTime, PathBuf, String, bool)> = vec![];
         for e in fs::read_dir(&self.dir).ok()?.flatten() {
             let file = e.path();
             if file.extension().is_none_or(|x| x != "unsaved") || file == self.file() {
@@ -234,15 +248,18 @@ impl Guard {
             }
             let runs = File::open(file.with_extension("lock")).is_ok_and(|l| l.try_lock().is_err());
             let Ok(all_of_it) = fs::read_to_string(&file) else { continue };
-            if let Some((name, text)) = all_of_it.split_once('\n')
+            if let Some((head, text)) = all_of_it.split_once('\n')
+                && let (name, was) = head.split_once('\0').map_or((head, None), |(name, was)| (name, Some(was)))
                 && real(Path::new(name)) == page
                 && !runs
                 && let Ok(at) = e.metadata().and_then(|m| m.modified())
             {
-                all.push((at, file, text.into()));
+                // Without a note of what the page was, as from an editor of before, the time tells.
+                let newer = now.is_some_and(|n| was.map_or(n.0 > at, |was| was != known(now)));
+                all.push((at, file, text.into(), newer));
             }
         }
-        let (at, file, text) = all.into_iter().max_by_key(|a| a.0)?;
+        let (at, file, text, newer) = all.into_iter().max_by_key(|a| a.0)?;
         let minutes = at.elapsed().unwrap_or_default().as_secs() / 60;
         let ago = match minutes {
             0 => "a moment ago".into(),
@@ -250,7 +267,7 @@ impl Guard {
             120..=2879 => format!("{} hours ago", minutes / 60),
             _ => format!("{} days ago", minutes / 1440),
         };
-        Some(Left { file, text, ago })
+        Some(Left { file, text, ago, newer })
     }
 }
 
