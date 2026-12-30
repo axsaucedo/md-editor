@@ -70,7 +70,7 @@ Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff
 
 ## Working on it
 
-`make test` runs all checks and takes some minutes, `make lint` runs clippy. `make neovim` sends the same keys into Neovim and into this and compares the two. `make speed` measures from a key to the finished screen. Why it is as it is: [the architecture](adrs/README.md) and [what we learned while building](.github/adrs/001-markdown-editor/learnings/first-version-learnings.md).
+`make test` runs the checks and takes some minutes, `make test-all` adds those against Neovim and the clock and runs every one to its end, `make lint` runs clippy. `make neovim` sends the same keys into Neovim and into this and compares the two. `make speed` measures from a key to the finished screen. Why it is as it is: [the architecture](adrs/README.md) and [what we learned while building](.github/adrs/001-markdown-editor/learnings/first-version-learnings.md).
 
 ## Licence
 

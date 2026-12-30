@@ -17,7 +17,7 @@ BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 override TRY := $(HERE)/tmp/try
 
-.PHONY: help setup build run try try-read quick test lint neovim speed film install clean
+.PHONY: help setup build run try try-read quick test test-all rust lint neovim speed film install clean
 help:
 	@echo "make setup               once: fetch our two engines and the crates"
 	@echo "make run FILE=page.md    edit a file"
@@ -25,7 +25,8 @@ help:
 	@echo "make try-read            the same, opened to read and comment: i edits, Escape goes back"
 	@echo "make build               target/release/md-editor"
 	@echo "make quick               after each change: what needs no terminal, in seconds. ONLY='tables front' takes some"
-	@echo "make test                all checks, some minutes"
+	@echo "make test                all checks but those against Neovim and the clock, some minutes"
+	@echo "make test-all            every check there is, to the end whatever fails, and how many passed. JOBS=4"
 	@echo "make lint                clippy, no warning allowed"
 	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
 	@echo "make speed               from a key to the finished screen"
@@ -74,7 +75,8 @@ try-read:
 	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" try HOW=-R PAGE="$(PAGE)"
 
 # Beside each other, since most of their time is waiting for a terminal.
-TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 round_5 modes words links copy whole front hidden down run_a_block glide closes tables safety random_keys round_trip
+# Each file of tests/ is one, also a new one. pane is what they share, quick runs others of them, and neovim and speed stand below.
+TESTS := $(filter-out pane quick neovim speed,$(basename $(notdir $(wildcard $(HERE)/tests/*.py))))
 random_keys: ARGS := 60 1
 round_trip: ARGS := "$(HERE)"
 
@@ -83,12 +85,36 @@ quick: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
 	@cargo build --offline --quiet --manifest-path "$(HERE)/Cargo.toml"
 	@python3 "$(HERE)/tests/quick.py" $(ONLY)
 
-test: build
-	@cargo test --release --offline --quiet --manifest-path "$(HERE)/Cargo.toml" -- --nocapture
+rust: build
+	@cargo test --release --offline --quiet --no-fail-fast --manifest-path "$(HERE)/Cargo.toml" -- --nocapture --include-ignored
+
+test: rust
 	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" -k -j5 $(TESTS)
 
 $(TESTS):
 	@python3 "$(HERE)/tests/$@.py" $(ARGS)
+
+# Every check there is. Left out: film, which draws for a person to look at, and the spikes in .github/adrs, which are research.
+# quick is the same scripts with the build that looks for overflows. It takes their folders in tmp, so it runs after them, and
+# speed is last, since it goes by the clock.
+PARTS := rust neovim $(TESTS)
+ALONE := quick speed
+JOBS ?= 4
+ALL := $(HERE)/tmp/test-all
+test-all: build
+	@command -v ph >/dev/null || { echo "missing: ph, which tests/in_ph.py plays in"; exit 1; }
+	@rm -rf "$(ALL)" && mkdir -p "$(ALL)"
+	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" -j$(JOBS) $(PARTS:%=all/%)
+	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" -j1 $(ALONE:%=all/%)
+	@worst=0; ok=0; red=0; none=0; for p in $(PARTS) $(ALONE); do \
+	  if ! test -s "$(ALL)/$$p"; then none=$$((none + 1)); test $$worst -gt 0 || worst=1; continue; fi; \
+	  read c < "$(ALL)/$$p"; if test $$c = 0; then ok=$$((ok + 1)); else red=$$((red + 1)); test $$worst -ge $$c || worst=$$c; fi; \
+	done; echo "test-all: $$ok parts passed, $$red failed, $$none didn't run. What each said is in tmp/test-all/"; exit $$worst
+
+# One part: all it says in a file, its last line on the screen, and more of it when it is red.
+all/%:
+	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" $* > "$(ALL)/$*.txt" 2>&1; c=$$?; echo $$c > "$(ALL)/$*"; \
+	  if test $$c = 0; then printf '%-12s passed  ' $*; tail -1 "$(ALL)/$*.txt"; else printf '%-12s FAILED, exit %s\n' $* $$c; tail -25 "$(ALL)/$*.txt"; fi
 
 lint: build
 	@cargo clippy --release --offline --quiet --all-targets --manifest-path "$(HERE)/Cargo.toml" -- -D warnings
