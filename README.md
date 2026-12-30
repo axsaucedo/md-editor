@@ -1,6 +1,7 @@
 # md-editor
 
 A Markdown editor for the terminal. The page looks finished while you edit it, and the keys are Vim's.
+
 ![A page with a table, tasks and a diagram is read with j and Tab, a paragraph gets a comment, i shows the marks of Markdown while a word is changed, and after Escape the page looks finished again and :w saves it](docs/film.webp)
 
 It needs a Mac with [Ghostty](https://ghostty.org), since real type needs a terminal that shows pictures, and [Rust](https://rustup.rs) and `git` to build it.
@@ -14,7 +15,7 @@ make try-read             # the same, opened to read and comment
 make install              # put md-editor into ~/.local/bin, then: md-editor notes.md
 ```
 
-In Ghostty it also runs inside [ph](https://github.com/axsaucedo/phactory), a program for many agent sessions in one terminal. kitty should work and nobody has tried it. Without a network it builds too, once cargo has the crates, with clones of [rustvim](https://github.com/axsaucedo/rustvim) and [micro-mermaid](https://github.com/axsaucedo/micro-mermaid) that you have already: `make build VIM=/path/to/rustvim MERMAID=/path/to/micro-mermaid`.
+In Ghostty it also runs inside [ph](https://github.com/axsaucedo/phactory), a program for many agent sessions in one terminal. kitty should work and nobody has tried it. Without a network it builds too, once cargo has the crates, with clones of [rustvim](https://github.com/axsaucedo/rustvim) and [micro-mermaid](https://github.com/axsaucedo/micro-mermaid) that you have already, if they hold the two commits that the [Makefile](Makefile) names: `make build VIM=/path/to/rustvim MERMAID=/path/to/micro-mermaid`.
 
 ## Keys
 
@@ -55,11 +56,10 @@ Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff
 
 ## Your files are safe
 
-- A save is whole or not at all, and changes only what you changed. Only a file with two names, or one in a folder that you may not write, is written in place, so a crash in that moment can leave half of it.
+- A save is whole or not at all, and changes only what you changed. Only a file with two names (a hard link), or one in a folder that you may not write, is written in place, so a crash in that moment can leave half of it.
 - What you typed and did not save is kept in `~/.local/state/md-editor` with every key. After a crash or a closed pane, the next opening asks whether you want it.
 - When somebody else writes the page while it is open, you see their text at once if you have changed nothing. If you have, `:w` stops, `:w!` writes over theirs and `:e!` takes theirs.
 - Comments are in `notes.notes.txt` beside `notes.md`, as plain text with the line and the words they belong to, for an agent to read. Each letter is on the disk as you type it, and a comment that is cut off stays there as `(unfinished) ...`. The page itself is not touched.
-
 - A page may come from a stranger. Links go outside only with `http`, `https` and `mailto`, or to a file that a viewer shows. A picture shows if it is in the folder of the page or below, and one from elsewhere once you open it like a link.
 
 ## What it does not do yet
