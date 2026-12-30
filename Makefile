@@ -32,7 +32,7 @@ help:
 	@echo "make quick               after each change: what needs no terminal, in seconds. ONLY='tables front' takes some"
 	@echo "make test                all checks but those against Neovim and the clock, some minutes"
 	@echo "make test-all            every check there is, to the end whatever fails, and how many passed. JOBS=4"
-	@echo "make lint                clippy, no warning allowed"
+	@echo "make lint                clippy and ruff, no warning allowed"
 	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
 	@echo "make speed               from a key to the finished screen"
 	@echo "make film                draw the film of the README anew, without a terminal. It needs Pillow"
@@ -126,10 +126,11 @@ all/%:
 	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" $* > "$(ALL)/$*.txt" 2>&1; c=$$?; echo $$c > "$(ALL)/$*"; \
 	  if test $$c = 0; then printf '%-12s passed  ' $*; tail -1 "$(ALL)/$*.txt"; else printf '%-12s FAILED, exit %s\n' $* $$c; tail -25 "$(ALL)/$*.txt"; fi
 
+# Without cargo fmt --check: the code is laid out by hand, and rustfmt would change it in 516 places.
 lint: build
 	@cargo clippy --release --offline --quiet --all-targets --manifest-path "$(HERE)/Cargo.toml" -- -D warnings
-	@echo "Python: this project has no linter for it, so its files are only compiled"
-	@"$(PY)" -m compileall -q "$(HERE)/tests" "$(HERE)/docs"
+	@command -v ruff >/dev/null || { echo "missing: ruff, which reads the Python"; exit 1; }
+	@ruff check --quiet --no-cache --select F,E9 "$(HERE)/tests" "$(HERE)/docs"
 	@echo "lint: all good"
 
 # How the engine's project asks Neovim, borrowed as it was at that commit.
