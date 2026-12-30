@@ -63,6 +63,7 @@ build: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
 	@cargo build --release --offline --quiet --manifest-path "$(HERE)/Cargo.toml"
 
 run: build
+	@[ -n "$(FILE)" ] || { echo "make run needs a file: make run FILE=page.md. make try opens a sample"; exit 2; }
 	@"$(BIN)" "$(FILE)"
 
 # Copies stand under tmp/try with their whole path, so that links between pages lead where they do in truth.
