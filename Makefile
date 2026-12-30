@@ -118,6 +118,8 @@ all/%:
 
 lint: build
 	@cargo clippy --release --offline --quiet --all-targets --manifest-path "$(HERE)/Cargo.toml" -- -D warnings
+	@echo "Python: this project has no linter for it, so its files are only compiled"
+	@python3 -m compileall -q "$(HERE)/tests" "$(HERE)/docs"
 	@echo "lint: all good"
 
 # How the engine's project asks Neovim, borrowed as it was at that commit.
