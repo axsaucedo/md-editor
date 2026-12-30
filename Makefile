@@ -13,6 +13,11 @@ VIM := $(HERE)/tmp/from/rustvim-$(VIM_AT)
 MERMAID_FROM := https://github.com/axsaucedo/micro-mermaid.git
 MERMAID_AT := 7bfcb05f73c7ce64f98dc1adfd0adbc8c72d06e0
 MERMAID := $(HERE)/tmp/from/micro-mermaid-$(MERMAID_AT)
+# The real Python, looked up once: python3 can be a script that looks for the version at each start.
+ifndef PY
+PY := $(shell python3 -c 'import sys; print(sys.executable)')
+endif
+export PY
 BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 override TRY := $(HERE)/tmp/try
@@ -83,7 +88,7 @@ round_trip: ARGS := "$(HERE)"
 # After each change, in seconds. It leaves out what needs a terminal or the optimised program, so make test stands before a merge.
 quick: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
 	@cargo build --offline --quiet --manifest-path "$(HERE)/Cargo.toml"
-	@python3 "$(HERE)/tests/quick.py" $(ONLY)
+	@"$(PY)" "$(HERE)/tests/quick.py" $(ONLY)
 
 rust: build
 	@cargo test --release --offline --quiet --no-fail-fast --manifest-path "$(HERE)/Cargo.toml" -- --nocapture --include-ignored
@@ -92,7 +97,7 @@ test: rust
 	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" -k -j5 $(TESTS)
 
 $(TESTS):
-	@python3 "$(HERE)/tests/$@.py" $(ARGS)
+	@"$(PY)" "$(HERE)/tests/$@.py" $(ARGS)
 
 # Every check there is. Left out: film, which draws for a person to look at, and the spikes in .github/adrs, which are research.
 # quick is the same scripts with the build that looks for overflows. It takes their folders in tmp, so it runs after them, and
@@ -119,20 +124,20 @@ all/%:
 lint: build
 	@cargo clippy --release --offline --quiet --all-targets --manifest-path "$(HERE)/Cargo.toml" -- -D warnings
 	@echo "Python: this project has no linter for it, so its files are only compiled"
-	@python3 -m compileall -q "$(HERE)/tests" "$(HERE)/docs"
+	@"$(PY)" -m compileall -q "$(HERE)/tests" "$(HERE)/docs"
 	@echo "lint: all good"
 
 # How the engine's project asks Neovim, borrowed as it was at that commit.
 neovim: build
 	@$(call fetched,$(VIM),$(VIM_FROM),$(VIM_AT),rustvim)
 	@git -C "$(VIM)" archive $(VIM_AT) check/nvim.py check/options.vim | tar -x -C "$(HERE)/tmp"
-	@python3 "$(HERE)/tests/neovim.py" $(A)
+	@"$(PY)" "$(HERE)/tests/neovim.py" $(A)
 
 speed: build
-	@python3 "$(HERE)/tests/speed.py"
+	@"$(PY)" "$(HERE)/tests/speed.py"
 
 film: build
-	@python3 "$(HERE)/docs/film.py"
+	@"$(PY)" "$(HERE)/docs/film.py"
 
 install: build
 	@mkdir -p "$(HOME)/.local/bin" && install "$(BIN)" "$(HOME)/.local/bin/md-editor"
