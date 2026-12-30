@@ -258,8 +258,8 @@ impl Guard {
                 && !runs
                 && let Ok(at) = e.metadata().and_then(|m| m.modified())
             {
-                // Without that number, as from an editor of before, the time tells.
-                let newer = disk.raw.is_some() && was.map_or(disk.stamp.is_some_and(|s| s.0 > at), |was| was != known(disk.raw.as_deref()));
+                // Without that number nobody knows, and then nothing is written over.
+                let newer = disk.raw.is_some() && was != Some(known(disk.raw.as_deref()).as_str());
                 all.push((at, file, text.into(), newer));
             }
         }

@@ -106,16 +106,15 @@ for name, keys, page in (("a page as it was", "Omine" + ESC, "one\n"), ("after a
     check(f"{name}: and :w writes", f.exists() and f.read_text().startswith("mine\n"), p.foot())
     p.close()
 
-# Words that an editor kept which did not note what the page was: then the time of both tells.
-for name, wrote, newer in (("older", 100, False), ("newer", -100, True)):
-    left("Omine" + ESC)
-    kept = next((state / "md-editor").glob("*.unsaved"))
-    kept.write_text(f"{f}\nmine\n")
-    now = time.time()
-    os.utime(f, (now - wrote, now - wrote))
-    p = Pane(f)
-    check(f"words of an editor from before, a page that is {name}", "never saved" in p.foot() and ("changed since" in p.foot()) == newer, p.foot())
-    p.type("n")
-    p.close()
+# Words that were kept without a note of what the page was, and the page has an old time: nobody knows, so it is not written over.
+left("Omine" + ESC)
+next((state / "md-editor").glob("*.unsaved")).write_text(f"{f}\nmine\n")
+os.utime(f, (time.time() - 100, time.time() - 100))
+p = Pane(f)
+check("words without a note of the page are asked about", "never saved" in p.foot() and "changed since" in p.foot(), p.foot())
+p.type("y")
+p.type(":w\r")
+check("and do not go over it", f.read_text() == theirs, f.read_text())
+p.close()
 
 done("newer")
