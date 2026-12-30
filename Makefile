@@ -107,8 +107,12 @@ ALONE := quick speed
 JOBS ?= 4
 # override: test-all removes it, so nobody else says which folder it is.
 override ALL := $(HERE)/tmp/test-all
-test-all: build
+has = git -C "$(1)" cat-file -e "$(2)^{commit}" 2>/dev/null || { echo "missing: $(3) at $(2), which only make setup fetches, or name a folder that has it with $(4)=FOLDER"; exit 1; }
+test-all:
+	@$(call has,$(VIM),$(VIM_AT),rustvim,VIM)
+	@$(call has,$(MERMAID),$(MERMAID_AT),micro-mermaid,MERMAID)
 	@command -v ph >/dev/null || { echo "missing: ph, which tests/in_ph.py plays in"; exit 1; }
+	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" build
 	@rm -rf "$(ALL)" && mkdir -p "$(ALL)"
 	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" -j$(JOBS) $(PARTS:%=all/%)
 	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" -j1 $(ALONE:%=all/%)
