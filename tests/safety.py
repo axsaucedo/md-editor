@@ -62,6 +62,37 @@ check("words that could not be kept anew are still there", "never saved" in p.fo
 p.type("n")
 p.close()
 
+# Two at once on one page, and both are killed: the newest words are asked about first, and then the others.
+shutil.rmtree(state)
+f.write_text("one\n")
+p, q = Pane(f), Pane(f)
+p.type("Ofirst\x1b")
+q.type("Osecond\x1b")
+p.kill(9)
+q.kill(9)
+p = Pane(f)
+p.type("y")
+p.type(":w\r")
+check("of two that were left the newest comes first", f.read_text() == "second\none\n", f.read_text())
+p.close()
+p = Pane(f)
+check("and then the other", "never saved" in p.foot(), p.foot())
+p.type("n")
+p.close()
+
+# A link that leads to no text: one stays on the page, and what is typed after that is kept as before.
+shutil.rmtree(state)
+f.write_text("[a](bad.md)\n\ntwo\n")
+(box / "bad.md").write_bytes(b"caf\xe9\n")
+p = Pane("-R", f)
+check("a link to no text is not opened", "not text" in p.type("\t\r"), p.foot())
+p.type("Gx")
+p.kill(9)
+p = Pane(f)
+check("words typed after a link that did not open are kept", "never saved" in p.foot(), p.foot())
+p.type("n")
+p.close()
+
 # The page is opened by another name the next time.
 shutil.rmtree(state)
 other = box / "other name.md"
@@ -108,6 +139,11 @@ print(f"killed {kills} times while saving, the last had {whole.index(now) if now
 
 Pane(f).close()
 check("the next one sweeps up", not list(box.glob(".*.new")))
+runs = box / f".page.md.{os.getpid()}.new"
+runs.write_text("half")
+Pane(f).close()
+check("but not what a program that still runs is writing", runs.exists())
+runs.unlink()
 
 # Somebody else writes the page.
 shutil.rmtree(state, ignore_errors=True)
@@ -129,10 +165,31 @@ others("theirs\n")
 check("it says so when something is", "somebody else" in p.until(lambda foot: "somebody else" in foot), p.foot())
 p.type(":w\r")
 check(":w does not write over it", f.read_text() == "theirs\n")
+for keys in (":wq\r", "ZZ"):
+    p.type(keys)
+    check(f"{keys!r} does not close then, and writes nothing", not os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) and f.read_text() == "theirs\n", p.foot())
 p.type(":e\r")
 check(":e does not drop words", "not written" in p.foot(), p.foot())
 p.type(":e!\rAx\x1b:w\r")
 check(":e! takes theirs", f.read_text() == "theirsx\n", f.read_text())
+p.close()
+
+# Written in place, and as long as before: only the time tells.
+f.write_text("one\n")
+p = Pane(f)
+p.type("x")
+f.write_text("two\n")
+p.type(":w\r")
+check(":w does not write over a page of the same length", f.read_text() == "two\n", f.read_text())
+p.close()
+# Gone: the words are all that is left of it, so :w makes it again. And :w with a name is not :w.
+f.write_text("one\n")
+p = Pane(f)
+p.type("x:w other.md\r")
+check(":w with a name behind it is refused, and saves nothing", "no such command" in p.foot() and f.read_text() == "one\n", p.foot(), f.read_text())
+f.unlink()
+p.type(":w\r")
+check("a page that somebody has deleted is made again", f.exists() and f.read_text() == "ne\n", p.foot())
 p.close()
 
 # An agent answers a comment and writes a new one, while the words of the first are changed and all moves down a line. :w comes
