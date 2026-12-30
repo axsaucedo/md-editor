@@ -89,7 +89,7 @@ check(":e! takes theirs, and one goes on from there", f.read_text() == "mine too
 p.close()
 
 # Nobody else has written: as it was, and :w writes. Also after a save, and for a page that is not there yet.
-for name, keys, page in (("a page as it was", "Omine" + ESC, "one\n"), ("after a save", "Oa" + ESC + ":w\rOmine" + ESC, "one\n"), ("a new page", "imine" + ESC, None)):
+for name, keys, page in (("a page as it was", "Omine" + ESC, "one\n"), ("after a save", "Oa" + ESC + ":w\rOmine" + ESC, "one\n"), ("a new page", "imine" + ESC, None), ("the same text written anew", "Omine" + ESC, "one\n")):
     shutil.rmtree(state, ignore_errors=True)
     f.unlink(missing_ok=True)
     if page:
@@ -97,6 +97,8 @@ for name, keys, page in (("a page as it was", "Omine" + ESC, "one\n"), ("after a
     p = Pane(f)
     p.type(keys)
     p.kill(9)
+    if "anew" in name:
+        others(page)
     p = Pane(f)
     check(f"{name}: it asks as ever", "never saved" in p.foot() and "changed since" not in p.foot(), p.foot())
     p.type("y")

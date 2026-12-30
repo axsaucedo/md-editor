@@ -836,7 +836,7 @@ impl App {
     /// Keep what is typed from here on, and ask about what was left behind.
     pub fn watch(&mut self, guard: Option<Guard>) {
         self.guard = guard;
-        self.left = self.guard.as_ref().and_then(|g| g.left(&self.disk.path));
+        self.left = self.guard.as_ref().and_then(|g| g.left(&self.disk));
         if let Some(l) = self.left.take_if(|l| l.text == self.saved) {
             l.done();
         }
