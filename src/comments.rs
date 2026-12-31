@@ -274,14 +274,16 @@ impl Comments {
     pub fn keep(&mut self, was: Option<&Comment>, mut new: Comment) -> Result<(), String> {
         self.refresh();
         (self.draft, self.was) = (None, None);
-        if let Some(i) = was.and_then(|w| self.all.iter().position(|c| c.is(w))) {
+        let at = was.and_then(|w| self.all.iter().position(|c| c.is(w)));
+        if let Some(i) = at {
             self.all.remove(i);
         }
         if !new.says.trim().is_empty() {
             if new.to > new.from {
                 new.quote = quote(&self.text, &self.letters().0, new.from, new.to);
             }
-            self.all.push(new);
+            // One that is changed keeps its place among those on the same words.
+            self.all.insert(at.unwrap_or(self.all.len()), new);
             self.sort();
         }
         self.write()
