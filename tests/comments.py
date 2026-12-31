@@ -65,6 +65,11 @@ if not whole.endswith("comments.md:16: all\n    > On the whole page\n"):
 check("opened again and changed", "]c<CR> more<CR>", ["16: all more"], old=whole)
 check("the page grows at its end", "Call<CR>ggi<Esc>Gonew<Esc>gg]c<CR> x<CR>", ["17: all x"], page + "new\n")
 check("and at its top", "Call<CR>ggi<Esc>Onew<Esc>]c<CR> x<CR>", ["17: all x"], "new\n" + page)
+unseen = "word\n\n<!-- a -->\n"
+heads = after("Cone<CR>Ctwo<CR>ggj<CR> x<CR>", unseen)[1]
+if heads != ["3: one x", "3: two"]:
+    bad += 1
+    print("two at an end that nobody sees do not stand in their order:", heads)
 # After Enter one is on what comes next, and a letter that moves is no letter of the comment.
 check("finished with Enter", "j<CR>one<CR>jkjkjjjkkk", ["3: one"])
 # The row of a comment is one more on the way, down and up, reading and in normal mode.
