@@ -53,6 +53,18 @@ check("a comment in a diagram that changed", ":12<CR><CR>one<CR>:12<CR>i<Esc>A<B
 check("a selection has a comment of its own", "j<CR>one<CR>kkVjj<CR>two<CR>", ["3: one", "3: two"])
 # Enter on the line begins a new one, each time.
 check("more on one line", "j<CR>one<CR>kk<CR>two<CR>kkk<CR>three<CR>", ["3: one", "3: two", "3: three"])
+# C comments on the whole page, from everywhere, and it stays one also when the page is read again or changes.
+for name, keys, had in (("while one reads", "Call<CR>", ["16: all"]), ("on the row of a comment", "j<CR>one<CR>kCall<CR>", ["3: one", "16: all"]), ("twice", "Cone<CR>ggCtwo<CR>", ["16: one", "16: two"]), ("and nothing", "C<CR>", [])):
+    for how in ("-R", "-M"):
+        check(f"C {name} with {how}", keys, had, how=how)
+check("C in normal mode where nothing can change", "jlCall<CR>", ["16: all"], how="-M")
+whole = after("Call<CR>")[2]
+if not whole.endswith("comments.md:16: all\n    > On the whole page\n"):
+    bad += 1
+    print("a comment on the whole page says so in the file:", repr(whole))
+check("opened again and changed", "]c<CR> more<CR>", ["16: all more"], old=whole)
+check("the page grows at its end", "Call<CR>ggi<Esc>Gonew<Esc>gg]c<CR> x<CR>", ["17: all x"], page + "new\n")
+check("and at its top", "Call<CR>ggi<Esc>Onew<Esc>]c<CR> x<CR>", ["17: all x"], "new\n" + page)
 # After Enter one is on what comes next, and a letter that moves is no letter of the comment.
 check("finished with Enter", "j<CR>one<CR>jkjkjjjkkk", ["3: one"])
 # The row of a comment is one more on the way, down and up, reading and in normal mode.

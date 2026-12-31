@@ -11,6 +11,9 @@ use crate::code::language;
 use crate::page::letters;
 use std::path::{Path, PathBuf};
 
+/// What a comment on the whole page has in the file in place of the words it is about.
+pub const WHOLE: &str = "On the whole page";
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Comment {
     /// The part of the page it is about. Empty when that text is gone.
@@ -21,6 +24,12 @@ pub struct Comment {
 }
 
 impl Comment {
+    /// One on the whole page, which stands at its end.
+    pub fn whole(text: &str) -> Comment {
+        let end = text.trim_end().len();
+        Comment { from: end, to: end, says: String::new(), quote: WHOLE.into() }
+    }
+
     /// Whether it is this one. Its words on the page may have changed since, or its place.
     pub fn is(&self, other: &Comment) -> bool {
         self.says == other.says && (self.quote == other.quote || (self.from, self.to) == (other.from, other.to))
@@ -180,6 +189,10 @@ impl Comments {
             }
         }
         for (line, _, c) in found.iter_mut().filter(|f| !f.1) {
+            if c.quote == WHOLE {
+                *c = Comment { says: std::mem::take(&mut c.says), ..Comment::whole(&self.text) };
+                continue;
+            }
             let gone = || {
                 let at = self.text.split_inclusive('\n').take(line.saturating_sub(1)).map(str::len).sum();
                 (at, at)
@@ -304,6 +317,10 @@ impl Comments {
         self.text = text.into();
         self.page_letters.take();
         for c in self.all.iter_mut().chain(&mut self.draft) {
+            if c.quote == WHOLE {
+                *c = Comment { says: std::mem::take(&mut c.says), ..Comment::whole(text) };
+                continue;
+            }
             let gone = c.from == c.to;
             c.from = if c.from >= end { c.from - end + now } else if c.from <= a { c.from } else { now };
             c.to = if c.to <= a { c.to } else if c.to >= end { c.to - end + now } else { a };

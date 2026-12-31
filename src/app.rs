@@ -1,7 +1,7 @@
 // One page that is open: the engine holds its text and does the keys, page.rs lays it out, and here is
 // what is between the two: the cursor on the page, the view, comments, links, and the row at the bottom.
 use crate::code::{foreign, language};
-use crate::comments::{Comment, Comments};
+use crate::comments::{Comment, Comments, WHOLE};
 use crate::disk::{Disk, Guard, Left};
 use crate::field::{Did, Field, fit};
 use crate::page::{self, Eye, Link, Over, Page, Rect, Said};
@@ -398,13 +398,13 @@ impl App {
             let part = c.from > whole.0 + 4 || c.to < whole.1 || c.to > whole.1;
             let at = text[..c.from.min(text.len())].matches('\n').count() + 1;
             let at = places.get(at - 1).map_or(at, |p| p.1);
-            if c.to <= c.from { "its words are gone from the page".into() } else if part { format!("line {at}, on '{words}'") } else { format!("line {at}") }
+            if c.quote == WHOLE { "on the whole page".into() } else if c.to <= c.from { "its words are gone from the page".into() } else if part { format!("line {at}, on '{words}'") } else { format!("line {at}") }
         };
         // One whose words are gone stands at the line where they were.
         let place = |c: &Comment| if c.to > c.from { App::end(text, c) } else { c.from.min(text.trim_end().len()) };
         let mut all: Vec<Said> = self.comments.all.iter().enumerate().map(|(i, c)| Said { at: place(c), text: c.says.clone(), under: line(c), on: Some(i) == on, caret: None, sent: false }).collect();
         if let Some(a) = &self.ask {
-            let under = if a.sure && a.was.is_some() { "leave it as it was? Escape again drops what you changed, any other key goes on" } else if a.sure { "delete this comment? Escape again deletes it, any other key goes on" } else { "you are typing a comment: Enter finishes it" };
+            let under = if a.sure && a.was.is_some() { "leave it as it was? Escape again drops what you changed, any other key goes on" } else if a.sure { "delete this comment? Escape again deletes it, any other key goes on" } else if a.about.quote == WHOLE { "you are typing a comment on the whole page: Enter finishes it" } else { "you are typing a comment: Enter finishes it" };
             let typed = Said { at: place(&a.about), text: a.field.text.clone(), under: under.into(), on: true, caret: Some(a.field.caret()), sent: false };
             match on.filter(|_| a.was.is_some()) {
                 Some(i) => all[i] = typed,
@@ -499,6 +499,14 @@ impl App {
         // One that was cut off, as by a closed pane, goes on where it was.
         let says = parts(&about.says).0.to_string();
         self.ask = Some(Ask { field: Field::new(says, true), about, was, sure: false });
+    }
+
+    /// C while one reads: a new comment on the whole page, at its end.
+    fn ask_on_all(&mut self) {
+        let about = Comment::whole(&self.text());
+        self.go(about.from);
+        self.chosen = None;
+        self.ask = Some(Ask { field: Field::new(String::new(), true), about, was: None, sure: false });
     }
 
     /// A key for the comment that is being typed.
@@ -1657,6 +1665,10 @@ impl App {
             self.says = if self.locked || self.fixed || self.with.closes.is_some() { self.way_out() } else { ":q closes".into() };
             return;
         }
+        // Also on the row of a comment. In normal mode C is Vim's, if the page may change.
+        if free && self.eats == 0 && k == "C" && (self.locked || self.fixed) {
+            return self.ask_on_all();
+        }
         if self.on_comment(k, doomed) {
             return;
         }
@@ -2159,6 +2171,8 @@ impl App {
                 1 => "]c 1 comment   Enter comments   ".into(),
                 n => format!("]c {n} comments   Enter comments   "),
             };
+            // It is the first one, so it goes first where there is no room.
+            let few = if (self.locked || self.fixed) && self.ed.selection().is_none() { format!("C comments on all of it   {few}") } else { few };
             match &self.ask {
                 Some(a) if a.sure && a.was.is_some() => "Escape again leaves it as it was   any other key goes on".into(),
                 Some(a) if a.sure => "Escape again deletes it   any other key goes on".into(),
