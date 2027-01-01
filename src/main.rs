@@ -135,8 +135,13 @@ fn one(args: Vec<String>, say: &mut dyn Write) -> i32 {
     let (mut trace, mut lines, mut notes, mut read, mut fixed) = (false, false, None, false, false);
     let (mut print, mut all, mut with) = (false, false, app::With::default());
     let (mut cols, mut rows, mut line, mut same) = (100, 40, 1, None);
+    #[cfg(feature = "skia")]
+    page::BY_SKIA.store(false, std::sync::atomic::Ordering::Relaxed);
     while let Some(a) = args.next() {
         match a.as_str() {
+            // A trial: who draws the page, if it is not Core Text and Core Graphics.
+            #[cfg(feature = "skia")]
+            "--by" => page::BY_SKIA.store(args.next().as_deref() == Some("skia"), std::sync::atomic::Ordering::Relaxed),
             "--keys" => keys = args.next(),
             "--shot" => shot = args.next(),
             "--same" => same = args.next(),

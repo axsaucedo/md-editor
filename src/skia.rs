@@ -1,0 +1,477 @@
+// A trial: the page drawn by Skia in place of Core Text and Core Graphics, which would also work on Linux. It measures letters
+// into the same places and draws the same things, so all else on the page does not know who drew it.
+use super::*;
+use micro_mermaid::{Shape, Step};
+use skia_safe::textlayout::{FontCollection, Paragraph, ParagraphBuilder, ParagraphStyle, TextDirection, TextStyle, TypefaceFontProvider};
+use skia_safe::{AlphaType, BlendMode, Borrows, Canvas, Color4f, ColorType, Data, Font, FontHinting, FontMgr, GlyphId, ImageInfo, Paint, PaintStyle, PathBuilder, PathEffect, Point, RRect, SamplingOptions, Surface, TileMode, Typeface, gradient, shaders, surfaces};
+use unicode_segmentation::UnicodeSegmentation;
+
+/// Letters beside each other with one font and one colour.
+struct Run {
+    font: Font,
+    glyphs: Vec<GlyphId>,
+    at: Vec<Point>,
+    ink: Rgb,
+}
+
+pub struct Runs(Vec<Run>);
+
+pub struct Fonts {
+    named: TypefaceFontProvider,
+    all: FontCollection,
+    /// By the name of a font: what it looks like, and how much too wide or narrow Skia sets each of its letters.
+    known: HashMap<String, (Typeface, f64)>,
+    /// A colour as Core Text shows it.
+    inks: HashMap<Rgb, Rgb>,
+}
+
+impl Default for Fonts {
+    fn default() -> Fonts {
+        let (named, mut all) = (TypefaceFontProvider::new(), FontCollection::new());
+        all.set_asset_font_manager(Some(named.clone().into()));
+        all.set_default_font_manager(FontMgr::new(), None);
+        Fonts { named, all, known: HashMap::new(), inks: HashMap::new() }
+    }
+}
+
+/// A picture from what its file has in it.
+pub fn picture(data: &[u8]) -> Option<skia_safe::Image> {
+    skia_safe::Image::from_encoded(Data::new_copy(data))?.make_raster_image(None, None)
+}
+
+/// Core Text takes the colour of letters in another space than that of the page, where it is a bit lighter.
+fn shown(k: Rgb, space: &CGColorSpace) -> Rgb {
+    let mut px = [0u8; 4];
+    let c = CGColor::new_generic_rgb(k.0 as f64 / 255.0, k.1 as f64 / 255.0, k.2 as f64 / 255.0, 1.0);
+    // SAFETY: one pixel, which lives longer than the context.
+    if let Some(ctx) = unsafe { CGBitmapContextCreate(px.as_mut_ptr().cast(), 1, 1, 8, 4, Some(space), CGImageAlphaInfo::PremultipliedLast.0) } {
+        CGContext::set_fill_color_with_color(Some(&ctx), Some(&c));
+        CGContext::fill_rect(Some(&ctx), CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1.0, height: 1.0 } });
+    }
+    (px[0], px[1], px[2])
+}
+
+fn style(name: &str, size: f64, mono: bool) -> TextStyle {
+    let mut style = TextStyle::new();
+    style.set_font_size((if mono { size * 0.84 } else { size }) as f32).set_font_families(&[name]).set_subpixel(true).set_font_hinting(FontHinting::None);
+    style
+}
+
+impl Page {
+    /// A font by the name that Skia knows it by. It is the very font that Core Text would use.
+    fn named(&mut self, size: f64, st: Style) -> String {
+        let (bold, italic, mono) = (st.bold && !st.mark, st.italic && !st.mark, st.code || st.mark);
+        let name = format!("{} {bold} {italic} {mono}", (size * 10.0) as u32);
+        let font = self.font(size, st);
+        let fonts = self.skia.as_mut().expect("drawn by Skia");
+        // SAFETY: a font that is alive.
+        if !fonts.known.contains_key(&name) && let Some(face) = unsafe { Typeface::from_ct_font(ptr::from_ref::<CTFont>(&font).cast()) } {
+            fonts.named.register_typeface(face.clone(), name.as_str());
+            // The widths that Apple gives have the spacing of this size in them, and Skia adds that of a small size.
+            let style = style(&name, size, mono);
+            let mut b = ParagraphBuilder::new(ParagraphStyle::new().set_apply_rounding_hack(false), fonts.all.clone());
+            b.push_style(&style).add_text("nnnnnnnn");
+            let mut p = b.build();
+            p.layout(1e6);
+            let mut alone = Font::from_typeface(face.clone(), style.font_size());
+            alone.set_subpixel(true).set_hinting(FontHinting::None);
+            let far = (p.max_intrinsic_width() - alone.measure_str("nnnnnnnn", None).0) / 8.0;
+            fonts.known.insert(name.clone(), (face, far as f64));
+        }
+        name
+    }
+
+    fn lay_by_skia(&mut self, text: &[Letter], size: f64, width: f64, hard: bool) -> Paragraph {
+        let mut line = ParagraphStyle::new();
+        line.set_apply_rounding_hack(false);
+        // Skia does not look for the direction of a text itself.
+        let strong = text.iter().find(|t| t.0.is_alphabetic());
+        if strong.is_some_and(|t| matches!(t.0, '\u{590}'..'\u{900}' | '\u{fb1d}'..'\u{fe00}' | '\u{fe70}'..'\u{ff00}')) {
+            line.set_text_direction(TextDirection::RTL);
+        }
+        let all = self.skia.as_ref().expect("drawn by Skia").all.clone();
+        let mut b = ParagraphBuilder::new(&line, all);
+        let code = |i: usize| text.get(i).is_some_and(|t| t.2.code && !t.2.mark && !hard);
+        // The room before and behind code in a line, which the letter before it has.
+        let room = |i: usize| match text.get(i + 1) {
+            Some(n) if code(i + 1) && n.2 != text[i].2 => 3.5 * self.u,
+            _ if code(i) && text.get(i + 1).is_none_or(|n| n.2 != text[i].2) => 3.0 * self.u,
+            _ => 0.0,
+        };
+        let mut i = 0;
+        while i < text.len() {
+            let st = text[i].2;
+            let size = if st.mark { size.min(SIZE * self.u) } else { size };
+            let name = self.named(size, st);
+            let known = self.skia.as_ref().and_then(|f| f.known.get(&name));
+            // What the font does not have is set in another one, and right.
+            let room = |i: usize| room(i) - known.filter(|k| k.0.unichar_to_glyph(text[i].0 as i32) != 0).map_or(0.0, |k| k.1);
+            let first = room(i);
+            let count = (i + 1..text.len()).take_while(|n| text[*n].2 == st && room(*n) == first).count() + 1;
+            let mut style = style(&name, size, st.code || st.mark);
+            style.set_letter_spacing(first as f32);
+            b.push_style(&style).add_text(text[i..i + count].iter().map(|t| t.0).collect::<String>());
+            b.pop();
+            i += count;
+        }
+        let mut p = b.build();
+        p.layout(width as f32);
+        p
+    }
+
+    /// The same as `measure`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn measure_by_skia(&mut self, text: &[Letter], size: f64, width: f64, hard: bool, x: f64, y: f64, height: f64) -> Vec<Piece> {
+        let (mut c, mut out) = (0, vec![]);
+        // Where Skia would begin new lines, which holds until one of ours ends elsewhere.
+        let mut ends: Vec<usize> = vec![];
+        while c < text.len() {
+            if ends.first().is_none_or(|e| *e <= c) {
+                ends = self.ends(&text[c..], size, width, hard).into_iter().map(|e| c + e).collect();
+            }
+            let fits = ends.remove(0);
+            let to = cut(text, c, fits, hard);
+            if to != fits {
+                ends.clear();
+            }
+            out.push(self.piece(&text[c..to], size, hard, x, y, height));
+            c = to;
+        }
+        out
+    }
+
+    /// Where the lines of a text end, at least one.
+    fn ends(&mut self, text: &[Letter], size: f64, width: f64, hard: bool) -> Vec<usize> {
+        let all: String = text.iter().map(|t| t.0).collect();
+        let mut p = self.lay_by_skia(text, size, if hard { 1e6 } else { width }, hard);
+        let mut ends = vec![];
+        if hard {
+            // At any letter: Skia breaks only between words, as long as it can.
+            let xs = places(&mut p, text);
+            let (mut n, mut from) = (0, 0);
+            for g in all.graphemes(true) {
+                let next = n + g.chars().count();
+                if xs[next] - xs[from] > width && n > from {
+                    return vec![n];
+                }
+                n = next;
+                from = from.min(n);
+            }
+            return vec![text.len()];
+        }
+        // Skia counts in units of UTF-16 here.
+        let (mut n, mut units) = (0, 0);
+        for l in p.get_line_metrics() {
+            let from = n;
+            while n < text.len() && units < l.end_including_newline {
+                units += text[n].0.len_utf16();
+                n += 1;
+            }
+            if n > from {
+                ends.push(n);
+            }
+        }
+        if ends.last() != Some(&text.len()) {
+            ends.push(text.len());
+        }
+        ends
+    }
+
+    fn piece(&mut self, text: &[Letter], size: f64, hard: bool, x: f64, y: f64, height: f64) -> Piece {
+        let mut p = self.lay_by_skia(text, size, 1e6, hard);
+        let base = p.alphabetic_baseline();
+        // In RTL all stands at the right end of the line.
+        let left = p.get_line_metrics().first().map_or(0.0, |l| l.left);
+        let mut inks: Vec<Rgb> = vec![];
+        for t in text {
+            inks.extend(std::iter::repeat_n(self.shown(ink(t.2, hard)), t.0.len_utf8()));
+        }
+        let (mut runs, mut up, mut down): (Vec<Run>, f64, f64) = (vec![], 0.0, 0.0);
+        p.visit(|_, run| {
+            let Some(run) = run else { return };
+            let font = run.font();
+            let m = font.metrics().1;
+            (up, down) = (up.max(-m.ascent as f64), down.max(m.descent as f64));
+            let (from, mut new) = (run.origin(), true);
+            for ((g, at), byte) in run.glyphs().iter().zip(run.positions()).zip(run.utf8_starts()) {
+                let ink = inks.get(*byte as usize).copied().unwrap_or(INK);
+                if new || runs.last().is_none_or(|r| r.ink != ink) {
+                    runs.push(Run { font: font.clone(), glyphs: vec![], at: vec![], ink });
+                    new = false;
+                }
+                let r = runs.last_mut().expect("one was pushed");
+                r.glyphs.push(*g);
+                r.at.push(Point::new(from.x + at.x - left as f32, from.y + at.y - base));
+            }
+        });
+        let xs = places(&mut p, text).into_iter().map(|v| x + v - left).collect();
+        Piece { line: Line::Skia(Runs(runs)), x, base: y + (height + up - down) / 2.0, offs: text.iter().map(|t| t.1).collect(), xs, rainbow: false }
+    }
+
+    fn shown(&mut self, k: Rgb) -> Rgb {
+        let space = &self.space;
+        *self.skia.as_mut().expect("drawn by Skia").inks.entry(k).or_insert_with(|| shown(k, space))
+    }
+}
+
+/// Where each letter of a laid out line begins, and where the last one ends.
+fn places(p: &mut Paragraph, text: &[Letter]) -> Vec<f64> {
+    let (mut xs, mut unit, mut end) = (vec![], 0, 0.0);
+    for t in text {
+        if let Some(g) = p.get_glyph_info_at_utf16_offset(unit) {
+            let (b, back) = (g.grapheme_layout_bounds, g.text_direction == TextDirection::RTL);
+            xs.push(if back { b.right } else { b.left } as f64);
+            end = if back { b.left } else { b.right } as f64;
+        } else {
+            xs.push(end);
+        }
+        unit += t.0.len_utf16();
+    }
+    xs.push(end);
+    xs
+}
+
+pub struct Skia<'a> {
+    surface: Borrows<'a, Surface>,
+}
+
+fn paint([r, g, b, a]: [f64; 4]) -> Paint {
+    let mut p = Paint::new(Color4f::new(r as f32, g as f32, b as f32, a as f32), None);
+    p.set_anti_alias(true);
+    p
+}
+
+fn shape(r: Rect, round: f64) -> RRect {
+    let round = round.min(r.w / 2.0).min(r.h / 2.0).max(0.0) as f32;
+    RRect::new_rect_xy(rect(r), round, round)
+}
+
+fn rect(r: Rect) -> skia_safe::Rect {
+    skia_safe::Rect::from_xywh(r.x as f32, r.y as f32, r.w as f32, r.h as f32)
+}
+
+impl Skia<'_> {
+    pub fn new(px: &mut [u8], w: usize, high: usize) -> Option<Skia<'_>> {
+        let info = ImageInfo::new((w as i32, high as i32), ColorType::RGBA8888, AlphaType::Premul, None);
+        Some(Skia { surface: surfaces::wrap_pixels(&info, px, w * 4, None)? })
+    }
+
+    fn canvas(&mut self) -> &Canvas {
+        self.surface.canvas()
+    }
+}
+
+impl Brush for Skia<'_> {
+    fn fill(&mut self, r: Rect, k: [f64; 4], round: f64) {
+        self.canvas().draw_rrect(shape(r, round), &paint(k));
+    }
+
+    fn frame(&mut self, r: Rect, k: [f64; 4], wide: f64, round: f64) {
+        let mut p = paint(k);
+        p.set_style(PaintStyle::Stroke).set_stroke_width(wide as f32);
+        self.canvas().draw_rrect(shape(r, round), &p);
+    }
+
+    fn image(&mut self, i: &Picture, r: Rect) {
+        let Picture::Skia(i) = i else { return };
+        let how = SamplingOptions::new(skia_safe::FilterMode::Linear, skia_safe::MipmapMode::Linear);
+        self.canvas().draw_image_rect_with_sampling_options(i, None, rect(r), how, &Paint::default());
+    }
+
+    fn shape(&mut self, s: &Shape, from: (f64, f64), scale: f64, pen: picture::Pen) {
+        let at = |p: &(f64, f64)| Point::new(p.0 as f32, p.1 as f32);
+        let mut b = PathBuilder::new();
+        match s {
+            Shape::Rect { at, size, radius, .. } => {
+                b.add_rrect(shape(Rect { x: at.0, y: at.1, w: size.0, h: size.1 }, *radius), None, None);
+            }
+            Shape::Polygon { points, .. } => {
+                b.move_to(at(&points[0]));
+                points[1..].iter().for_each(|p| {
+                    b.line_to(at(p));
+                });
+                b.close();
+            }
+            Shape::Path { from, steps, .. } => {
+                b.move_to(at(from));
+                for step in steps {
+                    match step {
+                        Step::Line(p) => b.line_to(at(p)),
+                        Step::Curve(p, q, e) => b.cubic_to(at(p), at(q), at(e)),
+                    };
+                }
+            }
+            Shape::Text { .. } | Shape::Look(_) => return,
+        }
+        let path = b.detach();
+        let c = self.canvas();
+        c.save();
+        c.translate((from.0 as f32, from.1 as f32));
+        c.scale((scale as f32, scale as f32));
+        if let Some(k) = pen.fill {
+            c.draw_path(&path, &paint(k));
+        }
+        let mut p = paint(pen.line);
+        p.set_style(PaintStyle::Stroke).set_stroke_width(pen.wide as f32);
+        if pen.dashed {
+            p.set_path_effect(PathEffect::dash(&[4.0, 3.0], 0.0));
+        }
+        c.draw_path(&path, &p);
+        c.restore();
+    }
+
+    fn words(&mut self, q: &Piece, down: f64) {
+        let Line::Skia(Runs(runs)) = &q.line else { return };
+        let from = Point::new(q.x as f32, (q.base + down) as f32);
+        let end = q.xs.last().copied().unwrap_or(q.x) as f32;
+        let c = self.canvas();
+        if q.rainbow {
+            c.save_layer(&Default::default());
+        }
+        for r in runs {
+            let k = [r.ink.0, r.ink.1, r.ink.2, 255].map(|v| v as f64 / 255.0);
+            c.draw_glyphs_at(&r.glyphs, r.at.as_slice(), from, &r.font, &paint(k));
+        }
+        if q.rainbow {
+            // The colours go where the letters are.
+            let k = lead().map(|k| Color4f::new(k.0 as f32 / 255.0, k.1 as f32 / 255.0, k.2 as f32 / 255.0, 1.0));
+            let colours = gradient::Colors::new(&k, Some(&[0.0, 0.4, 0.8]), TileMode::Clamp, None);
+            let mut p = Paint::default();
+            p.set_shader(shaders::linear_gradient(((from.x, 0.0), (end, 0.0)), &gradient::Gradient::new(colours, gradient::Interpolation::default()), None));
+            p.set_blend_mode(BlendMode::SrcIn);
+            c.draw_paint(&p);
+            c.restore();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A text by both ways, as one line.
+    fn both(text: &str, size: f64, st: Style) -> [Vec<f64>; 2] {
+        let all: Vec<Letter> = text.char_indices().map(|(i, c)| (c, i, st)).collect();
+        [None, Some(Fonts::default())].map(|how| {
+            let mut p = Page::new(4000, 2.0);
+            p.skia = how;
+            p.measure(&all, size, 1e6, false, 0.0, 0.0, 40.0).remove(0).xs
+        })
+    }
+
+    #[test]
+    fn letters_stand_where_core_text_has_them() {
+        for (text, code) in [("nnnnnnnnnn", false), ("nnnnnnnnnn", true), ("AVAVA To.", false), ("office waffle", false), ("e\u{301}te\u{301}", false), ("日本語 かな", false), ("مرحبا بكم 12", false), ("a 🇩🇪 b 👩‍👩‍👧 c", false), ("a\tb\tc", false), ("a\tb", true)] {
+            for size in [24.0, 30.0, 68.0] {
+                let [was, now] = both(text, size, Style { code, ..Style::default() });
+                let far = was.iter().zip(&now).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+                println!("{text:?} {size}: at most {far:.2}\n  {was:.1?}\n  {now:.1?}");
+            }
+        }
+    }
+
+    const SAMPLE: &str = "# A title here\n\nPlain words with **bold ones**, `code` and [a link](#x) in an office.\n\n- an item\n\n| one | two |\n|---|---|\n| cell | more |\n\nA line that is long enough to go on in a second row, because this page is not wide and so the words of it break somewhere, and then once more in the third.\n\n\nA te\u{301}st, 日本語 words, مرحبا بكم here, 🇩🇪 a flag, 👩‍👩‍👧 three of them.\n\n```\na\tb\n```\n\nThe end";
+
+    fn pages(s: &str, cursor: usize) -> [Page; 2] {
+        [None, Some(Fonts::default())].map(|how| {
+            let mut p = Page::new(1520, 2.0);
+            p.skia = how;
+            p.show(s, Eye { cursor, insert: false, reads: true, shut: true }, &[]);
+            p
+        })
+    }
+
+    #[test]
+    fn the_cursor_stands_where_core_text_has_it() {
+        let at = |w: &str, n: usize| SAMPLE.find(w).unwrap() + n;
+        let [was, now] = pages(SAMPLE, 0);
+        let broken = {
+            let p = was.leaf(at("A line", 0)).unwrap();
+            p.from + p.laid.rows[1].from
+        };
+        let places = [("start of a word", at("words", 0)), ("middle of a word", at("words", 2)), ("end of a word", at("words", 4)), ("bold", at("bold", 2)), ("code in a line", at("code", 1)), ("a link", at("a link", 3)), ("ffi, the i of it", at("ffi", 2)), ("a tab", at("\t", 0)),
+            ("a title", at("title", 2)), ("a list", at("item", 1)), ("a cell of a table", at("more", 1)), ("before a break", broken - 2), ("after a break", broken), ("an empty line", at("third.", 7)), ("an accent of 2 signs", at("e\u{301}", 0)), ("Chinese", at("本", 0)), ("Arabic", at("حبا", 0)), ("a flag", at("🇩🇪", 0)), ("an emoji of several signs", at("👩", 0)), ("the end of the file", SAMPLE.len() - 1)];
+        let mut bad = 0;
+        for (name, place) in places {
+            let (a, b) = (was.find(place), now.find(place));
+            let good = match (&a, &b) {
+                (Some(a), Some(b)) => a.0 == b.0 && a.2 == b.2 && (a.1.x - b.1.x).abs() <= 1.0 && (a.1.w - b.1.w).abs() <= 1.0 && (a.1.y - b.1.y).abs() <= 1.0,
+                (None, None) => true,
+                _ => false,
+            };
+            bad += !good as usize;
+            println!("{} {name}: {a:.2?} and {b:.2?}", if good { "good" } else { "BAD " });
+        }
+        for (name, from, to) in [("inside 1 line", at("words", 1), at("bold", 2)), ("over 3 lines", at("A line", 3), at("third", 2)), ("over a table", at("one |", 0), at("more", 3))] {
+            let (a, b) = (was.rects(from, to), now.rects(from, to));
+            let good = a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| [a.x - b.x, a.y - b.y, a.w - b.w, a.h - b.h].iter().all(|v| v.abs() <= 1.0));
+            bad += !good as usize;
+            println!("{} selection {name}: {} boxes and {}{}", if good { "good" } else { "BAD " }, a.len(), b.len(), if good { String::new() } else { format!(" {a:.1?} {b:.1?}") });
+        }
+        assert!(bad == 0, "{bad} places are not where they were");
+    }
+
+    /// Each place of the pages that the looks are made from.
+    #[test]
+    fn all_places_of_the_looks() {
+        for f in ["words", "tables", "diagrams", "mark", "sequence", "pictures"] {
+            let s = std::fs::read_to_string(format!("{}/tests/looks/{f}.md", env!("CARGO_MANIFEST_DIR"))).unwrap();
+            let [was, now] = pages(&s, 0);
+            let (mut all, mut row, mut far, mut most) = (0, 0, 0, 0.0f64);
+            for i in (0..s.len()).filter(|i| s.is_char_boundary(*i)) {
+                let (Some(a), Some(b)) = (was.find(i), now.find(i)) else { continue };
+                all += 1;
+                if a.0 != b.0 {
+                    row += 1;
+                } else {
+                    far += ((a.1.x - b.1.x).abs() > 1.0) as usize;
+                    most = most.max((a.1.x - b.1.x).abs());
+                }
+            }
+            println!("{f}: {all} places, {row} in another row, {far} more than 1 pixel off, at most {most:.2}; {} rows and {}", was.row_count(), now.row_count());
+        }
+    }
+
+    /// How long each way takes, in turns so that other work on the computer slows both alike. The quickest and the middle of 20.
+    #[test]
+    #[ignore = "it goes by the clock: make skia"]
+    fn clock() {
+        use std::time::Instant;
+        let short = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/looks/words.md")).unwrap();
+        let long = short.repeat(5000 / short.lines().count() + 1);
+        let high = crate::term::ROWS * 33;
+        let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+        for (name, s) in [("short", &short), ("long", &long)] {
+            let at = s.find("somewhere").unwrap();
+            let typed = format!("{}x{}", &s[..at], &s[at..]);
+            let eye = Eye { cursor: at, insert: true, reads: false, shut: true };
+            let mut took: [[Vec<f64>; 3]; 2] = Default::default();
+            for _ in 0..20 {
+                for (way, took) in took.iter_mut().enumerate() {
+                    let t = Instant::now();
+                    let mut p = Page::new(1520, 2.0);
+                    p.skia = (way == 1).then(Fonts::default);
+                    p.need = (2.0 * 1320.0, 1320.0);
+                    p.show(s, eye, &[]);
+                    std::hint::black_box(p.strip(0.0, 1320, &Over::default()));
+                    took[0].push(ms(t));
+                    let t = Instant::now();
+                    p.show(&typed, eye, &[]);
+                    std::hint::black_box(p.strip(0.0, high, &Over::default()));
+                    took[1].push(ms(t));
+                    let t = Instant::now();
+                    std::hint::black_box(p.strip(1320.0, high, &Over::default()));
+                    took[2].push(ms(t));
+                }
+            }
+            for (i, what) in ["to open it", "1 key", "1 step of scrolling"].iter().enumerate() {
+                let of = |way: usize| {
+                    let mut v = took[way][i].clone();
+                    v.sort_by(f64::total_cmp);
+                    format!("{:.2} and {:.2} ms", v[0], v[10])
+                };
+                println!("{name} page, {} lines, {what}: Core Text {}, Skia {}", s.lines().count(), of(0), of(1));
+            }
+        }
+    }
+}
