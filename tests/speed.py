@@ -26,11 +26,14 @@ def press(k):
 
 def tell(what, ms):
     ms.sort()
-    print(f"{what}: {len(ms)} keys, half in {ms[len(ms) // 2]:.1f} ms, 95 of 100 in {ms[len(ms) * 95 // 100]:.1f}, the slowest {ms[-1]:.1f}")
-    return ms[len(ms) * 95 // 100] < 16
+    good = ms[len(ms) * 95 // 100] < 16
+    print(f"ok {what}, half of {len(ms)} keys: {ms[len(ms) // 2]:.1f} ms")
+    print(f"{'ok' if good else 'WRONG'} {what}, 95 of 100: {ms[len(ms) * 95 // 100]:.1f} ms")
+    print(f"{what}, the slowest: {ms[-1]:.1f} ms")
+    return good
 
 
-good = tell(f"moving in {f.read_text().count(chr(10))} lines", [press(r.choice("jjjjkkwwbel")) for _ in range(300)])
+good = tell("moving", [press(r.choice("jjjjkkwwbel")) for _ in range(300)])
 press("o")
 good &= tell("typing", [press(r.choice("abcdefghij  *")) for _ in range(400)])
 print("memory", subprocess.run(["ps", "-o", "rss=", "-p", str(p.pid)], capture_output=True, text=True).stdout.strip(), "KB")

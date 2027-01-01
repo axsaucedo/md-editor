@@ -22,7 +22,7 @@ BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 override TRY := $(HERE)/tmp/try
 
-.PHONY: help setup build run try try-read quick test test-all rust lint neovim speed film install clean
+.PHONY: help setup build run try try-read quick test test-all rust lint neovim speed slower film install clean
 help:
 	@echo "make setup               once: fetch our two engines and the crates"
 	@echo "make run FILE=page.md    edit a file"
@@ -35,6 +35,7 @@ help:
 	@echo "make lint                clippy and ruff, no warning allowed"
 	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
 	@echo "make speed               from a key to the finished screen"
+	@echo "make slower OLD= NEW=    whether a commit is slower than another, 8 times each, on a Mac with nothing else to do"
 	@echo "make film                draw the film of the README anew, without a terminal. It needs Pillow"
 	@echo "make install             put md-editor into ~/.local/bin"
 
@@ -82,7 +83,7 @@ try-read:
 
 # Beside each other, since most of their time is waiting for a terminal.
 # Each file of tests/ is one, also a new one. pane is what they share, quick runs others of them, and neovim and speed stand below.
-TESTS := $(filter-out pane quick neovim speed,$(basename $(notdir $(wildcard $(HERE)/tests/*.py))))
+TESTS := $(filter-out pane quick neovim speed slower,$(basename $(notdir $(wildcard $(HERE)/tests/*.py))))
 random_keys: ARGS := 60 1
 round_trip: ARGS := "$(HERE)"
 
@@ -102,9 +103,9 @@ $(TESTS):
 
 # Every check there is. Left out: film, which draws for a person to look at, and the spikes in .github/adrs, which are research.
 # quick is the same scripts with the build that looks for overflows. It takes their folders in tmp, so it runs after them, and
-# speed is last, since it goes by the clock.
+# speed goes by the clock, which other work on the same Mac turns red, so it is no part: make slower compares 2 commits on one of GitHub's.
 PARTS := rust neovim $(TESTS)
-ALONE := quick speed
+ALONE := quick
 JOBS ?= 4
 # override: test-all removes it, so nobody else says which folder it is.
 override ALL := $(HERE)/tmp/test-all
@@ -120,7 +121,7 @@ test-all:
 	@worst=0; ok=0; red=0; none=0; for p in $(PARTS) $(ALONE); do \
 	  if ! test -s "$(ALL)/$$p"; then none=$$((none + 1)); test $$worst -gt 0 || worst=1; continue; fi; \
 	  read c < "$(ALL)/$$p"; if test $$c = 0; then ok=$$((ok + 1)); else red=$$((red + 1)); test $$worst -ge $$c || worst=$$c; fi; \
-	done; echo "test-all: $$ok parts passed, $$red failed, $$none didn't run. What each said is in tmp/test-all/"; exit $$worst
+	done; echo "test-all: $$ok parts passed, $$red failed, $$none didn't run. What each said is in tmp/test-all/. Time is judged by make slower"; exit $$worst
 
 # One part: all it says in a file, its last line on the screen, and more of it when it is red.
 all/%:
@@ -142,6 +143,10 @@ neovim: build
 
 speed: build
 	@"$(PY)" "$(HERE)/tests/speed.py"
+
+# Whether NEW is slower than OLD, each built in a folder of its own and played 8 times in turns: make slower OLD=origin/main NEW=HEAD
+slower:
+	@"$(PY)" "$(HERE)/tests/slower.py" "$(OLD)" "$(NEW)" 'make setup build >/dev/null 2>&1; make speed'
 
 film: build
 	@"$(PY)" "$(HERE)/docs/film.py"
