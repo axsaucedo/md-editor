@@ -169,8 +169,10 @@ p.close()
 
 # Tab runs another program in its place, and the page is back behind it.
 p = start("--tab", "echo it runs; sleep 0.3")
-p.type("j\t", 1.5)
-check("Tab runs a program", b"it runs" in p.seen and "3/9" in p.type("\x0c"), p.foot())
+p.type("j\t", 0.5)
+# On a busy Mac a program can take 10 s to start, and the page is back only behind it.
+there = lambda: b"it runs" in p.seen and "3/9" in p.type("\x0c", 0.5)
+check("Tab runs a program", any(there() for _ in range(40)), p.foot())
 p.close()
 
 # Copied: a line that was broken to fit is one, and an empty line between two stays.
