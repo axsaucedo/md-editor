@@ -3,7 +3,7 @@
 use super::*;
 use micro_mermaid::{Shape, Step};
 use skia_safe::textlayout::{FontCollection, Paragraph, ParagraphBuilder, ParagraphStyle, TextDirection, TextStyle, TypefaceFontProvider};
-use skia_safe::{AlphaType, BlendMode, Borrows, Canvas, Color4f, ColorType, Data, Font, FontHinting, FontMgr, GlyphId, ImageInfo, Paint, PaintStyle, PathBuilder, PathEffect, Point, RRect, SamplingOptions, Surface, TileMode, Typeface, gradient, shaders, surfaces};
+use skia_safe::{AlphaType, Borrows, Canvas, Color4f, ColorType, Data, Font, FontHinting, FontMgr, GlyphId, ImageInfo, Paint, PaintStyle, PathBuilder, PathEffect, Point, RRect, SamplingOptions, PixelGeometry, Surface, SurfaceProps, SurfacePropsFlags, TileMode, Typeface, gradient, shaders, surfaces};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Letters beside each other with one font and one colour.
@@ -121,6 +121,16 @@ fn back(text: &[Letter]) -> bool {
     text.iter().find(|t| t.0.is_alphabetic()).is_some_and(|t| matches!(t.0, '\u{590}'..'\u{900}' | '\u{fb1d}'..'\u{fe00}' | '\u{fe70}'..'\u{ff00}'))
 }
 
+/// The room before and behind code in a line, which the letter before it has.
+fn around(text: &[Letter], i: usize, hard: bool, u: f64) -> f64 {
+    let code = |t: &Letter| t.2.code && !t.2.mark && !hard;
+    match text.get(i + 1) {
+        Some(n) if n.2 != text[i].2 && code(n) => 3.5 * u,
+        Some(n) if n.2 != text[i].2 && code(&text[i]) => 3.0 * u,
+        _ => 0.0,
+    }
+}
+
 impl Page {
     /// The name that Skia knows a font by. It is the very font that Core Text would use.
     fn named(&mut self, size: f64, st: Style) -> String {
@@ -155,25 +165,22 @@ impl Page {
             line.set_text_direction(TextDirection::RTL);
         }
         let u = self.u;
-        let code = |i: usize| text.get(i).is_some_and(|t| t.2.code && !t.2.mark && !hard);
-        // The room before and behind code in a line, which the letter before it has.
-        let around = |i: usize| match text.get(i + 1) {
-            Some(n) if n.2 != text[i].2 && code(i + 1) => 3.5 * u,
-            Some(n) if n.2 != text[i].2 && code(i) => 3.0 * u,
-            _ => 0.0,
-        };
         // The font of each letter.
         let all: String = text.iter().map(|t| t.0).collect();
+        let mut main: Option<(Style, String)> = None;
         let mut names: Vec<String> = Vec::with_capacity(text.len());
         for g in all.graphemes(true) {
             let st = text[names.len()].2;
-            let name = self.named(if st.mark { size.min(SIZE * u) } else { size }, st);
-            let name = self.skia.as_mut().expect("drawn by Skia").other(&name, g);
+            if main.as_ref().is_none_or(|m| m.0 != st) {
+                main = Some((st, self.named(if st.mark { size.min(SIZE * u) } else { size }, st)));
+            }
+            let name = &main.as_ref().expect("just set").1;
+            let name = self.skia.as_mut().expect("drawn by Skia").other(name, g);
             names.extend(std::iter::repeat_n(name, g.chars().count()));
         }
         let fonts = self.skia.as_ref().expect("drawn by Skia");
         let mut tabs = tabs.iter();
-        let rooms: Vec<f64> = (0..text.len()).map(|i| around(i) + fonts.known.get(&names[i]).map_or(0.0, |k| k.room) + if text[i].0 == '\t' { tabs.next().copied().unwrap_or(0.0) } else { 0.0 }).collect();
+        let rooms: Vec<f64> = (0..text.len()).map(|i| around(text, i, hard, u) + fonts.known.get(&names[i]).map_or(0.0, |k| k.room) + if text[i].0 == '\t' { tabs.next().copied().unwrap_or(0.0) } else { 0.0 }).collect();
         let mut b = ParagraphBuilder::new(&line, fonts.all.clone());
         let mut i = 0;
         while i < text.len() {
@@ -197,37 +204,41 @@ impl Page {
         let mut ends: Vec<usize> = vec![];
         while c < text.len() {
             if ends.first().is_none_or(|e| *e <= c) {
-                ends = self.ends(&text[c..], size, width, hard).into_iter().map(|e| c + e).collect();
+                let (found, laid) = self.ends(&text[c..], size, width, hard);
+                if c == 0 && found == [text.len()] {
+                    return vec![self.piece(text, laid, hard, x, y, height)];
+                }
+                ends = found.into_iter().map(|e| c + e).collect();
             }
             let fits = ends.remove(0);
             let to = cut(text, c, fits, hard);
             if to != fits {
                 ends.clear();
             }
-            out.push(self.piece(&text[c..to], size, hard, x, y, height));
+            let laid = self.lay_by_skia(&text[c..to], size, 1e6, hard);
+            out.push(self.piece(&text[c..to], laid, hard, x, y, height));
             c = to;
         }
         out
     }
 
-    /// Where the lines of a text end, at least one.
-    fn ends(&mut self, text: &[Letter], size: f64, width: f64, hard: bool) -> Vec<usize> {
+    /// Where the lines of a text end, at least one, and the text as it was laid out for that.
+    fn ends(&mut self, text: &[Letter], size: f64, width: f64, hard: bool) -> (Vec<usize>, Paragraph) {
         let all: String = text.iter().map(|t| t.0).collect();
         let mut p = self.lay_by_skia(text, size, if hard { 1e6 } else { width }, hard);
         let mut ends = vec![];
         if hard {
             // At any letter: Skia breaks only between words, as long as it can.
             let xs = places(&mut p, text);
-            let (mut n, mut from) = (0, 0);
+            let mut n = 0;
             for g in all.graphemes(true) {
                 let next = n + g.chars().count();
-                if xs[next] - xs[from] > width && n > from {
-                    return vec![n];
+                if xs[next] - xs[0] > width && n > 0 {
+                    return (vec![n], p);
                 }
                 n = next;
-                from = from.min(n);
             }
-            return vec![text.len()];
+            return (vec![text.len()], p);
         }
         // Skia counts in units of UTF-16 here.
         let (mut n, mut units) = (0, 0);
@@ -244,11 +255,10 @@ impl Page {
         if ends.last() != Some(&text.len()) {
             ends.push(text.len());
         }
-        ends
+        (ends, p)
     }
 
-    fn piece(&mut self, text: &[Letter], size: f64, hard: bool, x: f64, y: f64, height: f64) -> Piece {
-        let mut p = self.lay_by_skia(text, size, 1e6, hard);
+    fn piece(&mut self, text: &[Letter], mut p: Paragraph, hard: bool, x: f64, y: f64, height: f64) -> Piece {
         let base = p.alphabetic_baseline();
         // In RTL all stands at the right end of the line.
         let left = p.get_line_metrics().first().map_or(0.0, |l| l.left);
@@ -259,7 +269,9 @@ impl Page {
         let (mut runs, mut up, mut down): (Vec<Run>, f64, f64) = (vec![], 0.0, 0.0);
         p.visit(|_, run| {
             let Some(run) = run else { return };
-            let font = run.font();
+            let mut font = run.font().clone();
+            // Also between two rows of pixels, as Core Text does it.
+            font.set_baseline_snap(false);
             let m = font.metrics().1;
             (up, down) = (up.max(-m.ascent as f64), down.max(m.descent as f64));
             let (from, mut new) = (run.origin(), true);
@@ -274,7 +286,11 @@ impl Page {
                 r.at.push(Point::new(from.x + at.x - left as f32, from.y + at.y - base));
             }
         });
-        let xs = places(&mut p, text).into_iter().map(|v| x + v - left).collect();
+        let mut xs: Vec<f64> = places(&mut p, text).into_iter().map(|v| x + v - left).collect();
+        // By Core Text a letter begins in the middle of the room that was put before it.
+        for i in 1..text.len() {
+            xs[i] -= around(text, i - 1, hard, self.u) / 2.0;
+        }
         Piece { line: Line::Skia(Runs(runs)), x, base: y + (height + up - down) / 2.0, offs: text.iter().map(|t| t.1).collect(), xs, rainbow: false }
     }
 
@@ -327,7 +343,9 @@ fn rect(r: Rect) -> skia_safe::Rect {
 impl Skia<'_> {
     pub fn new(px: &mut [u8], w: usize, high: usize) -> Option<Skia<'_>> {
         let info = ImageInfo::new((w as i32, high as i32), ColorType::RGBA8888, AlphaType::Premul, None);
-        Some(Skia { surface: surfaces::wrap_pixels(&info, px, w * 4, None)? })
+        let t: Vec<f32> = std::env::var("TEXT").unwrap_or("0.5,0".into()).split(',').map(|v| v.parse().unwrap()).collect();
+        let how = SurfaceProps::new_with_text_properties(SurfacePropsFlags::default(), PixelGeometry::Unknown, t[0], t[1]);
+        Some(Skia { surface: surfaces::wrap_pixels(&info, px, w * 4, Some(&how))? })
     }
 
     fn canvas(&mut self) -> &Canvas {
@@ -399,22 +417,18 @@ impl Brush for Skia<'_> {
         let from = Point::new(q.x as f32, (q.base + down) as f32);
         let end = q.xs.last().copied().unwrap_or(q.x) as f32;
         let c = self.canvas();
-        if q.rainbow {
-            c.save_layer(&Default::default());
-        }
-        for r in runs {
-            let k = [r.ink.0, r.ink.1, r.ink.2, 255].map(|v| v as f64 / 255.0);
-            c.draw_glyphs_at(&r.glyphs, r.at.as_slice(), from, &r.font, &paint(k));
-        }
-        if q.rainbow {
-            // The colours go where the letters are.
+        // A title has the three colours that lead.
+        let colours = q.rainbow.then(|| {
             let k = lead().map(|k| Color4f::new(k.0 as f32 / 255.0, k.1 as f32 / 255.0, k.2 as f32 / 255.0, 1.0));
-            let colours = gradient::Colors::new(&k, Some(&[0.0, 0.4, 0.8]), TileMode::Clamp, None);
-            let mut p = Paint::default();
-            p.set_shader(shaders::linear_gradient(((from.x, 0.0), (end, 0.0)), &gradient::Gradient::new(colours, gradient::Interpolation::default()), None));
-            p.set_blend_mode(BlendMode::SrcIn);
-            c.draw_paint(&p);
-            c.restore();
+            let k = gradient::Gradient::new(gradient::Colors::new(&k, Some(&[0.0, 0.4, 0.8]), TileMode::Clamp, None), gradient::Interpolation::default());
+            shaders::linear_gradient(((from.x, 0.0), (end, 0.0)), &k, None)
+        });
+        for r in runs {
+            let mut p = paint([r.ink.0, r.ink.1, r.ink.2, 255].map(|v| v as f64 / 255.0));
+            if let Some(k) = &colours {
+                p.set_shader(k.clone());
+            }
+            c.draw_glyphs_at(&r.glyphs, r.at.as_slice(), from, &r.font, &p);
         }
     }
 }
