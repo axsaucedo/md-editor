@@ -109,8 +109,6 @@ JOBS ?= 4
 # override: test-all removes it, so nobody else says which folder it is.
 override ALL := $(HERE)/tmp/test-all
 has = git -C "$(1)" cat-file -e "$(2)^{commit}" 2>/dev/null || { echo "missing: $(3) at $(2), which only make setup fetches, or name a folder that has it with $(4)=FOLDER"; exit 1; }
-# Inside a run of ph heavy, what judges time waits until nothing else runs on this Mac. Anywhere else it just runs.
-BY_ITSELF := $(if $(HEAVY_HELD),env HEAVY_SUITE=1 ph heavy)
 test-all:
 	@$(call has,$(VIM),$(VIM_AT),rustvim,VIM)
 	@$(call has,$(MERMAID),$(MERMAID_AT),micro-mermaid,MERMAID)
@@ -118,7 +116,7 @@ test-all:
 	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" build
 	@rm -rf "$(ALL)" && mkdir -p "$(ALL)"
 	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" -j$(JOBS) $(PARTS:%=all/%)
-	@$(BY_ITSELF) $(MAKE) --no-print-directory -f "$(HERE)/Makefile" -j1 $(ALONE:%=all/%)
+	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" -j1 $(ALONE:%=all/%)
 	@worst=0; ok=0; red=0; none=0; for p in $(PARTS) $(ALONE); do \
 	  if ! test -s "$(ALL)/$$p"; then none=$$((none + 1)); test $$worst -gt 0 || worst=1; continue; fi; \
 	  read c < "$(ALL)/$$p"; if test $$c = 0; then ok=$$((ok + 1)); else red=$$((red + 1)); test $$worst -ge $$c || worst=$$c; fi; \
