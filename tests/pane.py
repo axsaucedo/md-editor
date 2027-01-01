@@ -63,6 +63,10 @@ def done(name):
 still_open = set()
 
 
+# A script that hangs ends here, and its editors with it, since their terminal is gone.
+signal.alarm(600)
+
+
 @atexit.register
 def close_all():
     # A script that breaks off leaves no editor behind.
@@ -110,7 +114,15 @@ class Pane:
                     os.write(self.fd, b"\x1b[6;%d;%dt\x1b_Gi=1;OK\x1b\\\x1b[?62c" % self.cell)
 
     def type(self, keys, quiet=0.5):
-        os.write(self.fd, keys.encode())
+        # A terminal reads while it writes. Without that, many keys at once fill the line, and both sides wait for each other.
+        keys = keys.encode()
+        os.set_blocking(self.fd, False)
+        while keys:
+            try:
+                keys = keys[os.write(self.fd, keys):]
+            except BlockingIOError:
+                self.pump(0.02)
+        os.set_blocking(self.fd, True)
         self.pump(quiet)
         return self.foot()
 

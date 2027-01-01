@@ -270,5 +270,11 @@ check("begins at a line", "3/5" in p.foot(), p.foot())
 p.close()
 said = subprocess.run([program, "--version"], capture_output=True, text=True).stdout
 check("it says its version", re.fullmatch(r"md-editor \d+\.\d+\.\d+\n", said), said)
+for word, says in (("--help", "md-editor [-R | -M] [+LINE] FILE"), ("--pritn", "--pritn is not known")):
+    ran = subprocess.run([program, word], capture_output=True, text=True, timeout=20)
+    check(f"{word} says what to type", ran.returncode == 2 and ran.stderr.startswith(says) and "Markdown" not in ran.stderr.split("\n")[0], ran)
+# -o: it is built, and a second build beside the other checks would be in their way.
+ran = subprocess.run(["make", "-C", here, "-o", "build", "run"], capture_output=True, text=True, timeout=60)
+check("make run without a file says what to type", ran.returncode == 2 and "make run FILE=page.md" in ran.stdout, ran)
 
 done("safety")

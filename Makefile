@@ -11,13 +11,18 @@ VIM_FROM := https://github.com/axsaucedo/rustvim.git
 VIM_AT := 65793cb2e2f39382825e16088dacf1fd620ca114
 VIM := $(HERE)/tmp/from/rustvim-$(VIM_AT)
 MERMAID_FROM := https://github.com/axsaucedo/micro-mermaid.git
-MERMAID_AT := 179e9606c6318dbfde90f9ae6b22a882464389bb
+MERMAID_AT := 7bfcb05f73c7ce64f98dc1adfd0adbc8c72d06e0
 MERMAID := $(HERE)/tmp/from/micro-mermaid-$(MERMAID_AT)
+# The real Python, looked up once: python3 can be a script that looks for the version at each start.
+ifndef PY
+PY := $(shell python3 -c 'import sys; print(sys.executable)')
+endif
+export PY
 BIN := $(HERE)/target/release/md-editor
 PAGE := $(HERE)/sample/page.md
 override TRY := $(HERE)/tmp/try
 
-.PHONY: help setup build run try try-read quick test lint neovim speed film install clean
+.PHONY: help setup build run try try-read quick test test-all rust lint neovim speed film install clean
 help:
 	@echo "make setup               once: fetch our two engines and the crates"
 	@echo "make run FILE=page.md    edit a file"
@@ -25,8 +30,9 @@ help:
 	@echo "make try-read            the same, opened to read and comment: i edits, Escape goes back"
 	@echo "make build               target/release/md-editor"
 	@echo "make quick               after each change: what needs no terminal, in seconds. ONLY='tables front' takes some"
-	@echo "make test                all checks, some minutes"
-	@echo "make lint                clippy, no warning allowed"
+	@echo "make test                all checks but those against Neovim and the clock, some minutes"
+	@echo "make test-all            every check there is, to the end whatever fails, and how many passed. JOBS=4"
+	@echo "make lint                clippy and ruff, no warning allowed"
 	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
 	@echo "make speed               from a key to the finished screen"
 	@echo "make film                draw the film of the README anew, without a terminal. It needs Pillow"
@@ -57,6 +63,7 @@ build: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
 	@cargo build --release --offline --quiet --manifest-path "$(HERE)/Cargo.toml"
 
 run: build
+	@[ -n "$(FILE)" ] || { echo "make run needs a file: make run FILE=page.md. make try opens a sample"; exit 2; }
 	@"$(BIN)" "$(FILE)"
 
 # Copies stand under tmp/try with their whole path, so that links between pages lead where they do in truth.
@@ -74,37 +81,72 @@ try-read:
 	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" try HOW=-R PAGE="$(PAGE)"
 
 # Beside each other, since most of their time is waiting for a terminal.
-TESTS := lists comments terminal locked reader in_ph look pictures round_3 round_4 round_5 modes words links copy whole front hidden down run_a_block closes tables safety random_keys round_trip
+# Each file of tests/ is one, also a new one. pane is what they share, quick runs others of them, and neovim and speed stand below.
+TESTS := $(filter-out pane quick neovim speed,$(basename $(notdir $(wildcard $(HERE)/tests/*.py))))
 random_keys: ARGS := 60 1
 round_trip: ARGS := "$(HERE)"
 
 # After each change, in seconds. It leaves out what needs a terminal or the optimised program, so make test stands before a merge.
 quick: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml
 	@cargo build --offline --quiet --manifest-path "$(HERE)/Cargo.toml"
-	@python3 "$(HERE)/tests/quick.py" $(ONLY)
+	@"$(PY)" "$(HERE)/tests/quick.py" $(ONLY)
 
-test: build
-	@cargo test --release --offline --quiet --manifest-path "$(HERE)/Cargo.toml" -- --nocapture
+rust: build
+	@cargo test --release --offline --quiet --no-fail-fast --manifest-path "$(HERE)/Cargo.toml" -- --nocapture --include-ignored
+
+test: rust
 	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" -k -j5 $(TESTS)
 
 $(TESTS):
-	@python3 "$(HERE)/tests/$@.py" $(ARGS)
+	@"$(PY)" "$(HERE)/tests/$@.py" $(ARGS)
 
+# Every check there is. Left out: film, which draws for a person to look at, and the spikes in .github/adrs, which are research.
+# quick is the same scripts with the build that looks for overflows. It takes their folders in tmp, so it runs after them, and
+# speed is last, since it goes by the clock.
+PARTS := rust neovim $(TESTS)
+ALONE := quick speed
+JOBS ?= 4
+# override: test-all removes it, so nobody else says which folder it is.
+override ALL := $(HERE)/tmp/test-all
+has = git -C "$(1)" cat-file -e "$(2)^{commit}" 2>/dev/null || { echo "missing: $(3) at $(2), which only make setup fetches, or name a folder that has it with $(4)=FOLDER"; exit 1; }
+# Inside a run of ph heavy, what judges time waits until nothing else runs on this Mac. Anywhere else it just runs.
+BY_ITSELF := $(if $(HEAVY_HELD),env HEAVY_SUITE=1 ph heavy)
+test-all:
+	@$(call has,$(VIM),$(VIM_AT),rustvim,VIM)
+	@$(call has,$(MERMAID),$(MERMAID_AT),micro-mermaid,MERMAID)
+	@command -v ph >/dev/null || { echo "missing: ph, which tests/in_ph.py plays in"; exit 1; }
+	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" build
+	@rm -rf "$(ALL)" && mkdir -p "$(ALL)"
+	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" -j$(JOBS) $(PARTS:%=all/%)
+	@$(BY_ITSELF) $(MAKE) --no-print-directory -f "$(HERE)/Makefile" -j1 $(ALONE:%=all/%)
+	@worst=0; ok=0; red=0; none=0; for p in $(PARTS) $(ALONE); do \
+	  if ! test -s "$(ALL)/$$p"; then none=$$((none + 1)); test $$worst -gt 0 || worst=1; continue; fi; \
+	  read c < "$(ALL)/$$p"; if test $$c = 0; then ok=$$((ok + 1)); else red=$$((red + 1)); test $$worst -ge $$c || worst=$$c; fi; \
+	done; echo "test-all: $$ok parts passed, $$red failed, $$none didn't run. What each said is in tmp/test-all/"; exit $$worst
+
+# One part: all it says in a file, its last line on the screen, and more of it when it is red.
+all/%:
+	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" $* > "$(ALL)/$*.txt" 2>&1; c=$$?; echo $$c > "$(ALL)/$*"; \
+	  if test $$c = 0; then printf '%-12s passed  ' $*; tail -1 "$(ALL)/$*.txt"; else printf '%-12s FAILED, exit %s\n' $* $$c; tail -25 "$(ALL)/$*.txt"; fi
+
+# Without cargo fmt --check: the code is laid out by hand, and rustfmt would change it in 516 places.
 lint: build
 	@cargo clippy --release --offline --quiet --all-targets --manifest-path "$(HERE)/Cargo.toml" -- -D warnings
+	@command -v ruff >/dev/null || { echo "missing: ruff, which reads the Python"; exit 1; }
+	@ruff check --quiet --no-cache --select F,E9 "$(HERE)/tests" "$(HERE)/docs"
 	@echo "lint: all good"
 
 # How the engine's project asks Neovim, borrowed as it was at that commit.
 neovim: build
 	@$(call fetched,$(VIM),$(VIM_FROM),$(VIM_AT),rustvim)
 	@git -C "$(VIM)" archive $(VIM_AT) check/nvim.py check/options.vim | tar -x -C "$(HERE)/tmp"
-	@python3 "$(HERE)/tests/neovim.py" $(A)
+	@"$(PY)" "$(HERE)/tests/neovim.py" $(A)
 
 speed: build
-	@python3 "$(HERE)/tests/speed.py"
+	@"$(PY)" "$(HERE)/tests/speed.py"
 
 film: build
-	@python3 "$(HERE)/docs/film.py"
+	@"$(PY)" "$(HERE)/docs/film.py"
 
 install: build
 	@mkdir -p "$(HOME)/.local/bin" && install "$(BIN)" "$(HOME)/.local/bin/md-editor"

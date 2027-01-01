@@ -2,6 +2,7 @@
 // that are not saved yet are kept apart, so that they are there after a crash or a closed pane.
 use std::ffi::CString;
 use std::fs::{self, File};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{ErrorKind, Write};
 use std::os::unix::{ffi::OsStrExt, fs::{FileTypeExt, MetadataExt, PermissionsExt}};
 use std::path::{Path, PathBuf};
@@ -22,6 +23,15 @@ pub struct Disk {
 
 fn stamp(path: &Path) -> Stamp {
     fs::metadata(path).ok().and_then(|m| Some((m.modified().ok()?, m.len(), m.ino())))
+}
+
+/// A number for what is in a file, to be kept with words that are not saved. Empty for a file that is not there.
+fn known(raw: Option<&str>) -> String {
+    raw.map_or(String::new(), |r| {
+        let mut h = DefaultHasher::new();
+        r.hash(&mut h);
+        format!("{:x}", h.finish())
+    })
 }
 
 impl Disk {
@@ -54,6 +64,11 @@ impl Disk {
         let breaks = text.matches('\n').count();
         self.crlf = breaks > 0 && text.matches("\r\n").count() == breaks;
         Ok(if self.crlf { text.replace("\r\n", "\n") } else { text.into() })
+    }
+
+    /// What is there now is newer than the words in the editor, so it counts as written by somebody else.
+    pub fn is_newer(&mut self) {
+        (self.raw, self.stamp) = (None, None);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -160,7 +175,8 @@ fn over(path: &Path, bytes: &[u8], sure: bool) -> std::io::Result<()> {
 }
 
 /// Where words are kept that are not saved: one file for each program that runs, which begins with the
-/// name of its page. A lock that ends with the program tells whether it still runs.
+/// name of its page and, behind a zero byte, with a number for the text that they were typed on.
+/// A lock that ends with the program tells whether it still runs.
 pub struct Guard {
     dir: PathBuf,
     name: String,
@@ -174,6 +190,8 @@ pub struct Left {
     file: PathBuf,
     pub text: String,
     pub ago: String,
+    /// Somebody else has written the page since.
+    pub newer: bool,
 }
 
 impl Guard {
@@ -196,14 +214,14 @@ impl Guard {
     }
 
     /// Keep the words of a page, or let go of them when there is nothing to lose.
-    pub fn keep(&mut self, page: &Path, text: Option<&str>) {
+    pub fn keep(&mut self, disk: &Disk, text: Option<&str>) {
         let file = self.file();
         match text {
             Some(text) if self.kept.as_deref() == Some(text) => {}
             Some(text) => {
-                let page = std::path::absolute(page).unwrap_or(page.into());
+                let page = std::path::absolute(&disk.path).unwrap_or(disk.path.clone());
                 let new = file.with_extension("new");
-                let done = fs::write(&new, format!("{}\n{text}", page.display())).and_then(|_| fs::rename(&new, &file));
+                let done = fs::write(&new, format!("{}\0{}\n{text}", page.display(), known(disk.raw.as_deref()))).and_then(|_| fs::rename(&new, &file));
                 if done.is_ok() {
                     self.kept = Some(text.into());
                 }
@@ -222,11 +240,11 @@ impl Guard {
     }
 
     /// What a program that no longer runs has left of this page, the newest first.
-    pub fn left(&self, page: &Path) -> Option<Left> {
+    pub fn left(&self, disk: &Disk) -> Option<Left> {
         // By a link it is the same page.
         let real = |p: &Path| fs::canonicalize(p).or_else(|_| std::path::absolute(p)).unwrap_or(p.into());
-        let page = real(page);
-        let mut all: Vec<(SystemTime, PathBuf, String)> = vec![];
+        let page = real(&disk.path);
+        let mut all: Vec<(SystemTime, PathBuf, String, bool)> = vec![];
         for e in fs::read_dir(&self.dir).ok()?.flatten() {
             let file = e.path();
             if file.extension().is_none_or(|x| x != "unsaved") || file == self.file() {
@@ -234,15 +252,18 @@ impl Guard {
             }
             let runs = File::open(file.with_extension("lock")).is_ok_and(|l| l.try_lock().is_err());
             let Ok(all_of_it) = fs::read_to_string(&file) else { continue };
-            if let Some((name, text)) = all_of_it.split_once('\n')
+            if let Some((head, text)) = all_of_it.split_once('\n')
+                && let (name, was) = head.split_once('\0').map_or((head, None), |(name, was)| (name, Some(was)))
                 && real(Path::new(name)) == page
                 && !runs
                 && let Ok(at) = e.metadata().and_then(|m| m.modified())
             {
-                all.push((at, file, text.into()));
+                // Without that number nobody knows, and then nothing is written over.
+                let newer = disk.raw.is_some() && was != Some(known(disk.raw.as_deref()).as_str());
+                all.push((at, file, text.into(), newer));
             }
         }
-        let (at, file, text) = all.into_iter().max_by_key(|a| a.0)?;
+        let (at, file, text, newer) = all.into_iter().max_by_key(|a| a.0)?;
         let minutes = at.elapsed().unwrap_or_default().as_secs() / 60;
         let ago = match minutes {
             0 => "a moment ago".into(),
@@ -250,7 +271,7 @@ impl Guard {
             120..=2879 => format!("{} hours ago", minutes / 60),
             _ => format!("{} days ago", minutes / 1440),
         };
-        Some(Left { file, text, ago })
+        Some(Left { file, text, ago, newer })
     }
 }
 

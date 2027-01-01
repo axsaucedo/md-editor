@@ -1,6 +1,7 @@
 # The same keys go into Neovim 0.11.5 and into md-editor, on copies of real Markdown files. After
 # every key the text, the mode and the place of the cursor must be the same. A run ends where they part, and
 # the command that did it is counted. Neovim has its own settings for Markdown: four blanks and no tabs.
+# It ends red if they part in any kind but "own: lists", where we differ on purpose and tests/lists.py checks what we do.
 #   make neovim A="RUNS SEED PAGE..."
 import collections, pathlib, random, subprocess, sys
 
@@ -84,3 +85,6 @@ for kind, all_c in KINDS.items():
 for (kind, c), l in sorted(parted.items(), key=lambda x: -len(x[1])):
     if l:
         print(f"{kind} {c!r} parted {len(l)} times, was the same {same[(kind, c)]} times\n    " + "\n    ".join(l[:3]))
+red = sorted({kind for (kind, _), l in parted.items() if l} - {"own: lists"})
+print(f"neovim: parted in {', '.join(red)}" if red else "neovim: the same in all but our own lists")
+sys.exit(bool(red))

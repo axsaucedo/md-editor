@@ -172,6 +172,14 @@ fn one(args: Vec<String>, say: &mut dyn Write) -> i32 {
             "--lines" => lines = true,
             "--size" => (cols, rows) = args.next().and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).unwrap_or((100, 40)),
             a if a.strip_prefix('+').is_some_and(|n| n.parse::<usize>().is_ok()) => line = a[1..].parse().unwrap_or(1),
+            "--help" | "-h" => {
+                file = None;
+                break;
+            }
+            a if a.starts_with('-') && a.len() > 1 => {
+                eprintln!("{a} is not known. md-editor without a file says what is");
+                return 2;
+            }
             _ => file = Some(PathBuf::from(a)),
         }
     }

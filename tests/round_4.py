@@ -142,6 +142,8 @@ for a, b, c in (("- ", "- ", "- "), ("1. ", "2. ", "3. "), ("- [ ] ", "- [ ] ", 
             check(f"{b!r} {how} the cursor is seen", "HIDDEN" not in said, said)
     for start in ("", "i<Esc>"):
         for key in ("i", "a", "I", "A", "s", "C"):
+            if not start and key == "C":
+                continue  # While one reads it is a comment on the whole page.
             got, _, _ = keys(text, f"{start}5G{key}new<Esc>")
             check(f"{c!r} {start}{key} types behind the mark", got == text.replace(f"{c}\n{a}last", f"{c}new\n{a}last"), got)
         for key in ("x", "X", "D"):

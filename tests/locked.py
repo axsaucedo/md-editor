@@ -1,6 +1,6 @@
 # The page that is opened to read. With -M no key changes it. With -R only a key that edits does, and Escape comes back.
 #   python3 tests/locked.py [RUNS] [SEED]
-import pathlib, random, re, sys
+import random, re, sys
 from pane import Pane, here, opened, ran
 
 runs, seed = int(sys.argv[1]) if len(sys.argv) > 1 else 60, int(sys.argv[2]) if len(sys.argv) > 2 else 1

@@ -38,6 +38,7 @@ for how in ("-M", "-R"):
     play("a comment half typed", how, ["j", CR, "half", E, E, "q"])
     play("a comment half typed says it", how, ["j", CR, "half", "q"], False, "Escape deletes it")
     play("on a comment", how, ["j", CR, "why" + CR, "k", "q"])
+    play("a comment on the whole page", how, ["C", "all" + CR, "q"])
     play("after a drag", how, ["\x1b[<0;300;200M\x1b[<32;600;200M\x1b[<0;600;200m", "q"])
     play("Ctrl-C says it", how, ["\x03"], False, "q closes")
     play("Ctrl-C and q", how, ["\x03", "q"])
@@ -46,7 +47,7 @@ for refused in ("i", "x", "d", "dd", "c", "r", ">", "@", "o", "p", "u", "\x11", 
     play(f"a refused {refused!r} says it", "-M", [refused], False, "q closes")
     play(f"a refused {refused!r} says it in a narrow pane", "-M", [refused], False, "q closes", 48)
 # One q closes, whatever key stood before it.
-for key in [*"abcdefghijklmnoprstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789`~!@#$%^&*()-_=+[]{};'\",.<>|\\", "vi", "Vj", "va", '"a', "3d", "di", "ci", "ys", "gU", "\x16", "\x17", "\x01", "\x12", "\x1b[C", "\x1b[3~", E, T, T + T]:
+for key in [*"abcdefghijklmnoprstuvwxyzABDEFGHIJKLMNOPQRSTUVWXYZ0123456789`~!@#$%^&*()-_=+[]{};'\",.<>|\\", "vi", "Vj", "va", '"a', "3d", "di", "ci", "ys", "gU", "\x16", "\x17", "\x01", "\x12", "\x1b[C", "\x1b[3~", E, T, T + T]:
     play(f"{key!r}, then one q", "-M", [key, "q"])
 with multiprocessing.get_context("fork").Pool(8) as pool:
     wrong = [w for w in pool.starmap(played, cases) if w]

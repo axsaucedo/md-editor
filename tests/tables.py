@@ -56,7 +56,8 @@ check("/Tom<CR>ea<C-w>X", t("Tomatoes", "X"))
 check("/Tom<CR>ea<C-u>X", t("Tomatoes", "X"))
 check("/South<CR>D", t("| South |", "|  |"))
 check("/outh<CR>D", t("South", "S"))
-check("/outh<CR>CX", t("South", "SX"))
+# While one reads C comments on the whole page, so l and h lead to normal mode first.
+check("/outh<CR>lhCX", t("South", "SX"))
 check("/South<CR>cwX", t("South", "X"))
 check("/North<CR>wiKale", t("| North |  |", "| North | Kale |"))
 check("/South<CR>i<Right><Right><Right><Right><Right><Right>X", t("Tomatoes", "XTomatoes"))
@@ -99,6 +100,8 @@ for i in range(int(sys.argv[1]) if len(sys.argv) > 1 else 60):
         table = table and not any(re.match(r"\s*([-*+]|\d+[.)])\s", l) for l in itertools.takewhile(str.strip, reversed(was[:was.index("| --- | ---: |") - 1])))
         # Behind four blanks the head is code, and what stands above it is no row, also with the same signs.
         table = table and not was[was.index("| --- | ---: |") - 1].startswith("    ") and at >= was.index("| --- | ---: |") - 1
+        # Without words right above the dashes there is no head, so no table either.
+        table = table and was[was.index("| --- | ---: |") - 1].strip()
         if table and at < len(was) and row(was[at]) and (sum(map(row, now)) < sum(map(row, was)) - (not re.sub(r"[| ]", "", was[at])) or "| --- | ---: |" not in now):
             bad += 1
             print(f"seed {seed + i}: {ks}")

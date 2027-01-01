@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A comment that is finished leaves the cursor below it: on the next row, never on one above the comment, however one chose
 what it is about. At the end of the page it stays on the comment."""
-import concurrent.futures, re, sys
+import concurrent.futures, sys
 from pane import here, ran
 
 d = here / "tmp/down"

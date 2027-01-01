@@ -212,9 +212,7 @@ impl Tty {
                     match s.strip_prefix("\x1b[<") {
                         Some(m) => {
                             let v: Vec<f64> = m[..m.len() - 1].split(';').filter_map(|v| v.parse().ok()).collect();
-                            // No swipe is quite straight, so sideways reports of the wheel (66
-                            // and 67) are mixed into it. A page has nowhere to go for them.
-                            if let [b, x, y] = v[..] && b as u32 & 66 != 66 {
+                            if let [b, x, y] = v[..] {
                                 all.push(In::Mouse(b as u32, x, y, m.ends_with('M')));
                             }
                         }
@@ -277,6 +275,10 @@ fn has(b: &[u8], from: &[u8], to: &[u8]) -> Option<std::ops::Range<usize>> {
 /// The one name of a key that comes as `ESC [`: with its modifiers, as kitty keys, or
 /// in one of the older ways. None for what is no key.
 fn key(s: &str) -> Option<String> {
+    // An answer of the terminal, such as ESC[?1u to a program that ran here before and asked for the state of the keyboard.
+    if s.starts_with("\x1b[?") {
+        return None;
+    }
     let last = s.chars().last()?;
     let mut v = s[2..s.len() - 1].split(';').map(|p| p.split(':').next().and_then(|n| n.parse::<u32>().ok()).unwrap_or(1));
     let (n, mods) = (v.next().unwrap_or(1), v.next().unwrap_or(1).saturating_sub(1));
@@ -316,5 +318,30 @@ impl Drop for Tty {
     fn drop(&mut self) {
         // SAFETY: the termios read from this terminal at the start.
         unsafe { libc::tcsetattr(self.tty.as_raw_fd(), libc::TCSANOW, &self.saved) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A terminal that says nothing by itself, and what comes out for each piece that comes in.
+    fn comes(pieces: &[&str]) -> Vec<String> {
+        // SAFETY: termios is plain data. It is given back to a file that is no terminal, which refuses it.
+        let mut t = Tty { tty: File::open("/dev/null").unwrap(), saved: unsafe { std::mem::zeroed() }, buf: Vec::new(), alone: false };
+        let mut all = Vec::new();
+        for p in pieces {
+            t.buf.extend_from_slice(p.as_bytes());
+            all.extend(t.events().into_iter().map(|e| match e {
+                In::Key(k) => k,
+                In::Paste(_) | In::Mouse(..) => "other".into(),
+            }));
+        }
+        all
+    }
+
+    #[test]
+    fn an_answer_to_somebody_else_is_no_key() {
+        assert_eq!(comes(&["y\x1b[?1un\x1b[?62c"]), ["y", "n"]);
     }
 }

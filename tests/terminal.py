@@ -1,6 +1,6 @@
 # What only a terminal has: the mouse, a paste, the line at the bottom, and saving. Through a real pty.
 #   python3 tests/terminal.py
-import re, time
+import re
 from pane import Pane, clip, here, opened, where
 
 bad = 0

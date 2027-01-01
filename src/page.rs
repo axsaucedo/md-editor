@@ -1102,7 +1102,8 @@ impl Page {
         }
         let r = Rect { x: left, y: cut + 5.0 * u, w: right - left, h: y - cut + 2.0 * u };
         let by = r.h + 11.0 * u;
-        for row in out.rows.iter_mut().filter(|r| r.y >= cut) {
+        // A row that nobody sees has no height and stays, or the next one would hang above this one.
+        for row in out.rows.iter_mut().filter(|r| r.y >= cut && r.h > 0.0) {
             row.y += by;
             row.pieces.iter_mut().for_each(|p| p.base += by);
         }
