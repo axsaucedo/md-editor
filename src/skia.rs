@@ -16,11 +16,20 @@ struct Run {
 
 pub struct Runs(Vec<Run>);
 
+/// A font, its size, and the room that each of its letters needs beside what Skia gives it, to be as wide as by Core Text.
+struct Known {
+    font: CFRetained<CTFont>,
+    face: Typeface,
+    size: f64,
+    room: f64,
+}
+
 pub struct Fonts {
     named: TypefaceFontProvider,
     all: FontCollection,
-    /// By the name of a font: what it looks like, and how much too wide or narrow Skia sets each of its letters.
-    known: HashMap<String, (Typeface, f64)>,
+    known: HashMap<String, Known>,
+    /// Which font has the letters that another one does not have, as Core Text says.
+    others: HashMap<(String, String), String>,
     /// A colour as Core Text shows it.
     inks: HashMap<Rgb, Rgb>,
 }
@@ -30,7 +39,57 @@ impl Default for Fonts {
         let (named, mut all) = (TypefaceFontProvider::new(), FontCollection::new());
         all.set_asset_font_manager(Some(named.clone().into()));
         all.set_default_font_manager(FontMgr::new(), None);
-        Fonts { named, all, known: HashMap::new(), inks: HashMap::new() }
+        Fonts { named, all, known: HashMap::new(), others: HashMap::new(), inks: HashMap::new() }
+    }
+}
+
+impl Fonts {
+    fn add(&mut self, name: &str, font: CFRetained<CTFont>, sample: &str) {
+        if self.known.contains_key(name) {
+            return;
+        }
+        // SAFETY: a font that is alive.
+        let (Some(face), size) = (unsafe { Typeface::from_ct_font(ptr::from_ref::<CTFont>(&font).cast()) }, unsafe { font.size() }) else { return };
+        self.named.register_typeface(face.clone(), name);
+        // Each size of the system font has its own spacing, which Skia takes from another size.
+        let mut b = ParagraphBuilder::new(ParagraphStyle::new().set_apply_rounding_hack(false), self.all.clone());
+        b.push_style(&style(name, size)).add_text(sample);
+        let mut p = b.build();
+        p.layout(1e6);
+        let room = (wide(&font, sample) - p.max_intrinsic_width() as f64) / sample.graphemes(true).count() as f64;
+        self.known.insert(name.into(), Known { font, face, size, room });
+    }
+
+    /// The font for what is one letter to a reader, if that of its text does not have it.
+    fn other(&mut self, name: &str, letter: &str) -> String {
+        let Some(known) = self.known.get(name) else { return name.into() };
+        if letter.chars().all(|c| c.is_ascii() || known.face.unichar_to_glyph(c as i32) != 0) {
+            return name.into();
+        }
+        let key = (name.to_string(), letter.to_string());
+        if let Some(n) = self.others.get(&key) {
+            return n.clone();
+        }
+        let text = CFString::from_str(letter);
+        // SAFETY: the range is the whole text.
+        let font = unsafe { known.font.for_string(&text, CFRange { location: 0, length: letter.encode_utf16().count() as isize }) };
+        // SAFETY: a font that is alive.
+        let other = format!("{} for {name}", unsafe { font.post_script_name() });
+        self.add(&other, font, letter);
+        self.others.insert(key, other.clone());
+        other
+    }
+}
+
+/// How wide Core Text sets a text in a font.
+fn wide(font: &CTFont, text: &str) -> f64 {
+    let Some(s) = CFMutableAttributedString::new(None, 0) else { return 0.0 };
+    // SAFETY: the range is the whole text, and the attribute is a font.
+    unsafe {
+        CFMutableAttributedString::replace_string(Some(&s), CFRange { location: 0, length: 0 }, Some(&CFString::from_str(text)));
+        let all = CFRange { location: 0, length: text.encode_utf16().count() as isize };
+        CFMutableAttributedString::set_attribute(Some(&s), all, Some(kCTFontAttributeName), Some(font));
+        CTLine::with_attributed_string(&s).typographic_bounds(ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
     }
 }
 
@@ -51,66 +110,76 @@ fn shown(k: Rgb, space: &CGColorSpace) -> Rgb {
     (px[0], px[1], px[2])
 }
 
-fn style(name: &str, size: f64, mono: bool) -> TextStyle {
+fn style(name: &str, size: f64) -> TextStyle {
     let mut style = TextStyle::new();
-    style.set_font_size((if mono { size * 0.84 } else { size }) as f32).set_font_families(&[name]).set_subpixel(true).set_font_hinting(FontHinting::None);
+    style.set_font_size(size as f32).set_font_families(&[name]).set_subpixel(true).set_font_hinting(FontHinting::None);
     style
 }
 
+/// Whether a text goes from right to left, which Skia does not look for itself.
+fn back(text: &[Letter]) -> bool {
+    text.iter().find(|t| t.0.is_alphabetic()).is_some_and(|t| matches!(t.0, '\u{590}'..'\u{900}' | '\u{fb1d}'..'\u{fe00}' | '\u{fe70}'..'\u{ff00}'))
+}
+
 impl Page {
-    /// A font by the name that Skia knows it by. It is the very font that Core Text would use.
+    /// The name that Skia knows a font by. It is the very font that Core Text would use.
     fn named(&mut self, size: f64, st: Style) -> String {
         let (bold, italic, mono) = (st.bold && !st.mark, st.italic && !st.mark, st.code || st.mark);
         let name = format!("{} {bold} {italic} {mono}", (size * 10.0) as u32);
         let font = self.font(size, st);
-        let fonts = self.skia.as_mut().expect("drawn by Skia");
-        // SAFETY: a font that is alive.
-        if !fonts.known.contains_key(&name) && let Some(face) = unsafe { Typeface::from_ct_font(ptr::from_ref::<CTFont>(&font).cast()) } {
-            fonts.named.register_typeface(face.clone(), name.as_str());
-            // The widths that Apple gives have the spacing of this size in them, and Skia adds that of a small size.
-            let style = style(&name, size, mono);
-            let mut b = ParagraphBuilder::new(ParagraphStyle::new().set_apply_rounding_hack(false), fonts.all.clone());
-            b.push_style(&style).add_text("nnnnnnnn");
-            let mut p = b.build();
-            p.layout(1e6);
-            let mut alone = Font::from_typeface(face.clone(), style.font_size());
-            alone.set_subpixel(true).set_hinting(FontHinting::None);
-            let far = (p.max_intrinsic_width() - alone.measure_str("nnnnnnnn", None).0) / 8.0;
-            fonts.known.insert(name.clone(), (face, far as f64));
-        }
+        self.skia.as_mut().expect("drawn by Skia").add(&name, font, "nnnnnnnn");
         name
     }
 
     fn lay_by_skia(&mut self, text: &[Letter], size: f64, width: f64, hard: bool) -> Paragraph {
+        let mut tabs = vec![];
+        let p = self.lay_with(text, size, width, hard, &tabs);
+        if !text.iter().any(|t| t.0 == '\t') {
+            return p;
+        }
+        // A tab goes on to the next of the places that Core Text has for it, each 28 pixels.
+        let mut p = if width < 1e6 { self.lay_with(text, size, 1e6, hard, &tabs) } else { p };
+        let (xs, mut more) = (places(&mut p, text), 0.0);
+        for i in (0..text.len()).filter(|i| text[*i].0 == '\t') {
+            let to = (((xs[i] + more) / 28.0 + 0.001).floor() + 1.0) * 28.0;
+            tabs.push(to - xs[i + 1] - more);
+            more = to - xs[i + 1];
+        }
+        self.lay_with(text, size, width, hard, &tabs)
+    }
+
+    fn lay_with(&mut self, text: &[Letter], size: f64, width: f64, hard: bool, tabs: &[f64]) -> Paragraph {
         let mut line = ParagraphStyle::new();
         line.set_apply_rounding_hack(false);
-        // Skia does not look for the direction of a text itself.
-        let strong = text.iter().find(|t| t.0.is_alphabetic());
-        if strong.is_some_and(|t| matches!(t.0, '\u{590}'..'\u{900}' | '\u{fb1d}'..'\u{fe00}' | '\u{fe70}'..'\u{ff00}')) {
+        if back(text) {
             line.set_text_direction(TextDirection::RTL);
         }
-        let all = self.skia.as_ref().expect("drawn by Skia").all.clone();
-        let mut b = ParagraphBuilder::new(&line, all);
         let u = self.u;
         let code = |i: usize| text.get(i).is_some_and(|t| t.2.code && !t.2.mark && !hard);
         // The room before and behind code in a line, which the letter before it has.
-        let room = |i: usize| match text.get(i + 1) {
-            Some(n) if code(i + 1) && n.2 != text[i].2 => 3.5 * u,
-            _ if code(i) && text.get(i + 1).is_none_or(|n| n.2 != text[i].2) => 3.0 * u,
+        let around = |i: usize| match text.get(i + 1) {
+            Some(n) if n.2 != text[i].2 && code(i + 1) => 3.5 * u,
+            Some(n) if n.2 != text[i].2 && code(i) => 3.0 * u,
             _ => 0.0,
         };
+        // The font of each letter.
+        let all: String = text.iter().map(|t| t.0).collect();
+        let mut names: Vec<String> = Vec::with_capacity(text.len());
+        for g in all.graphemes(true) {
+            let st = text[names.len()].2;
+            let name = self.named(if st.mark { size.min(SIZE * u) } else { size }, st);
+            let name = self.skia.as_mut().expect("drawn by Skia").other(&name, g);
+            names.extend(std::iter::repeat_n(name, g.chars().count()));
+        }
+        let fonts = self.skia.as_ref().expect("drawn by Skia");
+        let mut tabs = tabs.iter();
+        let rooms: Vec<f64> = (0..text.len()).map(|i| around(i) + fonts.known.get(&names[i]).map_or(0.0, |k| k.room) + if text[i].0 == '\t' { tabs.next().copied().unwrap_or(0.0) } else { 0.0 }).collect();
+        let mut b = ParagraphBuilder::new(&line, fonts.all.clone());
         let mut i = 0;
         while i < text.len() {
-            let st = text[i].2;
-            let size = if st.mark { size.min(SIZE * self.u) } else { size };
-            let name = self.named(size, st);
-            let known = self.skia.as_ref().and_then(|f| f.known.get(&name));
-            // What the font does not have is set in another one, and right.
-            let room = |i: usize| room(i) - known.filter(|k| k.0.unichar_to_glyph(text[i].0 as i32) != 0).map_or(0.0, |k| k.1);
-            let first = room(i);
-            let count = (i + 1..text.len()).take_while(|n| text[*n].2 == st && room(*n) == first).count() + 1;
-            let mut style = style(&name, size, st.code || st.mark);
-            style.set_letter_spacing(first as f32);
+            let count = (i..text.len()).take_while(|n| names[*n] == names[i] && rooms[*n] == rooms[i]).count();
+            let mut style = style(&names[i], fonts.known.get(&names[i]).map_or(size, |k| k.size));
+            style.set_letter_spacing(rooms[i] as f32);
             b.push_style(&style).add_text(text[i..i + count].iter().map(|t| t.0).collect::<String>());
             b.pop();
             i += count;
@@ -215,20 +284,24 @@ impl Page {
     }
 }
 
-/// Where each letter of a laid out line begins, and where the last one ends.
+/// Where each letter of a laid out line begins, and where the last one ends. What belongs to the sign before it, as an accent,
+/// begins where that ends, as Core Text says.
 fn places(p: &mut Paragraph, text: &[Letter]) -> Vec<f64> {
-    let (mut xs, mut unit, mut end) = (vec![], 0, 0.0);
+    let (mut xs, mut unit, mut end, mut far) = (vec![], 0, 0.0, 0.0f64);
     for t in text {
         if let Some(g) = p.get_glyph_info_at_utf16_offset(unit) {
             let (b, back) = (g.grapheme_layout_bounds, g.text_direction == TextDirection::RTL);
-            xs.push(if back { b.right } else { b.left } as f64);
-            end = if back { b.left } else { b.right } as f64;
+            let (from, to) = if back { (b.right, b.left) } else { (b.left, b.right) };
+            let first = xs.is_empty() || g.grapheme_cluster_text_range.start == unit;
+            end = to as f64;
+            xs.push(if first { from as f64 } else { end });
+            far = far.max(b.right as f64);
         } else {
             xs.push(end);
         }
         unit += t.0.len_utf16();
     }
-    xs.push(end);
+    xs.push(if back(text) { p.get_line_metrics().first().map_or(0.0, |l| l.left) } else { far });
     xs
 }
 
