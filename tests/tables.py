@@ -98,6 +98,8 @@ for i in range(int(sys.argv[1]) if len(sys.argv) > 1 else 60):
         table = "| --- | ---: |" in was and "" not in [l.strip() for l in was[2:at]]
         # Right below a point of a list it is no table, but more words of that point.
         table = table and not any(re.match(r"\s*([-*+]|\d+[.)])\s", l) for l in itertools.takewhile(str.strip, reversed(was[:was.index("| --- | ---: |") - 1])))
+        # A line that is only | ends a table, as on GitHub, and what stands below it is text.
+        table = table and "|" not in [l.strip() for l in was[2:at]]
         # Behind four blanks the head is code, and what stands above it is no row, also with the same signs.
         table = table and not was[was.index("| --- | ---: |") - 1].startswith("    ") and at >= was.index("| --- | ---: |") - 1
         # Without words right above the dashes there is no head, so no table either.
