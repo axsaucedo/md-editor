@@ -1,6 +1,6 @@
 """A page that has been scrolled: the wheel, a click and 2 fingers are for what is seen there, and at rest the terminal gets
 nothing and keeps 1 picture of each strip."""
-import base64, re
+import base64, re, sys
 from pane import Pane, check, done, left, own
 
 COLS, ROWS, CELL = 80, 24, 33
@@ -31,6 +31,16 @@ def screen(p):
         whole, at = p.pictures[picture], row * CELL
         lines += [whole[(at + y) * WIDE:(at + y + 1) * WIDE] for y in range(CELL)]
     return lines
+
+
+def still(p):
+    """The screen once nothing more goes to the terminal, since a page that still moves has changed everywhere."""
+    for _ in range(40):
+        before, lines = len(p.seen), screen(p)
+        p.pump(0.5)
+        if len(p.seen) == before:
+            return lines
+    sys.exit("the page did not come to rest in 20 s")
 
 
 def opened(*args):
@@ -67,17 +77,19 @@ click = lambda y: f"\x1b[<0;127;{y}M\x1b[<0;127;{y}m"
 ticked = lambda: [i for i, line in enumerate(tasks.read_text().splitlines()) if "[x]" in line]
 p = opened(tasks)
 p.type(DOWN * 10, 0.8)
-# The columns of the boxes, above and below the click.
-boxes = lambda: [line[100 * 4:150 * 4] for line in screen(p)]
+# The columns of the boxes, above and below the click. A task has 55 rows of pixels, and BOX is where 1 row of cells more or
+# less is another task.
+BOX = 177
+boxes = lambda: [line[100 * 4:150 * 4] for line in still(p)]
 was = boxes()
-p.type(click(200))
+p.type(click(BOX))
 changed = [y for y, (a, b) in enumerate(zip(was, boxes())) if a != b]
-check("a click changes the box that is under it, and no other", changed and changed[0] <= 200 <= changed[-1] < changed[0] + 2 * CELL, changed[:1], changed[-1:])
+check("a click changes the box that is under it, and no other", changed and changed[0] <= BOX <= changed[-1] < changed[0] + 2 * CELL, changed[:1], changed[-1:])
 p.type(":w\r", 0.8)
 there = ticked()
 check("a click ticks 1 task of a scrolled page", len(there) == 1, there)
 p.type(UP * 10, 0.8)
-p.type(click(200 + 10 * CELL))
+p.type(click(BOX + 10 * CELL))
 p.type(":w\r", 0.8)
 check("and it is the one that was seen there", ticked() == [], there, ticked())
 p.close()
@@ -90,7 +102,7 @@ tables.write_text(words(0, 8) + table("one", 4) + "\n" + words(8, 9) + table("tw
 p = opened("-M", tables)
 p.type(DOWN * 20, 0.8)
 # Only the tables reach the last quarter of the page. Each is a run of rows with something there, and between them is nothing.
-side = lambda: [line[WIDE * 3 // 4:] for line in screen(p)]
+side = lambda: [line[WIDE * 3 // 4:] for line in still(p)]
 now = side()
 nothing, runs = max(set(now), key=now.count), []
 for y, line in enumerate(now):
