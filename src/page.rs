@@ -1861,21 +1861,34 @@ impl Page {
 
     fn draw(&self, ctx: &CGContext, q: &Piece, down: f64, h: f64) {
         let c = Some(ctx);
-        if q.rainbow {
-            CGContext::save_g_state(c);
-            CGContext::set_text_drawing_mode(c, CGTextDrawingMode::Clip);
+        let place = || CGContext::set_text_position(c, q.x, h - (q.base + down));
+        if !q.rainbow {
+            place();
+            // SAFETY: a line and a context, both alive.
+            return unsafe { q.ct.draw(ctx) };
         }
-        CGContext::set_text_position(c, q.x, h - (q.base + down));
-        // SAFETY: a line and a context, both alive.
-        unsafe { q.ct.draw(ctx) };
-        if q.rainbow {
-            let k: Vec<f64> = lead().iter().flat_map(|c| [c.0 as f64 / 255.0, c.1 as f64 / 255.0, c.2 as f64 / 255.0, 1.0]).collect();
-            let at = [0.0, 0.4, 0.8];
-            // SAFETY: three colours of four numbers, and three places.
-            let g = unsafe { CGGradient::with_color_components(Some(&self.space), k.as_ptr(), at.as_ptr(), 3) };
-            let all = CGGradientDrawingOptions::DrawsBeforeStartLocation | CGGradientDrawingOptions::DrawsAfterEndLocation;
-            let end = q.xs.last().copied().unwrap_or(q.x);
-            CGContext::draw_linear_gradient(c, g.as_deref(), CGPoint { x: q.x, y: 0.0 }, CGPoint { x: end, y: 0.0 }, all);
+        let k: Vec<f64> = lead().iter().flat_map(|c| [c.0 as f64 / 255.0, c.1 as f64 / 255.0, c.2 as f64 / 255.0, 1.0]).collect();
+        let at = [0.0, 0.4, 0.8];
+        // SAFETY: three colours of four numbers, and three places.
+        let g = unsafe { CGGradient::with_color_components(Some(&self.space), k.as_ptr(), at.as_ptr(), 3) };
+        let all = CGGradientDrawingOptions::DrawsBeforeStartLocation | CGGradientDrawingOptions::DrawsAfterEndLocation;
+        let end = q.xs.last().copied().unwrap_or(q.x);
+        // Each font of the line by itself: a second clip leaves only what lies in the first one too, which is nothing.
+        // SAFETY: a line has runs, and the font of a run is a CTFont that lives as long as the run.
+        let runs = unsafe { CFRetained::cast_unchecked::<CFArray<CTRun>>(q.ct.glyph_runs()) };
+        for run in runs.iter() {
+            let whole = CFRange { location: 0, length: 0 };
+            let font = unsafe { run.attributes().value(ptr::from_ref(kCTFontAttributeName).cast()).cast::<CTFont>().as_ref() };
+            CGContext::save_g_state(c);
+            place();
+            // An emoji is a picture, which makes no clip and has colours of its own.
+            if font.is_some_and(|f| unsafe { f.symbolic_traits() }.contains(CTFontSymbolicTraits::TraitColorGlyphs)) {
+                unsafe { run.draw(ctx, whole) };
+            } else {
+                CGContext::set_text_drawing_mode(c, CGTextDrawingMode::Clip);
+                unsafe { run.draw(ctx, whole) };
+                CGContext::draw_linear_gradient(c, g.as_deref(), CGPoint { x: q.x, y: 0.0 }, CGPoint { x: end, y: 0.0 }, all);
+            }
             CGContext::restore_g_state(c);
         }
     }
