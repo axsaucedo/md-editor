@@ -91,11 +91,12 @@ impl Page {
         }
         let all = self.skia.as_ref().expect("drawn by Skia").all.clone();
         let mut b = ParagraphBuilder::new(&line, all);
+        let u = self.u;
         let code = |i: usize| text.get(i).is_some_and(|t| t.2.code && !t.2.mark && !hard);
         // The room before and behind code in a line, which the letter before it has.
         let room = |i: usize| match text.get(i + 1) {
-            Some(n) if code(i + 1) && n.2 != text[i].2 => 3.5 * self.u,
-            _ if code(i) && text.get(i + 1).is_none_or(|n| n.2 != text[i].2) => 3.0 * self.u,
+            Some(n) if code(i + 1) && n.2 != text[i].2 => 3.5 * u,
+            _ if code(i) && text.get(i + 1).is_none_or(|n| n.2 != text[i].2) => 3.0 * u,
             _ => 0.0,
         };
         let mut i = 0;
