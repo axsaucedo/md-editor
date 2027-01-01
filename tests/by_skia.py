@@ -22,7 +22,7 @@ def shot(which, page, name, size, keys, read, *by):
     notes, to = out / "notes.txt", out / f"{name}-{which[1]}.png"
     notes.unlink(missing_ok=True)
     to.unlink(missing_ok=True)
-    p = subprocess.run([which[0], *read, here / "tests/looks" / page, "--notes", notes, "--keys", keys, "--size", size, *by, "--shot", to], capture_output=True, text=True)
+    p = subprocess.run([which[0], *read, here / "tests/looks" / page, "--notes", notes, "--keys", keys, "--size", size, *by, "--shot", to], check=False, capture_output=True, text=True)
     assert to.exists(), p.stdout + p.stderr
     return Image.open(to).convert("RGB")
 
@@ -46,6 +46,6 @@ if without:
 long = out / "long.md"
 long.write_text((here / "tests/looks/words.md").read_text() * 90)
 for name, p, by in [("without Skia", *(without or [program]), []), ("with it, by Core Text", program, []), ("by Skia", program, ["--by", "skia"])]:
-    said = subprocess.run(["/usr/bin/time", "-l", p, "--keys", "<C-d>" * 60 + "G", *by, long], capture_output=True, text=True).stderr
+    said = subprocess.run(["/usr/bin/time", "-l", p, "--keys", "<C-d>" * 60 + "G", *by, long], check=False, capture_output=True, text=True).stderr
     print(f"most memory on a page of {len(long.read_text().splitlines())} lines, {name}: {int(re.search(r'(\d+)  maximum resident', said)[1]) / 1e6:.0f} MB")
 raise SystemExit(changed > 0)
