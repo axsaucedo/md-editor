@@ -145,8 +145,9 @@ speed: build
 	@"$(PY)" "$(HERE)/tests/speed.py"
 
 # Whether NEW is slower than OLD, each built in a folder of its own and played 8 times in turns: make slower OLD=origin/main NEW=HEAD
+# Both are measured by the speed.py that stands here, so OLD may be any commit.
 slower:
-	@"$(PY)" "$(HERE)/tests/slower.py" "$(OLD)" "$(NEW)" 'make setup build >/dev/null 2>&1; make speed'
+	@"$(PY)" "$(HERE)/tests/slower.py" "$(OLD)" "$(NEW)" 'make setup build >/dev/null 2>&1 && MD_EDITOR="$$PWD/target/release/md-editor" "$(PY)" "$(HERE)/tests/speed.py"'
 
 film: build
 	@"$(PY)" "$(HERE)/docs/film.py"
