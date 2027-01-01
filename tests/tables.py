@@ -57,7 +57,8 @@ check("/Tom<CR>ea<C-u>X", t("Tomatoes", "X"))
 check("/South<CR>D", t("| South |", "|  |"))
 check("/outh<CR>D", t("South", "S"))
 # While one reads C comments on the whole page, so l and h lead to normal mode first.
-check("/outh<CR>lhCX", t("South", "SX"))
+check("/outh<CR>lhc$X", t("South", "SX"))
+check("/outh<CR>lhd$", t("South", "S"))
 check("/South<CR>cwX", t("South", "X"))
 check("/North<CR>wiKale", t("| North |  |", "| North | Kale |"))
 check("/South<CR>i<Right><Right><Right><Right><Right><Right>X", t("Tomatoes", "XTomatoes"))
@@ -84,7 +85,7 @@ for keys in ("/two<CR>i<Left>X", "/two<CR>i<Left><Left><Left>X", "/two<CR>i<Home
 # Any keys in any order: the number of cells in a row stays, the lines around it too, and undo brings all back.
 seed = int(sys.argv[2]) if len(sys.argv) > 2 else random.randrange(10**6)
 count = lambda l: l.replace("\\|", "").count("|")
-keys = ["a", "x", " ", "é", "|", "*", "<Tab>", "<S-Tab>", "<CR>", "<BS>", "<Del>", "<Left>", "<Right>", "<Up>", "<Down>", "<C-w>", "<Home>", "<End>", "<Esc>A", "<Esc>I", "<Esc>D", "<Esc>C", "<Esc>x", "<Esc>o", "<Esc>hi", "<Esc>la", "i"]
+keys = ["a", "x", " ", "é", "|", "*", "<Tab>", "<S-Tab>", "<CR>", "<BS>", "<Del>", "<Left>", "<Right>", "<Up>", "<Down>", "<C-w>", "<Home>", "<End>", "<Esc>A", "<Esc>I", "<Esc>D", "<Esc>c$", "<Esc>x", "<Esc>o", "<Esc>hi", "<Esc>la", "i"]
 for i in range(int(sys.argv[1]) if len(sys.argv) > 1 else 60):
     r = random.Random(seed + i)
     ks = "/South<CR>i" + "".join(r.choice(keys) for _ in range(40))
