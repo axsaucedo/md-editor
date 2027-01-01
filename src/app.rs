@@ -501,7 +501,7 @@ impl App {
         self.ask = Some(Ask { field: Field::new(says, true), about, was, sure: false });
     }
 
-    /// C while one reads, and gC everywhere: a new comment on the whole page, at its end.
+    /// C: a new comment on the whole page, at its end.
     fn ask_on_all(&mut self) {
         let about = Comment::whole(&self.text());
         self.go(about.from);
@@ -1665,12 +1665,8 @@ impl App {
             self.says = if self.locked || self.fixed || self.with.closes.is_some() { self.way_out() } else { ":q closes".into() };
             return;
         }
-        // Also on the row of a comment. In normal mode C is Vim's, if the page may change, and gC does it there.
-        let after_g = self.ed.mode() == "n" && self.ed.unfinished_command() == "g" && self.ed.command_line().is_none() && self.ed.recording().is_none();
-        if self.eats == 0 && k == "C" && (after_g || free && (self.locked || self.fixed)) {
-            if after_g {
-                self.ed.key(Key::Esc);
-            }
+        // Also on the row of a comment, and in normal mode in place of Vim's C, which is c$ there.
+        if free && self.eats == 0 && k == "C" && (self.locked || self.fixed || self.layers) {
             return self.ask_on_all();
         }
         if self.on_comment(k, doomed) {
@@ -1797,6 +1793,15 @@ impl App {
         self.want = None;
         let normal = mode == "n" && waits.chars().all(|c| c.is_ascii_digit()) && self.ed.command_line().is_none();
         let own = match k {
+            // To the end of the cell in a table, as C and D are.
+            "$" if mode == "no" && matches!(waits.as_str(), "c" | "d") => {
+                self.ed.key(Key::Esc);
+                let k = waits.to_uppercase();
+                if !self.change_table(&k) && !self.change_empty(&k) {
+                    self.type_text(&k);
+                }
+                true
+            }
             "o" | "O" | "A" | "I" | "C" | "D" | "x" if normal && waits.is_empty() && self.change_table(k) => true,
             "i" | "a" | "I" | "A" | "s" | "C" | "D" | "x" | "X" | "\x1b[3~" if normal && waits.is_empty() && self.change_empty(k) => true,
             "o" | "O" if normal => self.open(k.chars().next().unwrap_or('o')),
@@ -2179,8 +2184,7 @@ impl App {
                 n => format!("]c {n} comments   Enter comments   "),
             };
             // It is the first one, so it goes first where there is no room.
-            let key = if self.locked || self.fixed { "C" } else { "gC" };
-            let few = if self.ed.selection().is_none() { format!("{key} comments on all of it   {few}") } else { few };
+            let few = if self.ed.selection().is_none() { format!("C comments on all of it   {few}") } else { few };
             match &self.ask {
                 Some(a) if a.sure && a.was.is_some() => "Escape again leaves it as it was   any other key goes on".into(),
                 Some(a) if a.sure => "Escape again deletes it   any other key goes on".into(),

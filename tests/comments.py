@@ -58,10 +58,10 @@ for name, keys, had in (("while one reads", "Call<CR>", ["16: all"]), ("on the r
     for how in ("-R", "-M"):
         check(f"C {name} with {how}", keys, had, how=how)
 check("C in normal mode where nothing can change", "jlCall<CR>", ["16: all"], how="-M")
-# In normal mode C is Vim's, so there it is gC, as in ph edit. It works while one reads too.
-for name, keys, had in (("in normal mode", "i<Esc>gCall<CR>", ["16: all"]), ("on the row of a comment", "i<Esc>j<CR>one<CR>kgCall<CR>", ["3: one", "16: all"]), ("while one reads", "gCall<CR>", ["16: all"]), ("and nothing", "i<Esc>gC<CR>", [])):
-    check(f"gC {name}", keys, had)
-check("gC and dropped again, then Vim goes on", "i<Esc>gCx<Esc><Esc>gg", [])
+# The same in normal mode, as in ph edit, and Vim's own C is c$ there. A letter that waits for one still gets it.
+for name, keys, had in (("in normal mode", "i<Esc>Call<CR>", ["16: all"]), ("on the row of a comment in normal mode", "i<Esc>j<CR>one<CR>kCall<CR>", ["3: one", "16: all"]), ("in normal mode and nothing", "i<Esc>C<CR>", []), ("and dropped again, then Vim goes on", "i<Esc>Cx<Esc><Esc>gg", []), ("is found by f", "i<Esc>fC", [])):
+    check(f"C {name}", keys, had)
+check("c$ changes to the end of the line", "i<Esc>:3<CR>wc$end<Esc>", [], page.replace("**One two three.** Four five six.", "**One end"))
 whole = after("Call<CR>")[2]
 if not whole.endswith("comments.md:16: all\n    > On the whole page\n"):
     bad += 1
