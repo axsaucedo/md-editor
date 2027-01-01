@@ -520,11 +520,13 @@ mod tests {
             let typed = format!("{}x{}", &s[..at], &s[at..]);
             let eye = Eye { cursor: at, insert: true, reads: false, shut: true };
             let mut took: [[Vec<f64>; 3]; 2] = Default::default();
-            for _ in 0..20 {
+            // Kept from page to page, as Core Text keeps its own. A fresh start of the program is measured in tests/by_skia.py.
+            let mut fonts = Some(Fonts::default());
+            for round in 0..21 {
                 for (way, took) in took.iter_mut().enumerate() {
                     let t = Instant::now();
                     let mut p = Page::new(1520, 2.0);
-                    p.skia = (way == 1).then(Fonts::default);
+                    p.skia = if way == 1 { fonts.take() } else { None };
                     p.need = (2.0 * 1320.0, 1320.0);
                     p.show(s, eye, &[]);
                     std::hint::black_box(p.strip(0.0, 1320, &Over::default()));
@@ -536,6 +538,10 @@ mod tests {
                     let t = Instant::now();
                     std::hint::black_box(p.strip(1320.0, high, &Over::default()));
                     took[2].push(ms(t));
+                    if round == 0 {
+                        took.iter_mut().for_each(Vec::clear);
+                    }
+                    fonts = fonts.or(p.skia.take());
                 }
             }
             for (i, what) in ["to open it", "1 key", "1 step of scrolling"].iter().enumerate() {

@@ -3,6 +3,7 @@
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from PIL import Image, ImageChops
@@ -48,4 +49,13 @@ long.write_text((here / "tests/looks/words.md").read_text() * 90)
 for name, p, by in [("without Skia", *(without or [program]), []), ("with it, by Core Text", program, []), ("by Skia", program, ["--by", "skia"])]:
     said = subprocess.run(["/usr/bin/time", "-l", p, "--keys", "<C-d>" * 60 + "G", *by, long], check=False, capture_output=True, text=True).stderr
     print(f"most memory on a page of {len(long.read_text().splitlines())} lines, {name}: {int(re.search(r'(\d+)  maximum resident', said)[1]) / 1e6:.0f} MB")
+# From the start of the program to its first picture, in turns.
+took = {"without Skia": [], "by Skia": []}
+for _ in range(20):
+    for name, p, by in [("without Skia", *(without or [program]), []), ("by Skia", program, ["--by", "skia"])]:
+        began = time.perf_counter()
+        subprocess.run([p, "--keys", "j", *by, here / "tests/looks/words.md"], check=True, capture_output=True)
+        took[name].append((time.perf_counter() - began) * 1000)
+for name, all_of_it in took.items():
+    print(f"the program from its start to the first picture, {name}: {min(all_of_it):.1f} and {sorted(all_of_it)[10]:.1f} ms")
 raise SystemExit(changed > 0)
