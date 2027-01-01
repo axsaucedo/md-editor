@@ -167,7 +167,7 @@ impl Page {
         }
         let scale = u * fits.max(LEAST);
         out.room = if fits < LEAST { x + w * scale - right } else { 0.0 };
-        let moved = if self.slid.0 == l.from { self.slid.1.min(out.room) } else { 0.0 };
+        let moved = self.slid.get(&l.from).map_or(0.0, |by| by.min(out.room));
         let left = if out.room > 0.0 { x - moved } else { (x + (right - x - w * scale) / 2.0).round() };
         let mut look = Look::default();
         for shape in &shapes {
@@ -211,8 +211,8 @@ impl Page {
     /// Move the wide diagram at a place in the file sideways. Says whether there is one.
     pub fn slide(&mut self, at: usize, by: f64) -> bool {
         let Some((from, room)) = self.placed.iter().rfind(|p| p.from <= at).map(|p| (p.from, p.laid.room)).filter(|p| p.1 > 0.0) else { return false };
-        let was = if self.slid.0 == from { self.slid.1 } else { 0.0 };
-        self.slid = (from, (was + by * self.width).clamp(0.0, room));
+        let to = self.slid.entry(from).or_insert(0.0);
+        *to = (*to + by * self.width).clamp(0.0, room);
         true
     }
 

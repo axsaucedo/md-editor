@@ -251,8 +251,8 @@ pub struct Page {
     /// The picture or diagram whose source shows over it: since one typed in it, until one leaves it.
     open: Option<usize>,
     images: HashMap<(std::path::PathBuf, std::time::SystemTime), CFRetained<CGImage>>,
-    /// The wide diagram that was moved, and how far.
-    slid: (usize, f64),
+    /// The wide tables and diagrams that were moved, and how far.
+    slid: HashMap<usize, f64>,
     /// The text as it was read last, whether its front matter was hidden, and which hidden part was open.
     read: Option<(String, bool, Option<usize>, Read)>,
     cache: HashMap<u64, Rc<Laid>>,
@@ -755,7 +755,7 @@ pub struct Over {
 
 impl Page {
     pub fn new(width: usize, u: f64) -> Page {
-        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, need: (f64::MAX, 0.0), time: None, whole: false, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), slid: (usize::MAX, 0.0), read: None, cache: HashMap::new(), anew: 0, times: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
+        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, need: (f64::MAX, 0.0), time: None, whole: false, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), slid: HashMap::new(), read: None, cache: HashMap::new(), anew: 0, times: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
     }
 
     fn right(&self) -> f64 {
@@ -846,8 +846,8 @@ impl Page {
                 r.bytes[l.from..l.to].iter().filter(|b| b.of > 0).for_each(|b| on(b.of).hash(&mut h));
             }
             (here && eye.insert).hash(&mut h);
-            if self.slid.0 == l.from {
-                self.slid.1.to_bits().hash(&mut h);
+            if let Some(by) = self.slid.get(&l.from) {
+                by.to_bits().hash(&mut h);
             }
             // A picture may be another one by now, and a line that has no letter to show its number.
             l.pictures.iter().for_each(|p| (p, self.file(p).and_then(|f| f.metadata().ok()?.modified().ok())).hash(&mut h));
@@ -1185,7 +1185,7 @@ impl Page {
             out.room = need.iter().sum::<f64>() - room;
             room += out.room;
         }
-        let left = l.x - if self.slid.0 == l.from { self.slid.1.min(out.room) } else { 0.0 };
+        let left = l.x - self.slid.get(&l.from).map_or(0.0, |by| by.min(out.room));
         let right = right + out.room - (l.x - left);
         let (needs, wants): (f64, f64) = (need.iter().sum(), want.iter().sum());
         let widths: Vec<f64> = if wants <= room {
