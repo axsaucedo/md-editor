@@ -3,7 +3,8 @@
 use super::*;
 use micro_mermaid::{Shape, Step};
 use skia_safe::textlayout::{FontCollection, Paragraph, ParagraphBuilder, ParagraphStyle, TextDirection, TextStyle, TypefaceFontProvider};
-use skia_safe::{AlphaType, Borrows, Canvas, Color4f, ColorType, Data, Font, FontHinting, FontMgr, GlyphId, ImageInfo, Paint, PaintStyle, PathBuilder, PathEffect, Point, RRect, SamplingOptions, PixelGeometry, Surface, SurfaceProps, SurfacePropsFlags, TileMode, Typeface, gradient, shaders, surfaces};
+use skia_safe::font_arguments::{VariationPosition, variation_position::Coordinate};
+use skia_safe::{FontArguments, FourByteTag, AlphaType, Borrows, Canvas, Color4f, ColorType, Data, Font, FontHinting, FontMgr, GlyphId, ImageInfo, Paint, PaintStyle, PathBuilder, PathEffect, Point, RRect, SamplingOptions, PixelGeometry, Surface, SurfaceProps, SurfacePropsFlags, TileMode, Typeface, gradient, shaders, surfaces};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Letters beside each other with one font and one colour.
@@ -18,7 +19,8 @@ pub struct Runs(Vec<Run>);
 
 /// A font, its size, and the room that each of its letters needs beside what Skia gives it, to be as wide as by Core Text.
 struct Known {
-    font: CFRetained<CTFont>,
+    /// None for a free one.
+    font: Option<CFRetained<CTFont>>,
     face: Typeface,
     size: f64,
     room: f64,
@@ -28,6 +30,8 @@ pub struct Fonts {
     named: TypefaceFontProvider,
     all: FontCollection,
     known: HashMap<String, Known>,
+    /// The free fonts in place of Apple's, if MD_FONTS names their folder: text, bold, code, and those for what these do not have.
+    free: Vec<Typeface>,
     /// Which font has the letters that another one does not have, as Core Text says.
     others: HashMap<(String, String), String>,
     /// A colour as Core Text shows it.
@@ -38,9 +42,19 @@ impl Default for Fonts {
     fn default() -> Fonts {
         let (named, mut all) = (TypefaceFontProvider::new(), FontCollection::new());
         all.set_asset_font_manager(Some(named.clone().into()));
-        all.set_default_font_manager(FontMgr::new(), None);
-        Fonts { named, all, known: HashMap::new(), others: HashMap::new(), inks: HashMap::new() }
+        Fonts { named, all, free: std::env::var("MD_FONTS").map(|f| free(&f)).unwrap_or_default(), known: HashMap::new(), others: HashMap::new(), inks: HashMap::new() }
     }
+}
+
+/// The free fonts of a folder. Inter has no italics in this trial.
+fn free(folder: &str) -> Vec<Typeface> {
+    let one = |(file, weight): (&str, f32)| {
+        let face = FontMgr::new().new_from_data(Data::new_copy(&std::fs::read(format!("{folder}/{file}.ttf")).ok()?), None)?;
+        let axis = [Coordinate { axis: FourByteTag::from_chars('w', 'g', 'h', 't'), value: weight }];
+        let own = face.clone_with_arguments(&FontArguments::new().set_variation_design_position(VariationPosition { coordinates: &axis }));
+        Some(own.unwrap_or(face))
+    };
+    [("Inter", 400.0), ("Inter", 700.0), ("JetBrainsMono", 400.0), ("NotoSansArabic", 400.0), ("NotoSansSC", 400.0), ("Noto-COLRv1", 400.0)].into_iter().filter_map(one).collect()
 }
 
 impl Fonts {
@@ -57,7 +71,7 @@ impl Fonts {
         let mut p = b.build();
         p.layout(1e6);
         let room = (wide(&font, sample) - p.max_intrinsic_width() as f64) / sample.graphemes(true).count() as f64;
-        self.known.insert(name.into(), Known { font, face, size, room });
+        self.known.insert(name.into(), Known { font: Some(font), face, size, room });
     }
 
     /// The font for what is one letter to a reader, if that of its text does not have it.
@@ -70,9 +84,19 @@ impl Fonts {
         if let Some(n) = self.others.get(&key) {
             return n.clone();
         }
+        let Some(font) = &known.font else {
+            let Some((n, face)) = self.free.iter().enumerate().skip(3).find(|(_, f)| f.unichar_to_glyph(letter.chars().next().unwrap_or(' ') as i32) != 0) else { return name.into() };
+            let (other, face, size) = (format!("free {n} for {name}"), face.clone(), known.size);
+            if !self.known.contains_key(&other) {
+                self.named.register_typeface(face.clone(), other.as_str());
+                self.known.insert(other.clone(), Known { font: None, face, size, room: 0.0 });
+            }
+            self.others.insert(key, other.clone());
+            return other;
+        };
         let text = CFString::from_str(letter);
         // SAFETY: the range is the whole text.
-        let font = unsafe { known.font.for_string(&text, CFRange { location: 0, length: letter.encode_utf16().count() as isize }) };
+        let font = unsafe { font.for_string(&text, CFRange { location: 0, length: letter.encode_utf16().count() as isize }) };
         // SAFETY: a font that is alive.
         let other = format!("{} for {name}", unsafe { font.post_script_name() });
         self.add(&other, font, letter);
@@ -136,6 +160,14 @@ impl Page {
     fn named(&mut self, size: f64, st: Style) -> String {
         let (bold, italic, mono) = (st.bold && !st.mark, st.italic && !st.mark, st.code || st.mark);
         let name = format!("{} {bold} {italic} {mono}", (size * 10.0) as u32);
+        if let Some(face) = self.skia.as_ref().and_then(|f| f.free.get(if mono { 2 } else { bold as usize })).cloned() {
+            let fonts = self.skia.as_mut().expect("drawn by Skia");
+            if !fonts.known.contains_key(&name) {
+                fonts.named.register_typeface(face.clone(), name.as_str());
+                fonts.known.insert(name.clone(), Known { font: None, face, size: if mono { size * 0.84 } else { size }, room: 0.0 });
+            }
+            return name;
+        }
         let font = self.font(size, st);
         self.skia.as_mut().expect("drawn by Skia").add(&name, font, "nnnnnnnn");
         name
@@ -269,9 +301,7 @@ impl Page {
         let (mut runs, mut up, mut down): (Vec<Run>, f64, f64) = (vec![], 0.0, 0.0);
         p.visit(|_, run| {
             let Some(run) = run else { return };
-            let mut font = run.font().clone();
-            // Also between two rows of pixels, as Core Text does it.
-            font.set_baseline_snap(false);
+            let font = run.font();
             let m = font.metrics().1;
             (up, down) = (up.max(-m.ascent as f64), down.max(m.descent as f64));
             let (from, mut new) = (run.origin(), true);
@@ -288,8 +318,8 @@ impl Page {
         });
         let mut xs: Vec<f64> = places(&mut p, text).into_iter().map(|v| x + v - left).collect();
         // By Core Text a letter begins in the middle of the room that was put before it.
-        for i in 1..text.len() {
-            xs[i] -= around(text, i - 1, hard, self.u) / 2.0;
+        for (i, x) in xs[1..text.len()].iter_mut().enumerate() {
+            *x -= around(text, i, hard, self.u) / 2.0;
         }
         Piece { line: Line::Skia(Runs(runs)), x, base: y + (height + up - down) / 2.0, offs: text.iter().map(|t| t.1).collect(), xs, rainbow: false }
     }
@@ -343,8 +373,8 @@ fn rect(r: Rect) -> skia_safe::Rect {
 impl Skia<'_> {
     pub fn new(px: &mut [u8], w: usize, high: usize) -> Option<Skia<'_>> {
         let info = ImageInfo::new((w as i32, high as i32), ColorType::RGBA8888, AlphaType::Premul, None);
-        let t: Vec<f32> = std::env::var("TEXT").unwrap_or("0.5,0".into()).split(',').map(|v| v.parse().unwrap()).collect();
-        let how = SurfaceProps::new_with_text_properties(SurfacePropsFlags::default(), PixelGeometry::Unknown, t[0], t[1]);
+        // By itself Skia draws light letters thinner than Core Text. With these two they have the same weight, but for 3 of 100.
+        let how = SurfaceProps::new_with_text_properties(SurfacePropsFlags::default(), PixelGeometry::Unknown, 0.0, 3.5);
         Some(Skia { surface: surfaces::wrap_pixels(&info, px, w * 4, Some(&how))? })
     }
 
@@ -414,7 +444,8 @@ impl Brush for Skia<'_> {
 
     fn words(&mut self, q: &Piece, down: f64) {
         let Line::Skia(Runs(runs)) = &q.line else { return };
-        let from = Point::new(q.x as f32, (q.base + down) as f32);
+        // Core Text puts a row of letters on the next whole pixel.
+        let from = Point::new(q.x as f32, (q.base + down).ceil() as f32);
         let end = q.xs.last().copied().unwrap_or(q.x) as f32;
         let c = self.canvas();
         // A title has the three colours that lead.
