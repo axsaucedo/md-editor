@@ -1911,4 +1911,38 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn each_letter_of_a_title_is_drawn() {
+        let mut bad = vec![];
+        for level in 1..=6 {
+            for words in ["Plain words", "Emoji 🙂 here", "日本語 here", "Emoji 🙂 and 日本語 here", "🙂", "👩‍👩‍👧 🇩🇪 and שלום", "a `b` 🙂"] {
+                let s = format!("{} {words}\n\nend\n", "#".repeat(level));
+                let mut p = Page::new(1600, 2.0);
+                p.show(&s, Eye { cursor: s.len() - 1, insert: false, reads: true, shut: false }, &[]);
+                let w = p.width as usize;
+                let px = p.strip(0.0, p.height as usize, &Over::default());
+                let at = &p.placed[0];
+                for q in at.laid.rows.iter().flat_map(|r| &r.pieces) {
+                    for (o, x) in q.offs.iter().zip(q.xs.windows(2)) {
+                        let c = s[*o..].chars().next().expect("a letter");
+                        let (from, to) = (x[0].min(x[1]) as usize, x[0].max(x[1]) as usize);
+                        // The parts of an emoji of several letters have no width of their own.
+                        if c == ' ' || to < from + 2 {
+                            continue;
+                        }
+                        let base = (at.y + q.base) as usize;
+                        let ink: Vec<&[u8]> = (base - 16..base).flat_map(|y| px[(y * w + from) * 4..(y * w + to) * 4].chunks_exact(4)).filter(|k| k[3] > 200).collect();
+                        // With the three colours no letter is grey, and an emoji keeps its own yellow.
+                        let grey = ink.iter().all(|k| k[0].abs_diff(k[1]) < 12 && k[1].abs_diff(k[2]) < 12);
+                        let yellow = ink.iter().any(|k| k[0] > 200 && k[1] > 140 && k[2] < 120);
+                        if ink.is_empty() || q.rainbow && grey || c == '🙂' && !yellow {
+                            bad.push(format!("{c:?} of {level} {words:?}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "not drawn: {bad:#?}");
+    }
 }
