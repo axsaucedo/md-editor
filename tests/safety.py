@@ -77,7 +77,9 @@ check("of two that were left the newest comes first", f.read_text() == "second\n
 p.close()
 p = Pane(f)
 check("and then the other", "never saved" in p.foot(), p.foot())
-p.type("n")
+p.type("y")
+p.type(":w!\r")
+check("with its own words", f.read_text() == "first\none\n", f.read_text())
 p.close()
 
 # A link that leads to no text: one stays on the page, and what is typed after that is kept as before.
@@ -143,7 +145,7 @@ runs = box / f".page.md.{os.getpid()}.new"
 runs.write_text("half")
 Pane(f).close()
 check("but not what a program that still runs is writing", runs.exists())
-runs.unlink()
+runs.unlink(missing_ok=True)
 
 # Somebody else writes the page.
 shutil.rmtree(state, ignore_errors=True)

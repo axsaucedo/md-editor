@@ -11,15 +11,24 @@ MARKS = [chr(c) for c in (0x305, 0x30D, 0x30E, 0x310, 0x312, 0x33D, 0x33E, 0x33F
 DOWN, UP = "\x1b[<65;300;300M", "\x1b[<64;300;300M"
 
 
+# Each row of the screen that is one of a picture: the colour is the number of the picture, and the mark the row in it.
+SHOWN = re.compile(r"\x1b\[\d+;1H\x1b\[0m(?:\x1b\[1m)?\x1b\[38;2;(\d+);(\d+);(\d+)m\U0010eeee(.)")
+
+
+def shown(p):
+    """The rows of the last screen: the number of the picture, and the row in it."""
+    last = p.seen.split(b"\x1b[?2026l")[-2].decode("utf-8", "replace")
+    return [(int(r) << 16 | int(g) << 8 | int(b), MARKS.index(mark)) for r, g, b, mark in SHOWN.findall(last)]
+
+
 def screen(p):
     """What the terminal shows now, as its rows of pixels. To be asked after each step, since the file of an old picture goes."""
     for i, f in re.findall(rb"\x1b_Ga=T[^;]*,i=(\d+)[^;]*;([^\x1b]*)\x1b", p.seen[p.read:]):
         p.pictures[int(i)] = open(base64.b64decode(f), "rb").read()
     p.read = len(p.seen)
-    last = p.seen.split(b"\x1b[?2026l")[-2].decode("utf-8", "replace")
     lines = []
-    for r, g, b, mark in re.findall(r"\x1b\[\d+;1H\x1b\[0m(?:\x1b\[1m)?\x1b\[38;2;(\d+);(\d+);(\d+)m\U0010eeee(.)", last):
-        whole, at = p.pictures[int(r) << 16 | int(g) << 8 | int(b)], MARKS.index(mark) * CELL
+    for picture, row in shown(p):
+        whole, at = p.pictures[picture], row * CELL
         lines += [whole[(at + y) * WIDE:(at + y + 1) * WIDE] for y in range(CELL)]
     return lines
 
@@ -44,7 +53,8 @@ p.pump(1.5)
 check("at rest nothing goes to the terminal", len(p.seen) == before, len(p.seen) - before)
 gone = {int(i) for i in re.findall(rb"\x1b_Ga=d,d=I,i=(\d+)", p.seen)}
 check("many pictures were made", len(p.pictures) > 4 * STRIPS, len(p.pictures))
-check("and 1 of each strip is still in the terminal", 0 < len(set(p.pictures) - gone) <= STRIPS, len(set(p.pictures) - gone))
+kept, seen = set(p.pictures) - gone, {picture for picture, _ in shown(p)}
+check("and only those on the screen are still in the terminal, all of them", kept == seen and seen, kept, seen)
 p.type(DOWN, 0.5)
 files = len(list(left.glob("md-editor-*/*.rgba")))
 check("the files of the others go with the next key", 0 < files <= 2 * STRIPS, files)
@@ -57,7 +67,12 @@ click = lambda y: f"\x1b[<0;127;{y}M\x1b[<0;127;{y}m"
 ticked = lambda: [i for i, line in enumerate(tasks.read_text().splitlines()) if "[x]" in line]
 p = opened(tasks)
 p.type(DOWN * 10, 0.8)
+# The columns of the boxes, above and below the click.
+boxes = lambda: [line[100 * 4:150 * 4] for line in screen(p)]
+was = boxes()
 p.type(click(200))
+changed = [y for y, (a, b) in enumerate(zip(was, boxes())) if a != b]
+check("a click changes the box that is under it, and no other", changed and changed[0] <= 200 <= changed[-1] < changed[0] + 2 * CELL, changed[:1], changed[-1:])
 p.type(":w\r", 0.8)
 there = ticked()
 check("a click ticks 1 task of a scrolled page", len(there) == 1, there)

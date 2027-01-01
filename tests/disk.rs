@@ -26,7 +26,8 @@ fn a_page_is_whole_when_the_disk_is_full() {
         let saved = disk.save(&"another line\n".repeat(100));
         let moved = other.save(&"another line\n".repeat(100));
         libc::setrlimit(libc::RLIMIT_FSIZE, &most);
-        assert!(saved.is_err() && moved.is_err());
+        assert!(saved.is_err(), "the page with two names was saved on a full disk");
+        assert!(moved.is_err(), "the page with one name was saved on a full disk");
     }
     assert_eq!(std::fs::read_to_string(&second).unwrap(), old);
     assert_eq!(std::fs::read_to_string(&alone).unwrap(), old);
