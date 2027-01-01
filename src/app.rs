@@ -2007,7 +2007,10 @@ impl App {
                         self.says = self.only_to_read();
                         return;
                     }
-                    return self.tick(at);
+                    self.tick(at);
+                    // The page stays too, or a second click there would tick another task.
+                    self.calm = Some(self.cursor());
+                    return;
                 }
                 let (when, a, b, n) = self.clicked;
                 let again = when.is_some_and(|t| t.elapsed() < Duration::from_millis(400)) && (x - a).hypot(y - b) < 12.0;
