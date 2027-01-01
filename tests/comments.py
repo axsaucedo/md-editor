@@ -66,7 +66,7 @@ check("opened again and changed", "]c<CR> more<CR>", ["16: all more"], old=whole
 check("the page grows at its end", "Call<CR>ggi<Esc>Gonew<Esc>gg]c<CR> x<CR>", ["17: all x"], page + "new\n")
 check("and at its top", "Call<CR>ggi<Esc>Onew<Esc>]c<CR> x<CR>", ["17: all x"], "new\n" + page)
 unseen = "word\n\n<!-- a -->\n"
-heads = after("Cone<CR>Ctwo<CR>ggj<CR> x<CR>", unseen)[1]
+heads = after("Cone<CR>Ctwo<CR>:1<CR>j<CR> x<CR>", unseen)[1]
 if heads != ["3: one x", "3: two"]:
     bad += 1
     print("two at an end that nobody sees do not stand in their order:", heads)
