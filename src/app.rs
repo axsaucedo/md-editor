@@ -1257,10 +1257,9 @@ impl App {
         let x = self.want.unwrap_or(r.x);
         if let Some(at) = self.page.at_row(to, x, self.insert()) {
             // Over the table of the front matter the cursor waits on the first words, since in it there would be text.
-            if page::front(&self.text()).is_some_and(|end| at <= end && self.cursor() > end) {
-                return;
-            }
-            self.go(at);
+            let front = page::front(&self.text()).filter(|end| at <= *end && self.cursor() > *end);
+            let first = front.and_then(|end| (to + 1..=row).find_map(|n| self.page.at_row(n, x, self.insert()).filter(|at| *at > end)));
+            self.go(first.unwrap_or(at));
             self.calm = Some(self.cursor());
         }
         self.want = Some(x);

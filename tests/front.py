@@ -75,6 +75,8 @@ for name, how, before in (("to edit", (), "G"), ("to read", ("-M",), "G"), ("beh
     check(f"{name}: up to the top, row by row", up[-1] == 0 and all(0 <= a - b <= 1 for a, b in zip(up, up[1:])), up)
     down = tops(before + "<C-y>" * 260 + "<C-e>" * 150, "--size", "60x20", *how)[-150:]
     check(f"{name}: and down again", all(b - a == 1 for a, b in zip(down, down[1:])), down)
+for keys in ("jj" + "30<C-y>" * 4, "j" * 8 + "30<C-y>" * 5, "jjv" + "30<C-y>" * 4, "G" + "50<C-y>" * 6):
+    check(f"{keys}: up to the top in large steps", tops(keys, "--size", "60x20")[-1] == 0, tops(keys, "--size", "60x20"))
 check("what is typed is seen", tops("G" + "<C-y>" * 260 + "ix<Esc>", "--size", "60x20")[-1] > 50)
 
 # Somewhere else in the first words the cursor is seen, and the view doesn't go back to the top.
