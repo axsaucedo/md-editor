@@ -1,5 +1,6 @@
 # The large runs of this project on GitHub's Macs. They start only when somebody asks for them, never by a push or a pull request:
 #   gh workflow run tests.yml --ref BRANCH -f run='["lint", "test"]'
+#   gh workflow run tests.yml --ref BRANCH -f run='["linux"]'     draws the pages on Linux, by Skia with free fonts
 # Each entry is what make plays, on a Mac of its own. GitHub gives one account at most 5 Macs at once, and the others wait.
 name: tests
 on:
@@ -16,6 +17,7 @@ env:
   HOMEBREW_NO_AUTO_UPDATE: "1"
 jobs:
   make:
+    if: inputs.run != '["linux"]'
     runs-on: macos-26 # Apple silicon
     timeout-minutes: 60
     strategy:
@@ -81,5 +83,28 @@ jobs:
         if: always()
         with:
           name: said-${{ strategy.job-index }}
+          path: ~/said
+          retention-days: 7
+  # The trial of the page on Linux: that it builds, and where its letters stand. tests/on_linux.py lays it beside the Mac's.
+  linux:
+    if: inputs.run == '["linux"]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal --component clippy
+          sudo apt-get update -qq && sudo apt-get install -y -qq libfontconfig1-dev libfreetype-dev >/dev/null
+          python3 -m pip install --quiet --break-system-packages pillow==12.3.0
+      - run: make setup
+      - run: cargo clippy --locked --quiet --all-targets --features skia -- -D warnings
+      - run: python3 tests/on_linux.py draw ~/fonts ~/said
+      - run: ldd target/release/md-editor | tee ~/said/libraries.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: linux
           path: ~/said
           retention-days: 7

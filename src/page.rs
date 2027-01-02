@@ -3,22 +3,25 @@
 // translate back.
 use crate::code::Lines;
 use crate::lists::fence;
-use objc2_core_foundation::*;
-use objc2_core_graphics::*;
-use objc2_core_text::*;
 use crate::tables::{Cell, cells};
 use pulldown_cmark::{LinkType, Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::ptr;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
 #[path = "picture.rs"]
 mod picture;
+#[cfg(target_os = "macos")]
+#[path = "apple.rs"]
+mod apple;
 #[cfg(feature = "skia")]
 #[path = "skia.rs"]
 mod skia;
+#[cfg(target_os = "macos")]
+pub use apple::{pixels, png};
+#[cfg(not(target_os = "macos"))]
+pub use skia::{pixels, png};
 /// Whether pages that open from now on are drawn by Skia in place of Core Text and Core Graphics, which is a trial.
 #[cfg(feature = "skia")]
 pub static BY_SKIA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -156,7 +159,8 @@ type Letter = (char, usize, Style);
 
 /// A line that is ready to be drawn, by whoever measured it.
 enum Line {
-    Apple(CFRetained<CTLine>),
+    #[cfg(target_os = "macos")]
+    Apple(apple::Text),
     #[cfg(feature = "skia")]
     Skia(skia::Runs),
 }
@@ -164,7 +168,8 @@ enum Line {
 /// A picture that has been read, by whoever draws it.
 #[derive(Clone)]
 enum Picture {
-    Apple(CFRetained<CGImage>),
+    #[cfg(target_os = "macos")]
+    Apple(apple::Image),
     #[cfg(feature = "skia")]
     Skia(skia_safe::Image),
 }
@@ -172,7 +177,8 @@ enum Picture {
 impl Picture {
     fn size(&self) -> (f64, f64) {
         match self {
-            Picture::Apple(i) => (CGImage::width(Some(i)) as f64, CGImage::height(Some(i)) as f64),
+            #[cfg(target_os = "macos")]
+            Picture::Apple(i) => apple::size(i),
             #[cfg(feature = "skia")]
             Picture::Skia(i) => (i.width() as f64, i.height() as f64),
         }
@@ -301,8 +307,8 @@ pub struct Page {
     pub anew: usize,
     /// How often the page was laid out.
     pub times: usize,
-    fonts: HashMap<(u32, bool, bool, bool), CFRetained<CTFont>>,
-    space: CFRetained<CGColorSpace>,
+    #[cfg(target_os = "macos")]
+    apple: apple::Kept,
     #[cfg(feature = "skia")]
     skia: Option<skia::Fonts>,
 }
@@ -756,29 +762,6 @@ pub struct Said {
     pub sent: bool,
 }
 
-/// Told of each place between letters: how far along, at which unit, and whether that is where it begins.
-type Caret<'a> = block2::DynBlock<dyn Fn(f64, isize, u8, ptr::NonNull<u8>) + 'a>;
-
-/// Where each letter of a line begins, and where the last one ends. Core Text walks the whole line for one letter, so it is
-/// asked for all of them at once, and by itself only for those that share a sign with the one before.
-fn carets(line: &CTLine, units: &[isize], end: isize) -> Vec<f64> {
-    let known = std::cell::RefCell::new(HashMap::new());
-    // A bool of C is a byte, and that a closure can take.
-    let each = block2::StackBlock::new(|x: f64, at: isize, leads: u8, _: ptr::NonNull<u8>| {
-        if leads != 0 {
-            known.borrow_mut().entry(at).or_insert(x);
-        }
-    });
-    // SAFETY: the block takes what Core Text gives it, is called before this returns, and an index beyond the line is allowed.
-    unsafe {
-        let block: &Caret = &each;
-        line.enumerate_caret_offsets(&*ptr::from_ref(block).cast());
-        let known = known.borrow();
-        let one = |at: isize| line.offset_for_string_index(at, ptr::null_mut());
-        units.iter().map(|at| known.get(at).copied().unwrap_or_else(|| one(*at))).chain([one(end)]).collect()
-    }
-}
-
 /// The colour of letters.
 fn ink(st: Style, hard: bool) -> Rgb {
     match st {
@@ -825,7 +808,7 @@ pub struct Over {
 
 impl Page {
     pub fn new(width: usize, u: f64) -> Page {
-        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, need: (f64::MAX, 0.0), time: None, whole: false, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), slid: HashMap::new(), read: None, cache: HashMap::new(), anew: 0, times: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours"), #[cfg(feature = "skia")] skia: BY_SKIA.load(std::sync::atomic::Ordering::Relaxed).then(skia::Fonts::default) }
+        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, need: (f64::MAX, 0.0), time: None, whole: false, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), slid: HashMap::new(), read: None, cache: HashMap::new(), anew: 0, times: 0, #[cfg(target_os = "macos")] apple: apple::Kept::default(), #[cfg(feature = "skia")] skia: (cfg!(not(target_os = "macos")) || BY_SKIA.load(std::sync::atomic::Ordering::Relaxed)).then(skia::Fonts::default) }
     }
 
     fn right(&self) -> f64 {
@@ -1404,32 +1387,8 @@ impl Page {
         out.ground.extend(ground);
     }
 
-    fn font(&mut self, size: f64, s: Style) -> CFRetained<CTFont> {
-        let mono = s.code || s.mark;
-        let (bold, italic) = (s.bold && !s.mark, s.italic && !s.mark);
-        let key = ((size * 10.0) as u32, bold, italic, mono);
-        if let Some(f) = self.fonts.get(&key) {
-            return f.clone();
-        }
-        let mut t = CTFontSymbolicTraits::empty();
-        t.set(CTFontSymbolicTraits::TraitBold, bold);
-        t.set(CTFontSymbolicTraits::TraitItalic, italic);
-        // SAFETY: plain calls with valid arguments; a null matrix is none.
-        let f = unsafe {
-            let plain = if mono {
-                CTFont::with_name(&CFString::from_static_str("Menlo"), size * 0.84, ptr::null())
-            } else {
-                CTFont::new_ui_font_for_language(CTFontUIFontType::System, size, None).unwrap_or_else(|| CTFont::with_name(&CFString::from_static_str("Helvetica Neue"), size, ptr::null()))
-            };
-            let all = CTFontSymbolicTraits::TraitBold | CTFontSymbolicTraits::TraitItalic;
-            if bold || italic { plain.copy_with_symbolic_traits(0.0, ptr::null(), t, all).unwrap_or(plain) } else { plain }
-        };
-        self.fonts.insert(key, f.clone());
-        f
-    }
-
     /// Break letters into lines of a width, at any letter if so asked, and say where each letter is.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, clippy::needless_return)]
     fn measure(&mut self, text: &[Letter], size: f64, width: f64, hard: bool, x: f64, y: f64, height: f64) -> Vec<Piece> {
         if text.is_empty() {
             return vec![];
@@ -1438,62 +1397,10 @@ impl Page {
         if self.skia.is_some() {
             return self.measure_by_skia(text, size, width, hard, x, y, height);
         }
-        let all: String = text.iter().map(|t| t.0).collect();
-        let Some(s) = CFMutableAttributedString::new(None, 0) else { return vec![] };
-        // Core Text counts in units of UTF-16.
-        let mut units: Vec<isize> = vec![];
-        let mut n = 0;
-        for t in text {
-            units.push(n);
-            n += t.0.len_utf16() as isize;
-        }
-        units.push(n);
-        // SAFETY: every range is inside the string, and each attribute has the type its name asks for.
-        unsafe {
-            CFMutableAttributedString::replace_string(Some(&s), CFRange { location: 0, length: 0 }, Some(&CFString::from_str(&all)));
-            let mut i = 0;
-            while i < text.len() {
-                let st = text[i].2;
-                let count = text[i..].iter().take_while(|t| t.2 == st).count();
-                let range = CFRange { location: units[i], length: units[i + count] - units[i] };
-                let ink = ink(st, hard);
-                let colour = CGColor::new_generic_rgb(ink.0 as f64 / 255.0, ink.1 as f64 / 255.0, ink.2 as f64 / 255.0, 1.0);
-                // A mark is as large as those of the text around it, but not as large as a title.
-                let font = self.font(if st.mark { size.min(SIZE * self.u) } else { size }, st);
-                let set = |k: &CFString, v: &CFType| CFMutableAttributedString::set_attribute(Some(&s), range, Some(k), Some(v));
-                set(kCTFontAttributeName, &font);
-                set(kCTForegroundColorAttributeName, &colour);
-                if st.code && !st.mark && !hard {
-                    let (before, after) = (CFNumber::new_f64(3.5 * self.u), CFNumber::new_f64(3.0 * self.u));
-                    for (at, kern) in [(range.location - 1, &before), (range.location + range.length - 1, &after)] {
-                        if at >= 0 {
-                            CFMutableAttributedString::set_attribute(Some(&s), CFRange { location: at, length: 1 }, Some(kCTKernAttributeName), Some(kern));
-                        }
-                    }
-                }
-                i += count;
-            }
-            let setter = CTTypesetter::with_attributed_string(&s);
-            let (mut c, mut out) = (0, vec![]);
-            while c < text.len() {
-                let at = units[c];
-                let mut len = if hard { setter.suggest_cluster_break(at, width) } else { setter.suggest_line_break(at, width) };
-                len = len.clamp(1, n - at);
-                let mut to = c + units[c..text.len()].iter().take_while(|x| **x < at + len).count();
-                let fits = to;
-                to = cut(text, c, to, hard);
-                if to < fits {
-                    len = units[to] - at;
-                }
-                let ct = setter.line(CFRange { location: at, length: len });
-                let (mut up, mut down, mut lead) = (0.0, 0.0, 0.0);
-                ct.typographic_bounds(&mut up, &mut down, &mut lead);
-                let xs = carets(&ct, &units[c..to], at + len).into_iter().map(|v| x + v).collect();
-                out.push(Piece { line: Line::Apple(ct), x, base: y + (height + up - down) / 2.0, offs: text[c..to].iter().map(|t| t.1).collect(), xs, rainbow: false });
-                c = to;
-            }
-            out
-        }
+        #[cfg(target_os = "macos")]
+        return self.measure_by_core_text(text, size, width, hard, x, y, height);
+        #[cfg(not(target_os = "macos"))]
+        unreachable!("Skia measures here")
     }
 
     // ---- where things are ----
@@ -1893,105 +1800,15 @@ impl Page {
         px
     }
 
+    #[allow(clippy::needless_return)]
     fn brush<'a>(&'a self, px: &'a mut [u8], w: usize, high: usize) -> Option<Box<dyn Brush + 'a>> {
         #[cfg(feature = "skia")]
         if self.skia.is_some() {
             return Some(Box::new(skia::Skia::new(px, w, high)?));
         }
-        // SAFETY: the context writes into px, which is that large and lives longer.
-        let ctx = unsafe { CGBitmapContextCreate(px.as_mut_ptr().cast(), w, high, 8, w * 4, Some(&self.space), CGImageAlphaInfo::PremultipliedLast.0) }?;
-        Some(Box::new(Apple { ctx, h: high as f64, space: &self.space }))
-    }
-}
-
-/// Core Graphics, which counts from the bottom.
-struct Apple<'a> {
-    ctx: CFRetained<CGContext>,
-    h: f64,
-    space: &'a CGColorSpace,
-}
-
-impl Apple<'_> {
-    fn path(&self, r: Rect, round: f64) {
-        let r = CGRect { origin: CGPoint { x: r.x, y: self.h - r.y - r.h }, size: CGSize { width: r.w, height: r.h } };
-        let round = round.min(r.size.width / 2.0).min(r.size.height / 2.0).max(0.0);
-        // SAFETY: no transform.
-        let p = unsafe { CGPath::with_rounded_rect(r, round, round, ptr::null()) };
-        CGContext::begin_path(Some(&self.ctx));
-        CGContext::add_path(Some(&self.ctx), Some(&p));
-    }
-}
-
-impl Brush for Apple<'_> {
-    fn fill(&mut self, r: Rect, [red, green, blue, a]: [f64; 4], round: f64) {
-        CGContext::set_rgb_fill_color(Some(&self.ctx), red, green, blue, a);
-        self.path(r, round);
-        CGContext::fill_path(Some(&self.ctx));
-    }
-
-    fn frame(&mut self, r: Rect, [red, green, blue, a]: [f64; 4], wide: f64, round: f64) {
-        CGContext::set_rgb_stroke_color(Some(&self.ctx), red, green, blue, a);
-        CGContext::set_line_width(Some(&self.ctx), wide);
-        self.path(r, round);
-        CGContext::stroke_path(Some(&self.ctx));
-    }
-
-    fn image(&mut self, i: &Picture, r: Rect) {
-        match i {
-            Picture::Apple(i) => {
-                let at = CGRect { origin: CGPoint { x: r.x, y: self.h - r.y - r.h }, size: CGSize { width: r.w, height: r.h } };
-                CGContext::draw_image(Some(&self.ctx), at, Some(i));
-            }
-            #[cfg(feature = "skia")]
-            Picture::Skia(_) => {}
-        }
-    }
-
-    fn shape(&mut self, shape: &micro_mermaid::Shape, from: (f64, f64), scale: f64, look: picture::Pen) {
-        let c = Some(&*self.ctx);
-        CGContext::save_g_state(c);
-        // The engine counts from the top.
-        CGContext::translate_ctm(c, from.0, self.h - from.1);
-        CGContext::scale_ctm(c, scale, -scale);
-        picture::draw_shape(&self.ctx, shape, look);
-        CGContext::restore_g_state(c);
-    }
-
-    fn words(&mut self, q: &Piece, down: f64) {
-        #[cfg(feature = "skia")]
-        let Line::Apple(ct) = &q.line else { return };
-        #[cfg(not(feature = "skia"))]
-        let Line::Apple(ct) = &q.line;
-        let (c, ctx) = (Some(&*self.ctx), &*self.ctx);
-        let place = || CGContext::set_text_position(c, q.x, self.h - (q.base + down));
-        if !q.rainbow {
-            place();
-            // SAFETY: a line and a context, both alive.
-            return unsafe { ct.draw(ctx) };
-        }
-        let k: Vec<f64> = lead().iter().flat_map(|c| [c.0 as f64 / 255.0, c.1 as f64 / 255.0, c.2 as f64 / 255.0, 1.0]).collect();
-        let at = [0.0, 0.4, 0.8];
-        // SAFETY: three colours of four numbers, and three places.
-        let g = unsafe { CGGradient::with_color_components(Some(self.space), k.as_ptr(), at.as_ptr(), 3) };
-        let all = CGGradientDrawingOptions::DrawsBeforeStartLocation | CGGradientDrawingOptions::DrawsAfterEndLocation;
-        let end = q.xs.last().copied().unwrap_or(q.x);
-        // Each font of the line by itself: a second clip leaves only what lies in the first one too, which is nothing.
-        // SAFETY: a line has runs, and the font of a run is a CTFont that lives as long as the run.
-        let runs = unsafe { CFRetained::cast_unchecked::<CFArray<CTRun>>(ct.glyph_runs()) };
-        for run in runs.iter() {
-            let whole = CFRange { location: 0, length: 0 };
-            let font = unsafe { run.attributes().value(ptr::from_ref(kCTFontAttributeName).cast()).cast::<CTFont>().as_ref() };
-            CGContext::save_g_state(c);
-            place();
-            // An emoji is a picture, which makes no clip and has colours of its own.
-            if font.is_some_and(|f| unsafe { f.symbolic_traits() }.contains(CTFontSymbolicTraits::TraitColorGlyphs)) {
-                unsafe { run.draw(ctx, whole) };
-            } else {
-                CGContext::set_text_drawing_mode(c, CGTextDrawingMode::Clip);
-                unsafe { run.draw(ctx, whole) };
-                CGContext::draw_linear_gradient(c, g.as_deref(), CGPoint { x: q.x, y: 0.0 }, CGPoint { x: end, y: 0.0 }, all);
-            }
-            CGContext::restore_g_state(c);
-        }
+        #[cfg(target_os = "macos")]
+        return self.brush_of_core_graphics(px, w, high);
+        #[cfg(not(target_os = "macos"))]
+        unreachable!("Skia draws here")
     }
 }

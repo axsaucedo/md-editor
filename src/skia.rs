@@ -20,7 +20,8 @@ pub struct Runs(Vec<Run>);
 /// A font, its size, and the room that each of its letters needs beside what Skia gives it, to be as wide as by Core Text.
 struct Known {
     /// None for a free one.
-    font: Option<CFRetained<CTFont>>,
+    #[cfg(target_os = "macos")]
+    font: Option<apple::Font>,
     face: Typeface,
     size: f64,
     room: f64,
@@ -58,19 +59,20 @@ fn free(folder: &str) -> Vec<Typeface> {
 }
 
 impl Fonts {
-    fn add(&mut self, name: &str, font: CFRetained<CTFont>, sample: &str) {
+    #[cfg(target_os = "macos")]
+    fn add(&mut self, name: &str, font: apple::Font, sample: &str) {
         if self.known.contains_key(name) {
             return;
         }
         // SAFETY: a font that is alive.
-        let (Some(face), size) = (unsafe { Typeface::from_ct_font(ptr::from_ref::<CTFont>(&font).cast()) }, unsafe { font.size() }) else { return };
+        let (Some(face), size) = (unsafe { Typeface::from_ct_font(apple::raw(&font)) }, apple::height(&font)) else { return };
         self.named.register_typeface(face.clone(), name);
         // Each size of the system font has its own spacing, which Skia takes from another size.
         let mut b = ParagraphBuilder::new(ParagraphStyle::new().set_apply_rounding_hack(false), self.all.clone());
         b.push_style(&style(name, size)).add_text(sample);
         let mut p = b.build();
         p.layout(1e6);
-        let room = (wide(&font, sample) - p.max_intrinsic_width() as f64) / sample.graphemes(true).count() as f64;
+        let room = (apple::wide(&font, sample) - p.max_intrinsic_width() as f64) / sample.graphemes(true).count() as f64;
         self.known.insert(name.into(), Known { font: Some(font), face, size, room });
     }
 
@@ -84,36 +86,21 @@ impl Fonts {
         if let Some(n) = self.others.get(&key) {
             return n.clone();
         }
-        let Some(font) = &known.font else {
-            let Some((n, face)) = self.free.iter().enumerate().skip(3).find(|(_, f)| f.unichar_to_glyph(letter.chars().next().unwrap_or(' ') as i32) != 0) else { return name.into() };
-            let (other, face, size) = (format!("free {n} for {name}"), face.clone(), known.size);
-            if !self.known.contains_key(&other) {
-                self.named.register_typeface(face.clone(), other.as_str());
-                self.known.insert(other.clone(), Known { font: None, face, size, room: 0.0 });
-            }
+        #[cfg(target_os = "macos")]
+        if let Some(font) = known.font.clone() {
+            let (other, font) = apple::other(&font, name, letter);
+            self.add(&other, font, letter);
             self.others.insert(key, other.clone());
             return other;
-        };
-        let text = CFString::from_str(letter);
-        // SAFETY: the range is the whole text.
-        let font = unsafe { font.for_string(&text, CFRange { location: 0, length: letter.encode_utf16().count() as isize }) };
-        // SAFETY: a font that is alive.
-        let other = format!("{} for {name}", unsafe { font.post_script_name() });
-        self.add(&other, font, letter);
+        }
+        let Some((n, face)) = self.free.iter().enumerate().skip(3).find(|(_, f)| f.unichar_to_glyph(letter.chars().next().unwrap_or(' ') as i32) != 0) else { return name.into() };
+        let (other, face, size) = (format!("free {n} for {name}"), face.clone(), known.size);
+        if !self.known.contains_key(&other) {
+            self.named.register_typeface(face.clone(), other.as_str());
+            self.known.insert(other.clone(), Known { #[cfg(target_os = "macos")] font: None, face, size, room: 0.0 });
+        }
         self.others.insert(key, other.clone());
         other
-    }
-}
-
-/// How wide Core Text sets a text in a font.
-fn wide(font: &CTFont, text: &str) -> f64 {
-    let Some(s) = CFMutableAttributedString::new(None, 0) else { return 0.0 };
-    // SAFETY: the range is the whole text, and the attribute is a font.
-    unsafe {
-        CFMutableAttributedString::replace_string(Some(&s), CFRange { location: 0, length: 0 }, Some(&CFString::from_str(text)));
-        let all = CFRange { location: 0, length: text.encode_utf16().count() as isize };
-        CFMutableAttributedString::set_attribute(Some(&s), all, Some(kCTFontAttributeName), Some(font));
-        CTLine::with_attributed_string(&s).typographic_bounds(ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
     }
 }
 
@@ -122,16 +109,31 @@ pub fn picture(data: &[u8]) -> Option<skia_safe::Image> {
     skia_safe::Image::from_encoded(Data::new_copy(data))?.make_raster_image(None, None)
 }
 
-/// Core Text takes the colour of letters in another space than that of the page, where it is a bit lighter.
-fn shown(k: Rgb, space: &CGColorSpace) -> Rgb {
-    let mut px = [0u8; 4];
-    let c = CGColor::new_generic_rgb(k.0 as f64 / 255.0, k.1 as f64 / 255.0, k.2 as f64 / 255.0, 1.0);
-    // SAFETY: one pixel, which lives longer than the context.
-    if let Some(ctx) = unsafe { CGBitmapContextCreate(px.as_mut_ptr().cast(), 1, 1, 8, 4, Some(space), CGImageAlphaInfo::PremultipliedLast.0) } {
-        CGContext::set_fill_color_with_color(Some(&ctx), Some(&c));
-        CGContext::fill_rect(Some(&ctx), CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1.0, height: 1.0 } });
-    }
-    (px[0], px[1], px[2])
+/// Core Text takes the colour of letters in another space than that of the page, where it is a bit lighter: Apple's Generic RGB, in sRGB.
+fn shown(k: Rgb) -> Rgb {
+    let [r, g, b] = [k.0, k.1, k.2].map(|v| (v as f64 / 255.0).powf(1.8));
+    let of = |[x, y, z]: [f64; 3]| {
+        let v = (x * r + y * g + z * b).clamp(0.0, 1.0);
+        ((if v <= 0.0031308 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }) * 255.0).round() as u8
+    };
+    (of([1.02525, -0.02656, 0.0013]), of([0.01941, 0.94804, 0.03259]), of([-0.00176, -0.00144, 1.00321]))
+}
+
+/// A PNG of the pixels of a page.
+#[cfg(not(target_os = "macos"))]
+pub fn png(px: Vec<u8>, w: usize, h: usize) -> Option<Vec<u8>> {
+    let info = ImageInfo::new((w as i32, h as i32), ColorType::RGBA8888, AlphaType::Premul, None);
+    let image = skia_safe::images::raster_from_data(&info, Data::new_copy(&px), w * 4)?;
+    Some(image.encode(None, skia_safe::EncodedImageFormat::PNG, None)?.as_bytes().to_vec())
+}
+
+/// The pixels of a picture, how wide it is and how high.
+#[cfg(not(target_os = "macos"))]
+pub fn pixels(file: &str) -> Option<(Vec<u8>, usize, usize)> {
+    let image = picture(&std::fs::read(file).ok()?)?;
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let (info, mut px) = (ImageInfo::new((w as i32, h as i32), ColorType::RGBA8888, AlphaType::Premul, None), vec![0; w * h * 4]);
+    image.read_pixels(&info, &mut px, w * 4, (0, 0), skia_safe::image::CachingHint::Allow).then_some((px, w, h))
 }
 
 fn style(name: &str, size: f64) -> TextStyle {
@@ -164,12 +166,15 @@ impl Page {
             let fonts = self.skia.as_mut().expect("drawn by Skia");
             if !fonts.known.contains_key(&name) {
                 fonts.named.register_typeface(face.clone(), name.as_str());
-                fonts.known.insert(name.clone(), Known { font: None, face, size: if mono { size * 0.84 } else { size }, room: 0.0 });
+                fonts.known.insert(name.clone(), Known { #[cfg(target_os = "macos")] font: None, face, size: if mono { size * 0.84 } else { size }, room: 0.0 });
             }
             return name;
         }
-        let font = self.font(size, st);
-        self.skia.as_mut().expect("drawn by Skia").add(&name, font, "nnnnnnnn");
+        #[cfg(target_os = "macos")]
+        {
+            let font = self.font(size, st);
+            self.skia.as_mut().expect("drawn by Skia").add(&name, font, "nnnnnnnn");
+        }
         name
     }
 
@@ -308,8 +313,7 @@ impl Page {
     }
 
     fn shown(&mut self, k: Rgb) -> Rgb {
-        let space = &self.space;
-        *self.skia.as_mut().expect("drawn by Skia").inks.entry(k).or_insert_with(|| shown(k, space))
+        *self.skia.as_mut().expect("drawn by Skia").inks.entry(k).or_insert_with(|| shown(k))
     }
 }
 
@@ -394,6 +398,7 @@ impl Brush for Skia<'_> {
     }
 
     fn image(&mut self, i: &Picture, r: Rect) {
+        #[allow(irrefutable_let_patterns)]
         let Picture::Skia(i) = i else { return };
         let how = SamplingOptions::new(skia_safe::FilterMode::Linear, skia_safe::MipmapMode::Linear);
         self.canvas().draw_image_rect_with_sampling_options(i, None, rect(r), how, &Paint::default());
@@ -442,6 +447,7 @@ impl Brush for Skia<'_> {
     }
 
     fn words(&mut self, q: &Piece, down: f64) {
+        #[allow(irrefutable_let_patterns)]
         let Line::Skia(Runs(runs)) = &q.line else { return };
         // Core Text puts a row of letters on the next whole pixel.
         let from = Point::new(q.x as f32, (q.base + down).ceil() as f32);
@@ -464,6 +470,42 @@ impl Brush for Skia<'_> {
 }
 
 #[cfg(test)]
+mod places {
+    use super::*;
+
+    /// Where each letter of the test pages stands, for tests/on_linux.py, which lays what 2 computers say beside each other.
+    #[test]
+    #[ignore = "it needs the free fonts: tests/on_linux.py"]
+    fn write_them_down() {
+        use std::fmt::Write;
+        let (here, mut out) = (env!("CARGO_MANIFEST_DIR"), String::new());
+        for f in ["words", "tables", "diagrams", "mark", "sequence", "pictures"] {
+            let s = std::fs::read_to_string(format!("{here}/tests/looks/{f}.md")).unwrap();
+            for width in [640, 960, 1520] {
+                let mut p = Page::new(width, 2.0);
+                p.skia = Some(Fonts::default());
+                assert!(p.skia.as_ref().is_some_and(|f| f.free.len() == 6), "MD_FONTS has to name the folder of the 5 free fonts");
+                p.dir = format!("{here}/tests/looks").into();
+                p.show(&s, Eye { cursor: 0, insert: false, reads: true, shut: true }, &[]);
+                for i in (0..s.len()).filter(|i| s.is_char_boundary(*i)) {
+                    if let Some((_, r, _)) = p.find(i) {
+                        writeln!(out, "{f} {width} {i} {:.2} {:.2} {:.2} {:.2}", r.x, r.y, r.w, r.h).unwrap();
+                    }
+                }
+                for (from, to) in [(s.len() / 9, s.len() / 8), (s.len() / 4, s.len() / 2), (0, s.len())] {
+                    let (from, to) = (s.floor_char_boundary(from), s.floor_char_boundary(to));
+                    for (n, r) in p.rects(from, to).iter().enumerate() {
+                        writeln!(out, "{f} {width} selected-{from}-{to}-{n} {:.2} {:.2} {:.2} {:.2}", r.x, r.y, r.w, r.h).unwrap();
+                    }
+                }
+            }
+        }
+        std::fs::write(std::env::var("MD_PLACES").unwrap(), out).unwrap();
+    }
+}
+
+/// They compare with Core Text, which only the Mac has.
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
 
