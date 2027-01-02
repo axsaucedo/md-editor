@@ -28,6 +28,8 @@ pub struct With {
     pub closes: Option<(String, String)>,
     /// What `r` on a block for a shell runs while one reads, with the block on its input. It says in one line what became of it.
     pub run: Option<String>,
+    /// A scheme, and what a link of it runs, with the address on its input. It says in one line what became of it.
+    pub links: Option<(String, String)>,
     /// What changes the page, for one that is only to read: a command, as it is said to the person.
     pub edit: Option<String>,
 }
@@ -716,6 +718,9 @@ impl App {
         let path = note.as_deref().unwrap_or(path);
         let scheme = path.split_once(':').map(|s| s.0.to_lowercase()).filter(|s| !s.is_empty() && !s.contains(['/', '.']));
         if let Some(s) = scheme {
+            if let Some((_, command)) = self.with.links.clone().filter(|(of, _)| *of == s) {
+                return self.run(&command, leads);
+            }
             if !matches!(&*s, "http" | "https" | "mailto") {
                 self.says = format!("not opened, only http, https and mailto are: {leads}");
                 return;
@@ -997,7 +1002,7 @@ impl App {
         };
     }
 
-    /// Hand the block that one is on to who runs it, who shows it where one sees it. It never has this terminal, and the
+    /// Hand the block that one is on, or the address of a link, to who runs it, who shows it where one sees it. It never has this terminal, and the
     /// page does not wait for it for long.
     fn run(&mut self, command: &str, block: &str) {
         use std::process::{Command, Stdio};
