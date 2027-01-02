@@ -84,7 +84,7 @@ try-read:
 
 # Beside each other, since most of their time is waiting for a terminal.
 # Each file of tests/ is one, also a new one. pane is what they share, quick runs others of them, and neovim and speed stand below.
-TESTS := $(filter-out pane quick neovim speed slower by_skia,$(basename $(notdir $(wildcard $(HERE)/tests/*.py))))
+TESTS := $(filter-out pane quick neovim speed slower by_skia on_linux,$(basename $(notdir $(wildcard $(HERE)/tests/*.py))))
 random_keys: ARGS := 60 1
 round_trip: ARGS := "$(HERE)"
 

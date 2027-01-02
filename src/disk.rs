@@ -1,10 +1,9 @@
 // The file on the disk. A save is whole or not at all, what the file is like stays as it is, and words
 // that are not saved yet are kept apart, so that they are there after a crash or a closed pane.
-use std::ffi::CString;
 use std::fs::{self, File};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{ErrorKind, Write};
-use std::os::unix::{ffi::OsStrExt, fs::{FileTypeExt, MetadataExt, PermissionsExt}};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -138,9 +137,15 @@ pub fn put(path: &Path, bytes: &[u8], sure: bool) -> std::io::Result<()> {
         let mut f = File::options().write(true).create_new(true).open(&new)?;
         if is.is_some() {
             // Who may read it, its tags and all else that the Mac knows of it.
-            let c = |p: &Path| CString::new(p.as_os_str().as_bytes());
-            // SAFETY: two paths that end in a zero, and no state.
-            unsafe { libc::copyfile(c(path)?.as_ptr(), c(&new)?.as_ptr(), std::ptr::null_mut(), libc::COPYFILE_METADATA) };
+            #[cfg(target_os = "macos")]
+            {
+                use std::os::unix::ffi::OsStrExt;
+                let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
+                // SAFETY: two paths that end in a zero, and no state.
+                unsafe { libc::copyfile(c(path)?.as_ptr(), c(&new)?.as_ptr(), std::ptr::null_mut(), libc::COPYFILE_METADATA) };
+            }
+            #[cfg(not(target_os = "macos"))]
+            fs::set_permissions(&new, fs::metadata(path)?.permissions())?;
         }
         f.write_all(bytes)?;
         if sure {

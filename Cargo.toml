@@ -16,16 +16,19 @@ rustvim-engine = { path = "tmp/engine" }
 micro-mermaid = { path = "tmp/micro-mermaid" }
 pulldown-cmark = { version = "0.13", default-features = false }
 libc = "0.2"
-block2 = "0.6"
 base64 = "0.22"
 unicode-segmentation = "1"
 unicode-width = "0.2"
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFAttributedString", "CFBase", "CFCGTypes", "CFData", "CFDictionary", "CFNumber", "CFString"] }
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGAffineTransform", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGGeometry", "CGGradient", "CGImage", "CGPath"] }
-objc2-core-text = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-graphics", "CTFont", "CTFontDescriptor", "CTFontTraits", "CTLine", "CTRun", "CTStringAttributes", "CTTypesetter"] }
 # The trial of a page drawn by Skia: cargo build --features skia, and then --by skia.
 skia-safe = { version = "=0.159.0", default-features = false, features = ["binary-cache", "pdf", "textlayout"], optional = true }
 unicode-linebreak = { version = "0.1.5", optional = true }
+
+# What draws the page on the Mac. Elsewhere Skia does: cargo build --features skia.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFAttributedString", "CFBase", "CFCGTypes", "CFData", "CFDictionary", "CFNumber", "CFString"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGAffineTransform", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGGeometry", "CGGradient", "CGImage", "CGPath"] }
+objc2-core-text = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-graphics", "CTFont", "CTFontDescriptor", "CTFontTraits", "CTLine", "CTRun", "CTStringAttributes", "CTTypesetter"] }
 objc2-image-io = { version = "0.3", default-features = false, features = ["std", "objc2-core-graphics", "CGImageSource", "CGImageDestination"] }
 
 [features]

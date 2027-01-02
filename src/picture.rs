@@ -2,7 +2,7 @@
 // The diagrams come from micro-mermaid, our own engine, which gives shapes and words with their places. How
 // they look is said here.
 use super::*;
-use micro_mermaid::{Drawing, Face, Look, Point, Role, Shape, Step, Stroke};
+use micro_mermaid::{Drawing, Face, Look, Role, Shape, Stroke};
 use std::cell::RefCell;
 use std::path::PathBuf;
 
@@ -92,11 +92,14 @@ impl Page {
             self.images.insert(key, image.clone());
             return Some(image);
         }
-        // SAFETY: the data is copied, and there are no options.
-        let image = unsafe { objc2_image_io::CGImageSource::with_data(&CFData::from_bytes(&data), None)?.image_at_index(0, None) }?;
-        let image = Picture::Apple(image);
-        self.images.insert(key, image.clone());
-        Some(image)
+        #[cfg(target_os = "macos")]
+        {
+            let image = Picture::Apple(apple::picture(&data)?);
+            self.images.insert(key, image.clone());
+            Some(image)
+        }
+        #[cfg(not(target_os = "macos"))]
+        None
     }
 
     /// Under the source that one types in, what it draws.
@@ -258,45 +261,4 @@ impl Diagram {
             brush.shape(shape, (self.x + self.scale, self.y + down + self.scale), self.scale, Pen { fill, line: glass(line), wide, dashed: stroke == Stroke::Dashed });
         }
     }
-}
-
-/// By Core Graphics, which already counts as the engine does.
-pub(super) fn draw_shape(ctx: &CGContext, shape: &Shape, pen: Pen) {
-    let c = Some(ctx);
-    match shape {
-        Shape::Rect { at, size, radius, .. } => {
-            let r = CGRect { origin: CGPoint { x: at.0, y: at.1 }, size: CGSize { width: size.0, height: size.1 } };
-            let round = radius.min(size.0 / 2.0).min(size.1 / 2.0).max(0.0);
-            CGContext::begin_path(c);
-            // SAFETY: no transform.
-            let path = unsafe { CGPath::with_rounded_rect(r, round, round, ptr::null()) };
-            CGContext::add_path(c, Some(&path));
-        }
-        Shape::Polygon { points, .. } => {
-            let go = |p: &Point| CGContext::add_line_to_point(c, p.0, p.1);
-            CGContext::move_to_point(c, points[0].0, points[0].1);
-            points[1..].iter().for_each(go);
-            CGContext::close_path(c);
-        }
-        Shape::Path { from, steps, .. } => {
-            CGContext::move_to_point(c, from.0, from.1);
-            for step in steps {
-                match *step {
-                    Step::Line(p) => CGContext::add_line_to_point(c, p.0, p.1),
-                    Step::Curve(a, b, e) => CGContext::add_curve_to_point(c, a.0, a.1, b.0, b.1, e.0, e.1),
-                }
-            }
-        }
-        Shape::Text { .. } | Shape::Look(_) => return,
-    }
-    if let Some([r, g, b, a]) = pen.fill {
-        CGContext::set_rgb_fill_color(c, r, g, b, a);
-    }
-    let [r, g, b, a] = pen.line;
-    CGContext::set_rgb_stroke_color(c, r, g, b, a);
-    CGContext::set_line_width(c, pen.wide);
-    let dash = [4.0, 3.0];
-    // SAFETY: two numbers, or none.
-    unsafe { CGContext::set_line_dash(c, 0.0, dash.as_ptr(), if pen.dashed { 2 } else { 0 }) };
-    CGContext::draw_path(c, if pen.fill.is_some() { CGPathDrawingMode::FillStroke } else { CGPathDrawingMode::Stroke });
 }
