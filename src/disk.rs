@@ -44,7 +44,7 @@ impl Disk {
 
     /// A GIF is shown as a page that has only that picture, and is never written.
     pub fn film(&self) -> bool {
-        cfg!(target_os = "macos") && self.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"))
+        self.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"))
     }
 
     /// Read it again, and take what it is now as what we know.
