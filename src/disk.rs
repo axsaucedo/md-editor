@@ -42,6 +42,11 @@ impl Disk {
         Ok((d, text))
     }
 
+    /// A GIF is shown as a page that has only that picture, and is never written.
+    pub fn film(&self) -> bool {
+        cfg!(target_os = "macos") && self.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"))
+    }
+
     /// Read it again, and take what it is now as what we know.
     pub fn read(&mut self) -> Result<String, String> {
         // A page of a stranger can be a link to a device that never ends.
@@ -49,6 +54,13 @@ impl Disk {
             return Err(format!("{} is a device and no file", self.path.display()));
         }
         let now = stamp(&self.path);
+        if self.film() {
+            File::open(&self.path).map_err(|e| format!("{}: {e}", self.path.display()))?;
+            self.stamp = now;
+            let real = fs::canonicalize(&self.path).unwrap_or(self.path.clone());
+            let name = real.file_name().unwrap_or_default().to_string_lossy();
+            return Ok(format!("![{}](<{name}>)\n", name.replace(['[', ']', '\\'], " ")));
+        }
         self.raw = match fs::read_to_string(&self.path) {
             Ok(t) => Some(t),
             Err(e) if e.kind() == ErrorKind::NotFound => None,

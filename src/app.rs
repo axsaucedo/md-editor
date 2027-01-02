@@ -188,8 +188,8 @@ impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), editor(&text).lines().join("\n").as_str());
         let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, aims: None, emptied: None, shut: false, along: None, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, came: 1, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0), swipe: (None, 0.0, 0.0, false) };
-        // Code and diffs are only to read.
-        let code = language(&a.disk.path).is_some();
+        // Code, diffs and a GIF are only to read.
+        let code = language(&a.disk.path).is_some() || a.disk.film();
         (a.locked, a.fixed) = (code, code);
         a.fit(size);
         a.shut = true;
@@ -200,7 +200,7 @@ impl App {
     /// How one asked for it: to read, and whether i goes on to editing.
     pub fn open_to(&mut self, read: bool, fixed: bool) {
         self.how = (read, fixed);
-        if self.page.code.is_none() {
+        if self.page.code.is_none() && !self.disk.film() {
             (self.locked, self.fixed) = (read, fixed);
         }
     }
@@ -218,7 +218,7 @@ impl App {
     fn fit(&mut self, size: Size) {
         self.size = size;
         self.page = Page::new(size.cols * size.cell.0, size.unit());
-        self.page.code = language(&self.disk.path);
+        self.page.code = language(&self.disk.path).filter(|_| !self.disk.film());
         self.page.allowed = self.allowed.clone();
         self.page.dir = self.real().parent().unwrap_or("/".as_ref()).into();
     }
