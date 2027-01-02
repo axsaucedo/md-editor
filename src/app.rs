@@ -384,9 +384,9 @@ impl App {
         // With the first row of words comes the table of the front matter over it. Where both have no room one reads from the
         // top of the table and the view goes down over it, while the cursor is on the first letter. Else the words are seen.
         let first = page::front(&text).is_some_and(|end| text.get(end..self.cursor()).is_some_and(|t| t[..t.rfind('\n').unwrap_or(0)].trim().is_empty()));
-        let first = first && self.page.leads(row, self.cursor()).is_some_and(|start| start || b < room || !(self.locked || self.fixed));
+        let first = first && self.page.leads(row, self.cursor()).is_some_and(|start| start || calm || b < room || !(self.locked || self.fixed));
         let (least, most) = match (first, calm) {
-            (true, true) if self.locked || self.fixed => (0, most),
+            (true, true) => (0, most),
             (true, false) if self.locked || self.fixed => (0, 0),
             (true, false) => ((b + 1 - room).max(0), (b + 1 - room).max(0)),
             _ => (least, most),
@@ -1256,6 +1256,10 @@ impl App {
         let to = if row < from && self.top > 0 { from } else if row > to && self.top < last { to } else { return };
         let x = self.want.unwrap_or(r.x);
         if let Some(at) = self.page.at_row(to, x, self.insert()) {
+            // Over the table of the front matter the cursor waits on the first words, since in it there would be text.
+            if page::front(&self.text()).is_some_and(|end| at <= end && self.cursor() > end) {
+                return;
+            }
             self.go(at);
             self.calm = Some(self.cursor());
         }
