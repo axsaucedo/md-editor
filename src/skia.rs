@@ -231,63 +231,46 @@ impl Page {
     /// The same as `measure`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn measure_by_skia(&mut self, text: &[Letter], size: f64, width: f64, hard: bool, x: f64, y: f64, height: f64) -> Vec<Piece> {
+        let mut laid = self.lay_by_skia(text, size, 1e6, hard);
+        let mut wide = widths(&mut laid, text);
+        // Core Text has the room behind code also at the end of the text.
+        let last = if text[text.len() - 1].2.code && !text[text.len() - 1].2.mark && !hard { 3.0 * self.u } else { 0.0 };
+        if fit(&wide, text, hard) + last <= width {
+            return vec![self.piece(text, laid, hard, x, y, height)];
+        }
+        let all: String = text.iter().map(|t| t.0).collect();
+        // Before which letters a line may begin, and where what is 1 letter to a reader begins.
+        let count = |bytes: usize| all[..bytes].chars().count();
+        let mut may: Vec<usize> = if hard { vec![] } else { unicode_linebreak::linebreaks(&all).map(|(i, _)| count(i)).collect() };
+        if !hard {
+            // 3 newer rules, as macOS has them: an option as -C stays whole, and a path may begin a line, and go on with a number.
+            let at = |i: usize| text.get(i).map_or(' ', |t| t.0);
+            may.retain(|i| *i == text.len() || at(i - 1) != '-' || *i > 1 && !at(i - 2).is_whitespace());
+            may.extend((1..text.len()).filter(|i| at(*i) == '/' && at(i - 1) == ' ' || at(i - 1) == '/' && at(*i).is_ascii_digit()));
+            may.sort_unstable();
+            may.dedup();
+        }
+        let whole: Vec<usize> = all.grapheme_indices(true).skip(1).map(|(i, _)| count(i)).chain([text.len()]).collect();
+        let tabs = text.iter().any(|t| t.0 == '\t');
         let (mut c, mut out) = (0, vec![]);
-        // Where Skia would begin new lines, which holds until one of ours ends elsewhere.
-        let mut ends: Vec<usize> = vec![];
         while c < text.len() {
-            if ends.first().is_none_or(|e| *e <= c) {
-                let (found, laid) = self.ends(&text[c..], size, width, hard);
-                if c == 0 && found == [text.len()] {
-                    return vec![self.piece(text, laid, hard, x, y, height)];
-                }
-                ends = found.into_iter().map(|e| c + e).collect();
+            if c > 0 && tabs {
+                // A tab is as wide as its place in the line says.
+                let w = { let mut p = self.lay_by_skia(&text[c..], size, 1e6, hard); widths(&mut p, &text[c..]) };
+                wide.splice(c.., w);
             }
-            let fits = ends.remove(0);
-            let to = cut(text, c, fits, hard);
-            if to != fits {
-                ends.clear();
-            }
+            let fits = |to: &usize| fit(&wide[c..*to], &text[c..*to], hard) + if *to == text.len() { last } else { 0.0 } <= width;
+            // As in Core Text, a path goes to the next line alone only if the blank before it has no room.
+            let path = |i: usize| !hard && i < text.len() && text[i].0 == '/' && text[i - 1].0 == ' ' && fit(&wide[c..i], &text[c..i], true) <= width;
+            let after = |v: &[usize], bars: bool| v.iter().copied().skip_while(|i| *i <= c).take_while(fits).filter(|i| !bars || !path(*i)).last();
+            // In a word only if it is too long for a whole line.
+            let to = after(&may, true).or_else(|| after(&whole, false)).or_else(|| whole.iter().copied().find(|i| *i > c)).unwrap_or(text.len());
+            let to = cut(text, c, to, hard);
             let laid = self.lay_by_skia(&text[c..to], size, 1e6, hard);
             out.push(self.piece(&text[c..to], laid, hard, x, y, height));
             c = to;
         }
         out
-    }
-
-    /// Where the lines of a text end, at least one, and the text as it was laid out for that.
-    fn ends(&mut self, text: &[Letter], size: f64, width: f64, hard: bool) -> (Vec<usize>, Paragraph) {
-        let all: String = text.iter().map(|t| t.0).collect();
-        let mut p = self.lay_by_skia(text, size, if hard { 1e6 } else { width }, hard);
-        let mut ends = vec![];
-        if hard {
-            // At any letter: Skia breaks only between words, as long as it can.
-            let xs = places(&mut p, text);
-            let mut n = 0;
-            for g in all.graphemes(true) {
-                let next = n + g.chars().count();
-                if xs[next] - xs[0] > width && n > 0 {
-                    return (vec![n], p);
-                }
-                n = next;
-            }
-            return (vec![text.len()], p);
-        }
-        // Skia counts in units of UTF-16 here.
-        let (mut n, mut units) = (0, 0);
-        for l in p.get_line_metrics() {
-            let from = n;
-            while n < text.len() && units < l.end_including_newline {
-                units += text[n].0.len_utf16();
-                n += 1;
-            }
-            if n > from {
-                ends.push(n);
-            }
-        }
-        if ends.last() != Some(&text.len()) {
-            ends.push(text.len());
-        }
-        (ends, p)
     }
 
     fn piece(&mut self, text: &[Letter], mut p: Paragraph, hard: bool, x: f64, y: f64, height: f64) -> Piece {
@@ -328,6 +311,22 @@ impl Page {
         let space = &self.space;
         *self.skia.as_mut().expect("drawn by Skia").inks.entry(k).or_insert_with(|| shown(k, space))
     }
+}
+
+/// How wide each letter of a laid out line is. What belongs to the sign before it has no width.
+fn widths(p: &mut Paragraph, text: &[Letter]) -> Vec<f64> {
+    let mut unit = 0;
+    text.iter().map(|t| {
+        let g = p.get_glyph_info_at_utf16_offset(unit).filter(|g| g.grapheme_cluster_text_range.start == unit);
+        unit += t.0.len_utf16();
+        g.map_or(0.0, |g| (g.grapheme_layout_bounds.right - g.grapheme_layout_bounds.left) as f64)
+    }).collect()
+}
+
+/// The width of a line, in which the blanks at its end do not count unless it is code.
+fn fit(wide: &[f64], text: &[Letter], hard: bool) -> f64 {
+    let blanks = if hard { 0 } else { text.iter().rev().take_while(|t| t.0.is_whitespace()).count() };
+    wide[..wide.len() - blanks].iter().sum()
 }
 
 /// Where each letter of a laid out line begins, and where the last one ends. What belongs to the sign before it, as an accent,
@@ -491,9 +490,9 @@ mod tests {
 
     const SAMPLE: &str = "# A title here\n\nPlain words with **bold ones**, `code` and [a link](#x) in an office.\n\n- an item\n\n| one | two |\n|---|---|\n| cell | more |\n\nA line that is long enough to go on in a second row, because this page is not wide and so the words of it break somewhere, and then once more in the third.\n\n\nA te\u{301}st, 日本語 words, مرحبا بكم here, 🇩🇪 a flag, 👩‍👩‍👧 three of them.\n\n```\na\tb\n```\n\nThe end";
 
-    fn pages(s: &str, cursor: usize) -> [Page; 2] {
+    fn pages(s: &str, cursor: usize, width: usize) -> [Page; 2] {
         [None, Some(Fonts::default())].map(|how| {
-            let mut p = Page::new(1520, 2.0);
+            let mut p = Page::new(width, 2.0);
             p.skia = how;
             p.show(s, Eye { cursor, insert: false, reads: true, shut: true }, &[]);
             p
@@ -503,7 +502,7 @@ mod tests {
     #[test]
     fn the_cursor_stands_where_core_text_has_it() {
         let at = |w: &str, n: usize| SAMPLE.find(w).unwrap() + n;
-        let [was, now] = pages(SAMPLE, 0);
+        let [was, now] = pages(SAMPLE, 0, 1520);
         let broken = {
             let p = was.leaf(at("A line", 0)).unwrap();
             p.from + p.laid.rows[1].from
@@ -533,22 +532,27 @@ mod tests {
     /// Each place of the pages that the looks are made from.
     #[test]
     fn all_places_of_the_looks() {
+        let mut wrong = 0;
         for f in ["words", "tables", "diagrams", "mark", "sequence", "pictures"] {
             let s = std::fs::read_to_string(format!("{}/tests/looks/{f}.md", env!("CARGO_MANIFEST_DIR"))).unwrap();
-            let [was, now] = pages(&s, 0);
-            let (mut all, mut row, mut far, mut most) = (0, 0, 0, 0.0f64);
-            for i in (0..s.len()).filter(|i| s.is_char_boundary(*i)) {
-                let (Some(a), Some(b)) = (was.find(i), now.find(i)) else { continue };
-                all += 1;
-                if a.0 != b.0 {
-                    row += 1;
-                } else {
-                    far += ((a.1.x - b.1.x).abs() > 1.0) as usize;
-                    most = most.max((a.1.x - b.1.x).abs());
+            for width in [640, 800, 960, 1120, 1280, 1440, 1520, 1680, 1840, 2000] {
+                let [was, now] = pages(&s, 0, width);
+                let (mut all, mut row, mut far, mut most) = (0, 0, 0, 0.0f64);
+                for i in (0..s.len()).filter(|i| s.is_char_boundary(*i)) {
+                    let (Some(a), Some(b)) = (was.find(i), now.find(i)) else { continue };
+                    all += 1;
+                    if a.0 != b.0 || (a.1.y - b.1.y).abs() > 1.0 {
+                        row += 1;
+                    } else {
+                        far += ((a.1.x - b.1.x).abs() > 1.0) as usize;
+                        most = most.max((a.1.x - b.1.x).abs());
+                    }
                 }
+                wrong += row + (most > 5.0) as usize;
+                println!("{f} {width}: {all} places, {row} in another row, {far} more than 1 pixel off, at most {most:.2}; {} rows and {}", was.row_count(), now.row_count());
             }
-            println!("{f}: {all} places, {row} in another row, {far} more than 1 pixel off, at most {most:.2}; {} rows and {}", was.row_count(), now.row_count());
         }
+        assert!(wrong == 0, "{wrong} places are in another row or column");
     }
 
     /// How long each way takes, in turns so that other work on the computer slows both alike. The quickest and the middle of 20.
@@ -598,5 +602,45 @@ mod tests {
                 println!("{name} page, {} lines, {what}: Core Text {}, Skia {}", s.lines().count(), of(0), of(1));
             }
         }
+    }
+
+    /// Where the lines of a text end, by both ways. Code stands between two of the sign `.
+    fn breaks(text: &str, width: f64) -> [Vec<String>; 2] {
+        let (mut all, mut code): (Vec<Letter>, bool) = (vec![], false);
+        for (i, c) in text.char_indices() {
+            if c == '`' { code = !code } else { all.push((c, i, Style { code, ..Style::default() })) }
+        }
+        [None, Some(Fonts::default())].map(|how| {
+            let mut p = Page::new(4000, 2.0);
+            p.skia = how;
+            let mut from = 0;
+            p.measure(&all, 30.0, width, false, 0.0, 0.0, 40.0).iter().map(|q| { let n = q.offs.len(); from += n; all[from - n..from].iter().map(|t| t.0).collect() }).collect()
+        })
+    }
+
+    #[test]
+    fn lines_end_where_core_text_ends_them() {
+        let texts = ["Something that takes many words to say, so that its cell has to wrap when the others want room too, and once more after that",
+            "`/plots/someone/Gardens/north/rose-bed/GETTING-STARTED.md`; the plan: `/plots/someone/Gardens/north/rose-bed/.notes/002-water-pipes/learnings/drip_line_pressure.md` and `soil.md`",
+            "`make -C /plots/someone/Gardens/north/rose-bed water`; the pump: `pump new --right -- /plots/someone/Gardens/north/tmp/target/release/pump`",
+            "averyveryverylongnamewithnoplacetobreakitatall and then `a_name_of_many_words_with_only_underscores_in_it.and.dots.py` ends", "`C-a s` or `C-s`, `d02`, `d12`, `w02`",
+            "See https://example.com/a/long/address?with=things&and=more#here, (in brackets) \"quoted\" and it's 1,000.50 or 20% of $5; well-known e.g. this/that", "日本語の長い文章はどこでも折り返せます。次の行、そして words とまた日本語。", "🇩🇪 a flag 👩‍👩‍👧 three e\u{301}te\u{301} naïve — dash – dash … dots"];
+        let (mut all, mut other) = (0, 0);
+        for text in texts {
+            let mut shown = 0;
+            for width in (60..1400).step_by(7) {
+                let [was, now] = breaks(text, width as f64);
+                all += 1;
+                if was != now {
+                    other += 1;
+                    shown += 1;
+                    let i = was.iter().zip(&now).position(|(a, b)| a != b).unwrap_or(0);
+                    if shown <= 6 { println!("BREAK {width}: {:?} and {:?}", &was[i..(i + 2).min(was.len())], &now[i.min(now.len())..(i + 2).min(now.len())]) }
+                }
+            }
+            println!("BREAKS {shown} differ: {:.40}", text);
+        }
+        println!("{other} of {all} differ");
+        assert!(other == 0, "{other} of {all} texts break at another place");
     }
 }
