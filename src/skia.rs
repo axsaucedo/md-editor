@@ -31,7 +31,7 @@ pub struct Fonts {
     named: TypefaceFontProvider,
     all: FontCollection,
     known: HashMap<String, Known>,
-    /// The free fonts in place of Apple's, if MD_FONTS names their folder: text, bold, code, and those for what these do not have.
+    /// The free fonts in place of Apple's, if MD_FONTS names their folder: text, bold, code, bold code, the same 4 in italics, and those for what these do not have.
     free: Vec<Typeface>,
     /// Which font has the letters that another one does not have, as Core Text says.
     others: HashMap<(String, String), String>,
@@ -47,7 +47,7 @@ impl Default for Fonts {
     }
 }
 
-/// The free fonts of a folder. Inter has no italics in this trial.
+/// The free fonts of a folder.
 fn free(folder: &str) -> Vec<Typeface> {
     let one = |(file, weight): (&str, f32)| {
         let face = FontMgr::new().new_from_data(Data::new_copy(&std::fs::read(format!("{folder}/{file}.ttf")).ok()?), None)?;
@@ -55,7 +55,7 @@ fn free(folder: &str) -> Vec<Typeface> {
         let own = face.clone_with_arguments(&FontArguments::new().set_variation_design_position(VariationPosition { coordinates: &axis }));
         Some(own.unwrap_or(face))
     };
-    [("Inter", 400.0), ("Inter", 700.0), ("JetBrainsMono", 400.0), ("NotoSansArabic", 400.0), ("NotoSansSC", 400.0), ("Noto-COLRv1", 400.0)].into_iter().filter_map(one).collect()
+    [("Inter", 400.0), ("Inter", 700.0), ("JetBrainsMono", 400.0), ("JetBrainsMono", 700.0), ("Inter-Italic", 400.0), ("Inter-Italic", 700.0), ("JetBrainsMono-Italic", 400.0), ("JetBrainsMono-Italic", 700.0), ("NotoSansArabic", 400.0), ("NotoSansSC", 400.0), ("Noto-COLRv1", 400.0)].into_iter().filter_map(one).collect()
 }
 
 impl Fonts {
@@ -93,7 +93,7 @@ impl Fonts {
             self.others.insert(key, other.clone());
             return other;
         }
-        let Some((n, face)) = self.free.iter().enumerate().skip(3).find(|(_, f)| f.unichar_to_glyph(letter.chars().next().unwrap_or(' ') as i32) != 0) else { return name.into() };
+        let Some((n, face)) = self.free.iter().enumerate().skip(8).find(|(_, f)| f.unichar_to_glyph(letter.chars().next().unwrap_or(' ') as i32) != 0) else { return name.into() };
         let (other, face, size) = (format!("free {n} for {name}"), face.clone(), known.size);
         if !self.known.contains_key(&other) {
             self.named.register_typeface(face.clone(), other.as_str());
@@ -162,7 +162,7 @@ impl Page {
     fn named(&mut self, size: f64, st: Style) -> String {
         let (bold, italic, mono) = (st.bold && !st.mark, st.italic && !st.mark, st.code || st.mark);
         let name = format!("{} {bold} {italic} {mono}", (size * 10.0) as u32);
-        if let Some(face) = self.skia.as_ref().and_then(|f| f.free.get(if mono { 2 } else { bold as usize })).cloned() {
+        if let Some(face) = self.skia.as_ref().and_then(|f| f.free.get(4 * italic as usize + 2 * mono as usize + bold as usize)).cloned() {
             let fonts = self.skia.as_mut().expect("drawn by Skia");
             if !fonts.known.contains_key(&name) {
                 fonts.named.register_typeface(face.clone(), name.as_str());
@@ -484,7 +484,7 @@ mod places {
             for width in [640, 960, 1520] {
                 let mut p = Page::new(width, 2.0);
                 p.skia = Some(Fonts::default());
-                assert!(p.skia.as_ref().is_some_and(|f| f.free.len() == 6), "MD_FONTS has to name the folder of the 5 free fonts");
+                assert!(p.skia.as_ref().is_some_and(|f| f.free.len() == 11), "MD_FONTS has to name the folder of the 7 free fonts");
                 p.dir = format!("{here}/tests/looks").into();
                 p.show(&s, Eye { cursor: 0, insert: false, reads: true, shut: true }, &[]);
                 for i in (0..s.len()).filter(|i| s.is_char_boundary(*i)) {

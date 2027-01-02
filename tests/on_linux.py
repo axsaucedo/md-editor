@@ -15,7 +15,9 @@ here = Path(__file__).resolve().parent.parent
 GOOGLE = "https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/"
 # All under the SIL Open Font License 1.1, from their official repositories at 1 commit, each with the sum that git has for it.
 FONTS = [("Inter", GOOGLE + "inter/Inter[opsz,wght].ttf", "047c92f6e2212473dc436020afed689527076d44"),
+         ("Inter-Italic", GOOGLE + "inter/Inter-Italic[opsz,wght].ttf", "c177578428248f08eedcc60e292acc6f414c2167"),
          ("JetBrainsMono", GOOGLE + "jetbrainsmono/JetBrainsMono[wght].ttf", "aa310be8b717fe3774f9444dd89d5f4101cc6d10"),
+         ("JetBrainsMono-Italic", GOOGLE + "jetbrainsmono/JetBrainsMono-Italic[wght].ttf", "5210f7350c95eef62d53de85b5953f4d5ff022ec"),
          ("NotoSansArabic", GOOGLE + "notosansarabic/NotoSansArabic[wdth,wght].ttf", "f1d01edce4ebaedcbe9a06fc75fec07b304ec3df"),
          ("NotoSansSC", GOOGLE + "notosanssc/NotoSansSC[wght].ttf", "fb0637bafbcd804fe32152370a1225990745b4bc"),
          ("Noto-COLRv1", "https://raw.githubusercontent.com/googlefonts/noto-emoji/3f09871afd5de7289104b2feb6192f5c196af32a/2D/fonts/Noto-COLRv1.ttf", "d1c82373d26e6949d81bbaefa4323f1e19f77262")]
