@@ -53,7 +53,7 @@ A chart gets into a page as a picture. [phantom-charts](https://github.com/axsau
 
 `md-editor --print notes.md` prints the page into the terminal, and `md-editor` without a file says what else a program can ask for.
 
-Front matter, the lines between two `---` at the top as Joplin writes them, is not shown while you read. In the editor it is text as soon as the cursor goes into it, with `k` or `gg`. On a page that has nothing else, `i` types below it. Comments of HTML, `<!-- ... -->`, are not shown either while you read, and are text once the cursor goes into them. The search finds neither while you read.
+Front matter, the lines between two `---` at the top as Joplin writes them, is a small table at the top, with a key and its value in each row. In the editor it is text as soon as the cursor goes into it, with `k` or `gg`. On a page that has nothing else, `i` types below it. Comments of HTML, `<!-- ... -->`, are not shown while you read, and are text once the cursor goes into them. The search finds neither while you read.
 
 Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff && md-editor -R tmp/a.diff`. A comment in a diff names the file that has changed and its line.
 

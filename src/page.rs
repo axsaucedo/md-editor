@@ -16,6 +16,8 @@ use std::sync::OnceLock;
 
 #[path = "picture.rs"]
 mod picture;
+#[path = "front.rs"]
+mod front;
 
 pub type Rgb = (u8, u8, u8);
 /// The three colours that lead, which ph names by its theme.
@@ -107,7 +109,9 @@ enum Kind {
     Heading(u8),
     Code { fenced: bool, closed: bool },
     Rule,
-    /// Front matter or a comment of HTML that nobody edits now: it takes no room.
+    /// Front matter that nobody edits now, as a small table.
+    Front,
+    /// A comment of HTML that nobody edits now: it takes no room.
     Hidden,
     /// Its text shows while the cursor is in it.
     Table,
@@ -220,7 +224,7 @@ pub struct Eye {
     pub insert: bool,
     /// One reads, and no source stays open.
     pub reads: bool,
-    /// The front matter stays hidden also with the cursor in it.
+    /// The front matter stays a table also with the cursor in it.
     pub shut: bool,
 }
 
@@ -253,7 +257,7 @@ pub struct Page {
     images: HashMap<(std::path::PathBuf, std::time::SystemTime), CFRetained<CGImage>>,
     /// The wide tables and diagrams that were moved, and how far.
     slid: HashMap<usize, f64>,
-    /// The text as it was read last, whether its front matter was hidden, and which hidden part was open.
+    /// The text as it was read last, whether its front matter was a table, and which hidden part was open.
     read: Option<(String, bool, Option<usize>, Read)>,
     cache: HashMap<u64, Rc<Laid>>,
     /// How many leaves were laid out anew the last time.
@@ -303,7 +307,7 @@ fn trimmed(s: &str, from: usize, to: usize) -> usize {
 }
 
 /// Where the front matter ends, before the line break: what stands between two lines of --- at the very top, as Joplin and
-/// kb write it. Each line has to look like it, so that nothing of a page that begins with a rule is hidden.
+/// kb write it. Each line has to look like it, so that nothing of a page that begins with a rule is taken for it.
 pub fn front(s: &str) -> Option<usize> {
     let key = |l: &str| l.split_once(':').is_some_and(|(k, v)| !k.is_empty() && k.chars().all(|c| c.is_alphanumeric() || "_-.".contains(c)) && (v.is_empty() || v.starts_with(' ')));
     let mut at = 0;
@@ -335,7 +339,7 @@ fn comments(s: &str) -> bool {
 }
 
 /// What the parser reads in place of the file is as long, letter for letter. The front matter is not for it: that is one
-/// leaf without any room, or its lines as they are written. So is a comment of HTML, if the cursor that edits is not in it.
+/// leaf, a small table, or its lines as they are written. So is a comment of HTML, if the cursor that edits is not in it.
 fn read(s: &str, parsed: &str, shut: bool, edited: Option<usize>, u: f64, left: f64) -> Read {
     let mut r = Read { bytes: vec![Byte::default(); s.len() + 1], things: vec![], leaves: vec![], links: vec![], hidden: vec![], sums: vec![] };
     let masked = front(s).map(|end| parsed[..end].bytes().map(|b| if b == b'\n' { '\n' } else { ' ' }).collect::<String>() + &parsed[end..]);
@@ -596,7 +600,7 @@ fn read(s: &str, parsed: &str, shut: bool, edited: Option<usize>, u: f64, left: 
         let mut from = 0;
         while from <= end {
             let to = if shut { end } else { line_end(s, from) };
-            let kind = if shut { Kind::Hidden } else { Kind::Raw };
+            let kind = if shut { Kind::Front } else { Kind::Raw };
             r.leaves.push(Leaf { kind, from, to, first: from, x: left, bars: vec![], bullet: None, language: String::new(), align: vec![], pictures: vec![] });
             from = to + 1;
         }
@@ -658,7 +662,7 @@ pub fn plain(s: &str) -> Vec<(char, usize)> {
     for l in &r.leaves {
         let (mut from, mut to) = (l.first, l.to);
         match l.kind {
-            Kind::Blank | Kind::Rule | Kind::Hidden => continue,
+            Kind::Blank | Kind::Rule | Kind::Hidden | Kind::Front => continue,
             Kind::Code { fenced: true, closed } => {
                 from = (line_end(s, l.from) + 1).min(l.to);
                 to = if closed { line_start(s, l.to).max(from + 1) - 1 } else { to };
@@ -921,6 +925,7 @@ impl Page {
             }
             // A row without height, by which the cursor goes into it from below.
             Kind::Hidden => out.rows.push(Row { y: 0.0, h: 0.0, x: l.x, from: line_start(s, l.to) - l.from, to: l.to - l.from, pieces: vec![], margin: 0 }),
+            Kind::Front => self.lay_front(s, l, right, &mut out),
             Kind::Rule => {
                 let mut row = Row { y: 0.0, h: 20.0 * u, x: l.x, from: 0, to: l.to - l.from, pieces: vec![], margin: 0 };
                 if here {

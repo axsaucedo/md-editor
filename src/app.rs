@@ -287,7 +287,7 @@ impl App {
         !self.page.whole
     }
 
-    /// Whether the front matter stays hidden also with the cursor in it: while one only reads, and on a page that has nothing
+    /// Whether the front matter stays a table also with the cursor in it: while one only reads, and on a page that has nothing
     /// else, until a key goes into it.
     fn shut(&self, text: &str) -> bool {
         self.locked || self.fixed || self.shut && page::front(text) == Some(text.len())
@@ -314,7 +314,7 @@ impl App {
         self.ed.mode() == "n" && !self.waits() && self.ed.recording().is_none()
     }
 
-    /// Whether the cursor is in front matter that nobody sees, since the page has nothing else.
+    /// Whether the cursor is in front matter that is shown as a table, since the page has nothing else.
     fn in_front(&self) -> bool {
         let text = self.text();
         self.page.code.is_none() && page::front(&text) == Some(text.len()) && self.shut(&text) && self.ed.mode() == "n" && !self.waits()
@@ -379,6 +379,15 @@ impl App {
         let last = (self.page.height / high).ceil() as i64 - room;
         // All of it with some rows around. If the view was moved, or if there is no room for all, a row of it.
         let (least, most) = if calm { (a + 1 - room, (self.page.span(row).1 / high) as i64 - 1) } else { (b + 1 + self.edge() - room, a - self.edge()) };
+        // With the first words comes the table of the front matter over them. Where both have no room one reads from the top
+        // of the table and the view goes down over it, while the cursor is on those words. To edit, the words are seen.
+        let first = page::front(&text).is_some_and(|end| text.get(end..self.cursor()).is_some_and(|t| t[..t.rfind('\n').unwrap_or(0)].trim().is_empty()));
+        let (least, most) = match (first, calm) {
+            (true, true) if self.locked || self.fixed => (0, most),
+            (true, false) if self.locked || self.fixed => (0, 0),
+            (true, false) => ((b + 1 - room).max(0), (b + 1 - room).max(0)),
+            _ => (least, most),
+        };
         self.top = self.top.clamp(least.min(most), least.max(most)).min(last).max(0);
     }
 
@@ -1203,6 +1212,10 @@ impl App {
     fn by_height(&mut self, n: i64) {
         let Some((row, r, _)) = self.page.find(self.cursor()) else { return };
         let high = self.size.cell.1 as f64;
+        // Over a long table of front matter the cursor is below the view.
+        if r.y > (self.top + self.shown()) as f64 * high {
+            return self.scroll(n);
+        }
         let from = r.y.max(self.top as f64 * high) + 1.0;
         let to = self.page.row_at(from + n as f64 * high);
         let x = if self.ed.wanted_column() == END { f64::MAX } else { self.want.unwrap_or(r.x) };
@@ -1349,7 +1362,8 @@ impl App {
             }
             let next = if n < 0 && self.comment().is_some() { Some(self.cursor()) } else { self.beside(&text, if n > 0 { to + 1 } else { from.wrapping_sub(1) }, n > 0) };
             if !self.step_to(n > 0, next) {
-                return;
+                // Over the first words there can be a table of front matter.
+                return if n < 0 { self.scroll(-self.shown() / 2) };
             }
         }
     }

@@ -1,4 +1,4 @@
-"""Front matter, the lines between --- at the top of a page: unseen while one reads, and text when the cursor goes into it to edit."""
+"""Front matter, the lines between --- at the top of a page: a small table while one reads, and text when the cursor goes into it to edit."""
 from pane import check, done, here, ran
 
 tmp = here / "tmp/front"
@@ -20,13 +20,12 @@ for name, front in ((n, f) for n, f in [("front", FRONT), ("a blank line behind 
     first = (front + REST).split("\n").index(REST.split("\n")[0]) + 1
     bare = "\n\n" not in front[-3:]
     for how in (["-M"], ["-R"]):
-        # What one sees is the page without it, to the pixel.
-        seen, _ = run(page, how, "gg", tmp / "a.png")
-        want, _ = run(plain, how, "gg", tmp / "b.png")
+        # What one sees is the page with a table over it.
+        seen, _ = run(page, how, "gg")
+        want, _ = run(plain, how, "gg")
         check(f"{name} {how}: it begins at the first words", seen[-1][0] == first, seen)
         if bare:
-            check(f"{name} {how}: nothing of it is drawn", seen[-1][1] == want[-1][1], seen, want)
-            check(f"{name} {how}: the same picture", (tmp / "a.png").read_bytes() == (tmp / "b.png").read_bytes())
+            check(f"{name} {how}: a table stands over them", seen[-1][1] > want[-1][1] + 40, seen, want)
         for keys in ("j" * 9 + "k" * 12, "Ggg", "G1G", "GH", "V" + "k" * 3, "<C-d><C-u>", "/title<CR>", "/Tides<CR>", "/end<CR>gg", "<Tab>k", "Gd", "<Up>", "zt", "}{", "[["):
             lines = [r[0] for r in run(page, how, keys)[0]]
             check(f"{name} {how} {keys}: the cursor stays out of it", min(lines) >= first, lines)
@@ -55,6 +54,20 @@ for name, front in ((n, f) for n, f in [("front", FRONT), ("a blank line behind 
     page.write_text(front + REST)
     check(f"{name}: a way through it and back changes nothing", run(page, [], "ggjjjjjjjjkkkkkkkkG")[0] and (tmp / "out.md").read_text() == front + REST)
 
+# The view begins with the table, and comes back to it with the first words. Of a table higher than the window all can be seen.
+def tops(keys, *how):
+    said = ran(*how, page, "--notes", notes, "--keys", keys, "--trace").stdout
+    return [int(l.split("\t")[5]) for l in said.splitlines() if l.startswith("=\t")]
+
+for lines in (8, 90):
+    page.write_text("---\n" + "".join(f"key{i}: {i}\n" for i in range(lines)) + "---\n# First\n\n" + "Words.\n\n" * 80)
+    for how in ("-M", "-R"):
+        for keys in ("Ggg", "<C-e><C-e>gg", "<C-d><C-d><C-d>gg", "jjjjjjjjjjj" + "k" * 11):
+            check(f"{lines} lines {how} {keys}: the top again", tops(keys, how)[-1] == 0, tops(keys, how))
+        down = tops("<C-d>" * 4, how)
+        check(f"{lines} lines {how}: nothing is jumped over", down == [19, 38, 57, 76], down)
+    check(f"{lines} lines: in an editor the first words are seen", (tops("<C-d><C-d><C-d>" + "k" * 200, "-R")[-1] == 0) and (tops("jk", )[-1] > 0) == (lines > 40), tops("jk"))
+
 # What only looks like it stays on the page.
 for name, text in [("a rule and a sentence", "---\nNote: this stays.\n\nAnd this too.\n\n---\n\nEnd.\n"), ("a rule and a blank line", "---\n\ntitle: x\n\n---\n"), ("no end", "---\ntitle: x\n\nwords\n"), ("not at the top", "words\n\n---\ntitle: x\n---\n"), ("two rules", "---\n---\nwords\n")]:
     page.write_text(text)
@@ -69,7 +82,7 @@ for text in (FRONT, FRONT.rstrip("\n"), FRONT + "\n\n"):
         for keys in ("jkgGgg", "V<Esc>", "<CR>x<CR>", "<Tab>", "Go", "/x<CR>", "wkj"):
             rows, said = run(page, how, keys)
             check(f"only front matter {how} {keys}", rows and " keys, half in" in said, said[-300:])
-    check("only front matter: nothing is drawn", run(page, ["-M"], "g")[0][-1][1] < 170, run(page, ["-M"], "g")[0])
+    check("only front matter: the table is drawn and nothing else", 200 < run(page, ["-M"], "g")[0][-1][1] < 400, run(page, ["-M"], "g")[0])
 
 # So is each new note of kb. What one types stands below, however the page was opened, and the title stays.
 for text, last in ((FRONT + "\n", 8), (FRONT, 7), (FRONT.rstrip("\n"), 7)):
