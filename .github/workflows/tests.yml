@@ -101,6 +101,7 @@ jobs:
       - run: make setup
       - run: cargo clippy --locked --quiet --all-targets --features skia -- -D warnings
       - run: python3 tests/on_linux.py draw ~/fonts ~/said
+      - run: MD_FONTS=~/fonts cargo test --locked --quiet --features skia --lib
       - run: ldd target/release/md-editor | tee ~/said/libraries.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

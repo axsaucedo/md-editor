@@ -47,7 +47,7 @@ impl Default for Fonts {
     }
 }
 
-/// The free fonts of a folder.
+/// The free fonts of a folder, or none if 1 of them is missing.
 fn free(folder: &str) -> Vec<Typeface> {
     let one = |(file, weight): (&str, f32)| {
         let face = FontMgr::new().new_from_data(Data::new_copy(&std::fs::read(format!("{folder}/{file}.ttf")).ok()?), None)?;
@@ -55,7 +55,14 @@ fn free(folder: &str) -> Vec<Typeface> {
         let own = face.clone_with_arguments(&FontArguments::new().set_variation_design_position(VariationPosition { coordinates: &axis }));
         Some(own.unwrap_or(face))
     };
-    [("Inter", 400.0), ("Inter", 700.0), ("JetBrainsMono", 400.0), ("JetBrainsMono", 700.0), ("Inter-Italic", 400.0), ("Inter-Italic", 700.0), ("JetBrainsMono-Italic", 400.0), ("JetBrainsMono-Italic", 700.0), ("NotoSansArabic", 400.0), ("NotoSansSC", 400.0), ("Noto-COLRv1", 400.0)].into_iter().filter_map(one).collect()
+    [("Inter", 400.0), ("Inter", 700.0), ("JetBrainsMono", 400.0), ("JetBrainsMono", 700.0), ("Inter-Italic", 400.0), ("Inter-Italic", 700.0), ("JetBrainsMono-Italic", 400.0), ("JetBrainsMono-Italic", 700.0), ("NotoSansArabic", 400.0), ("NotoSansSC", 400.0), ("Noto-COLRv1", 400.0)].into_iter().map(one).collect::<Option<_>>().unwrap_or_default()
+}
+
+/// Why there would be no letters, where only the free fonts can draw them.
+#[cfg(not(target_os = "macos"))]
+pub fn no_fonts() -> Option<String> {
+    let folder = std::env::var("MD_FONTS").unwrap_or_default();
+    free(&folder).is_empty().then(|| "MD_FONTS has to name the folder of the 7 free fonts, which python3 tests/on_linux.py fetches".into())
 }
 
 impl Fonts {
@@ -236,6 +243,14 @@ impl Page {
     /// The same as `measure`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn measure_by_skia(&mut self, text: &[Letter], size: f64, width: f64, hard: bool, x: f64, y: f64, height: f64) -> Vec<Piece> {
+        // Signs in a text that begin a new row, as Core Text has it. Skia would do so inside of a piece, or not at all.
+        let ends = |t: &Letter| matches!(t.0, '\u{b}' | '\u{c}' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}');
+        if text.iter().any(ends) {
+            return text.split_inclusive(ends).flat_map(|row| {
+                let row: Vec<Letter> = row.iter().map(|t| if ends(t) { (' ', t.1, t.2) } else { *t }).collect();
+                self.measure_by_skia(&row, size, width, hard, x, y, height)
+            }).collect();
+        }
         let mut laid = self.lay_by_skia(text, size, 1e6, hard);
         let mut wide = widths(&mut laid, text);
         // Core Text has the room behind code also at the end of the text.
@@ -666,7 +681,7 @@ mod tests {
             "`/plots/someone/Gardens/north/rose-bed/GETTING-STARTED.md`; the plan: `/plots/someone/Gardens/north/rose-bed/.notes/002-water-pipes/learnings/drip_line_pressure.md` and `soil.md`",
             "`make -C /plots/someone/Gardens/north/rose-bed water`; the pump: `pump new --right -- /plots/someone/Gardens/north/tmp/target/release/pump`",
             "averyveryverylongnamewithnoplacetobreakitatall and then `a_name_of_many_words_with_only_underscores_in_it.and.dots.py` ends", "`C-a s` or `C-s`, `d02`, `d12`, `w02`",
-            "See https://example.com/a/long/address?with=things&and=more#here, (in brackets) \"quoted\" and it's 1,000.50 or 20% of $5; well-known e.g. this/that", "日本語の長い文章はどこでも折り返せます。次の行、そして words とまた日本語。", "🇩🇪 a flag 👩‍👩‍👧 three e\u{301}te\u{301} naïve — dash – dash … dots"];
+            "See https://example.com/a/long/address?with=things&and=more#here, (in brackets) \"quoted\" and it's 1,000.50 or 20% of $5; well-known e.g. this/that", "日本語の長い文章はどこでも折り返せます。次の行、そして words とまた日本語。", "one line\u{2028}two line and more of it\u{2029}three\u{b}four\u{c}five\u{85}six\rseven", "🇩🇪 a flag 👩‍👩‍👧 three e\u{301}te\u{301} naïve — dash – dash … dots"];
         let (mut all, mut other) = (0, 0);
         for text in texts {
             let mut shown = 0;

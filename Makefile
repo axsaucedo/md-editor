@@ -92,7 +92,7 @@ round_trip: ARGS := "$(HERE)"
 skia: build
 	@mkdir -p "$(HERE)/tmp/by_skia" && cp "$(BIN)" "$(HERE)/tmp/by_skia/without"
 	@cargo build --release --locked --quiet --features skia --manifest-path "$(HERE)/Cargo.toml" && cp "$(BIN)" "$(HERE)/tmp/by_skia/with"
-	@code=0; cargo test --release --locked --quiet --features skia --lib --manifest-path "$(HERE)/Cargo.toml" -- --nocapture --test-threads=1 --include-ignored skia:: || code=1; \
+	@code=0; cargo test --release --locked --quiet --features skia --lib --manifest-path "$(HERE)/Cargo.toml" -- --nocapture --test-threads=1 --include-ignored skia::tests:: || code=1; \
 	"$(PY)" "$(HERE)/tests/by_skia.py" "$(HERE)/tmp/by_skia/with" "$(HERE)/tmp/by_skia/without" || code=1; \
 	[ ! -d ~/said ] || cp "$(HERE)"/tmp/by_skia/*.png ~/said/; exit $$code
 

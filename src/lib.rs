@@ -27,6 +27,10 @@ pub struct Reader(app::App, std::cell::OnceCell<page::Over>);
 impl Reader {
     /// The size is that of the whole reader, with the row at the bottom.
     pub fn open(file: PathBuf, notes: Option<PathBuf>, line: usize, size: Size, with: With) -> Result<Reader, String> {
+        #[cfg(not(target_os = "macos"))]
+        if let Some(why) = page::no_fonts() {
+            return Err(why);
+        }
         let (disk, text) = disk::Disk::open(file)?;
         let mut a = app::App::new(disk, text, size, notes);
         a.open_to(true, true);

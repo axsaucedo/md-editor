@@ -179,6 +179,11 @@ fn one(args: Vec<String>, say: &mut dyn Write) -> i32 {
             _ => file = Some(PathBuf::from(a)),
         }
     }
+    #[cfg(not(target_os = "macos"))]
+    if let (true, Some(why)) = (print || file.is_some(), page::no_fonts()) {
+        eprintln!("{why}");
+        return 1;
+    }
     if print {
         printed(file, all);
         return 0;

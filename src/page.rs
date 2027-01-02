@@ -21,7 +21,7 @@ mod skia;
 #[cfg(target_os = "macos")]
 pub use apple::{pixels, png};
 #[cfg(not(target_os = "macos"))]
-pub use skia::{pixels, png};
+pub use skia::{no_fonts, pixels, png};
 /// Whether pages that open from now on are drawn by Skia in place of Core Text and Core Graphics, which is a trial.
 #[cfg(feature = "skia")]
 pub static BY_SKIA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1810,5 +1810,63 @@ impl Page {
         return self.brush_of_core_graphics(px, w, high);
         #[cfg(not(target_os = "macos"))]
         unreachable!("Skia draws here")
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_places_at_once_are_those_one_by_one() {
+        for text in ["", "a", "office waffle fjord -> != <=", "Ägypten naïve e\u{301}te\u{301}", "🙂 a 👩‍👩‍👧 b 🇩🇪🇬🇷 c", "שלום and مرحبا بكم 12", "日本語 and かな", "a\u{ad}b\u{200b}c\tq", "नमस्ते क्षत्रिय"] {
+            for size in [15.0, 34.0] {
+                let mut p = Page::new(4000, 2.0);
+                let st = Style::default();
+                let all: Vec<Letter> = text.char_indices().map(|(i, c)| (c, i, st)).collect();
+                for q in p.measure(&all, size, 3000.0, false, 0.0, 0.0, 40.0) {
+                    #[allow(irrefutable_let_patterns)]
+                    let Line::Apple(ct) = &q.line else { panic!("measured by another") };
+                    let mut at = 0;
+                    let units: Vec<isize> = text.chars().map(|c| { at += c.len_utf16() as isize; at - c.len_utf16() as isize }).collect();
+                    let one: Vec<f64> = units.iter().chain([&at]).map(|u| unsafe { ct.offset_for_string_index(*u, std::ptr::null_mut()) }).collect();
+                    assert!(q.xs.iter().zip(&one).all(|(a, b)| (a - b).abs() < 0.01) && q.xs.len() == one.len(), "{text:?}: {:?} and {one:?}", q.xs);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_letter_of_a_title_is_drawn() {
+        let mut bad = vec![];
+        for level in 1..=6 {
+            for words in ["Plain words", "Emoji 🙂 here", "日本語 here", "Emoji 🙂 and 日本語 here", "🙂", "👩‍👩‍👧 🇩🇪 and שלום", "a `b` 🙂"] {
+                let s = format!("{} {words}\n\nend\n", "#".repeat(level));
+                let mut p = Page::new(1600, 2.0);
+                p.show(&s, Eye { cursor: s.len() - 1, insert: false, reads: true, shut: false }, &[]);
+                let w = p.width as usize;
+                let px = p.strip(0.0, p.height as usize, &Over::default());
+                let at = &p.placed[0];
+                for q in at.laid.rows.iter().flat_map(|r| &r.pieces) {
+                    for (o, x) in q.offs.iter().zip(q.xs.windows(2)) {
+                        let c = s[*o..].chars().next().expect("a letter");
+                        let (from, to) = (x[0].min(x[1]) as usize, x[0].max(x[1]) as usize);
+                        // The parts of an emoji of several letters have no width of their own.
+                        if c == ' ' || to < from + 2 {
+                            continue;
+                        }
+                        let base = (at.y + q.base) as usize;
+                        let ink: Vec<&[u8]> = (base - 16..base).flat_map(|y| px[(y * w + from) * 4..(y * w + to) * 4].chunks_exact(4)).filter(|k| k[3] > 200).collect();
+                        // With the three colours no letter is grey, and an emoji keeps its own yellow.
+                        let grey = ink.iter().all(|k| k[0].abs_diff(k[1]) < 12 && k[1].abs_diff(k[2]) < 12);
+                        let yellow = ink.iter().any(|k| k[0] > 200 && k[1] > 140 && k[2] < 120);
+                        if ink.is_empty() || q.rainbow && grey || c == '🙂' && !yellow {
+                            bad.push(format!("{c:?} of {level} {words:?}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "not drawn: {bad:#?}");
     }
 }
