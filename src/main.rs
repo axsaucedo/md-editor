@@ -3,8 +3,6 @@ use md_editor::app::{self, App};
 use md_editor::page;
 use md_editor::term::{self, ROWS, Size};
 use md_editor::{code, disk, lists, png, print, screen};
-use objc2_core_foundation::*;
-use objc2_core_graphics::*;
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
@@ -12,16 +10,9 @@ use std::time::Instant;
 
 /// How many of a thousand pixels look different from those of a picture, or none if it has another size.
 fn apart(file: &str, now: &[u8], w: usize, h: usize) -> Option<usize> {
-    let space = CGColorSpace::new_device_rgb()?;
-    let mut was = vec![0u8; w * h * 4];
-    // SAFETY: the context writes into was, which is that large and lives longer.
-    unsafe {
-        let image = objc2_image_io::CGImageSource::with_data(&CFData::from_bytes(&std::fs::read(file).ok()?), None)?.image_at_index(0, None)?;
-        if (CGImage::width(Some(&image)), CGImage::height(Some(&image))) != (w, h) {
-            return None;
-        }
-        let ctx = CGBitmapContextCreate(was.as_mut_ptr().cast(), w, h, 8, w * 4, Some(&space), CGImageAlphaInfo::PremultipliedLast.0)?;
-        CGContext::draw_image(Some(&ctx), CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: w as f64, height: h as f64 } }, Some(&image));
+    let (was, wide, high) = page::pixels(file)?;
+    if (wide, high) != (w, h) {
+        return None;
     }
     let far = was.chunks(4).zip(now.chunks(4)).filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 60)).count();
     Some(far * 1000 / (w * h))
@@ -135,8 +126,13 @@ fn one(args: Vec<String>, say: &mut dyn Write) -> i32 {
     let (mut trace, mut lines, mut notes, mut read, mut fixed) = (false, false, None, false, false);
     let (mut print, mut all, mut with) = (false, false, app::With::default());
     let (mut cols, mut rows, mut line, mut same) = (100, 40, 1, None);
+    #[cfg(feature = "skia")]
+    page::BY_SKIA.store(false, std::sync::atomic::Ordering::Relaxed);
     while let Some(a) = args.next() {
         match a.as_str() {
+            // A trial: who draws the page, if it is not Core Text and Core Graphics.
+            #[cfg(feature = "skia")]
+            "--by" => page::BY_SKIA.store(args.next().as_deref() == Some("skia"), std::sync::atomic::Ordering::Relaxed),
             "--keys" => keys = args.next(),
             "--shot" => shot = args.next(),
             "--same" => same = args.next(),
@@ -184,6 +180,11 @@ fn one(args: Vec<String>, say: &mut dyn Write) -> i32 {
             }
             _ => file = Some(PathBuf::from(a)),
         }
+    }
+    #[cfg(not(target_os = "macos"))]
+    if let (true, Some(why)) = (print || file.is_some(), page::no_fonts()) {
+        eprintln!("{why}");
+        return 1;
     }
     if print {
         printed(file, all);

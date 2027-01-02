@@ -1,10 +1,9 @@
 // The file on the disk. A save is whole or not at all, what the file is like stays as it is, and words
 // that are not saved yet are kept apart, so that they are there after a crash or a closed pane.
-use std::ffi::CString;
 use std::fs::{self, File};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{ErrorKind, Write};
-use std::os::unix::{ffi::OsStrExt, fs::{FileTypeExt, MetadataExt, PermissionsExt}};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -129,7 +128,7 @@ pub fn put(path: &Path, bytes: &[u8], sure: bool) -> std::io::Result<()> {
         Err(e) => return Err(e),
     };
     // Under two names it is one file, and stays that.
-    if is.as_ref().is_some_and(|m| m.nlink() > 1) {
+    if is.as_ref().is_some_and(|m| m.nlink() > 1 || tagged(path)) {
         return over(path, bytes, sure);
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -138,9 +137,22 @@ pub fn put(path: &Path, bytes: &[u8], sure: bool) -> std::io::Result<()> {
         let mut f = File::options().write(true).create_new(true).open(&new)?;
         if is.is_some() {
             // Who may read it, its tags and all else that the Mac knows of it.
-            let c = |p: &Path| CString::new(p.as_os_str().as_bytes());
-            // SAFETY: two paths that end in a zero, and no state.
-            unsafe { libc::copyfile(c(path)?.as_ptr(), c(&new)?.as_ptr(), std::ptr::null_mut(), libc::COPYFILE_METADATA) };
+            #[cfg(target_os = "macos")]
+            {
+                use std::os::unix::ffi::OsStrExt;
+                let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
+                // SAFETY: two paths that end in a zero, and no state.
+                unsafe { libc::copyfile(c(path)?.as_ptr(), c(&new)?.as_ptr(), std::ptr::null_mut(), libc::COPYFILE_METADATA) };
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                // One of another owner or group is written in place, since a new one would be ours.
+                let (was, now) = (fs::metadata(path)?, f.metadata()?);
+                if (was.uid(), was.gid()) != (now.uid(), now.gid()) {
+                    return Err(ErrorKind::PermissionDenied.into());
+                }
+                fs::set_permissions(&new, was.permissions())?;
+            }
         }
         f.write_all(bytes)?;
         if sure {
@@ -148,15 +160,32 @@ pub fn put(path: &Path, bytes: &[u8], sure: bool) -> std::io::Result<()> {
         }
         fs::rename(&new, path)
     })();
+    if made.is_err() {
+        let _ = fs::remove_file(&new);
+    }
     match made {
         // The file may be written and its folder not.
         Err(e) if e.kind() == ErrorKind::PermissionDenied && is.is_some() => over(path, bytes, sure),
-        Err(e) => {
-            let _ = fs::remove_file(&new);
-            Err(e)
-        }
-        Ok(()) => Ok(()),
+        made => made,
     }
+}
+
+/// The Mac copies all that there is to a file.
+#[cfg(target_os = "macos")]
+fn tagged(_: &Path) -> bool {
+    false
+}
+
+/// Whether a file has more to it than its mode, such as tags or a list of who may read it. Then it is written in place.
+#[cfg(not(target_os = "macos"))]
+fn tagged(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(name) = std::ffi::CString::new(path.as_os_str().as_bytes()) else { return false };
+    let mut all = [0u8; 4096];
+    // SAFETY: a path that ends in a zero, and room of the size that is said.
+    let n = unsafe { libc::listxattr(name.as_ptr(), all.as_mut_ptr().cast(), all.len()) };
+    // More than there is room for are some too. A file system without any says so by another error.
+    n < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ERANGE) || all[..n.max(0) as usize].split(|b| *b == 0).any(|n| !n.is_empty() && n != b"security.selinux")
 }
 
 /// Write into the file itself, where none can take its place. It is never empty on the way, and if the new text does not
@@ -295,5 +324,29 @@ impl Left {
         let _ = fs::rename(&self.file, &to);
         let _ = fs::remove_file(self.file.with_extension("lock"));
         to
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_save_keeps_the_mode_and_the_tags() {
+        let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/saved.md");
+        let name = std::ffi::CString::new(at.to_str().unwrap()).unwrap();
+        for tag in [false, true] {
+            let _ = fs::remove_file(&at);
+            fs::write(&at, "old and longer").unwrap();
+            fs::set_permissions(&at, fs::Permissions::from_mode(0o640)).unwrap();
+            let mut says = [0u8; 8];
+            // SAFETY: names that end in a zero, and room of the size that is said.
+            unsafe {
+                assert!(!tag || libc::setxattr(name.as_ptr(), c"user.tag".as_ptr(), c"red".as_ptr().cast(), 3, 0) == 0);
+                put(&at, b"new", true).unwrap();
+                assert!(!tag || libc::getxattr(name.as_ptr(), c"user.tag".as_ptr(), says.as_mut_ptr().cast(), 8) == 3 && &says[..3] == b"red");
+            }
+            assert_eq!((fs::read(&at).unwrap(), fs::metadata(&at).unwrap().mode() & 0o777), (b"new".to_vec(), 0o640));
+        }
     }
 }

@@ -3,14 +3,10 @@
 // translate back.
 use crate::code::Lines;
 use crate::lists::fence;
-use objc2_core_foundation::*;
-use objc2_core_graphics::*;
-use objc2_core_text::*;
 use crate::tables::{Cell, cells};
 use pulldown_cmark::{LinkType, Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::ptr;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
@@ -18,6 +14,19 @@ use std::sync::OnceLock;
 mod front;
 #[path = "picture.rs"]
 mod picture;
+#[cfg(target_os = "macos")]
+#[path = "apple.rs"]
+mod apple;
+#[cfg(feature = "skia")]
+#[path = "skia.rs"]
+mod skia;
+#[cfg(target_os = "macos")]
+pub use apple::{pixels, png};
+#[cfg(not(target_os = "macos"))]
+pub use skia::{no_fonts, pixels, png};
+/// Whether pages that open from now on are drawn by Skia in place of Core Text and Core Graphics, which is a trial.
+#[cfg(feature = "skia")]
+pub static BY_SKIA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub type Rgb = (u8, u8, u8);
 /// The three colours that lead, which ph names by its theme.
@@ -152,9 +161,47 @@ struct Byte {
 
 type Letter = (char, usize, Style);
 
+/// A line that is ready to be drawn, by whoever measured it.
+enum Line {
+    #[cfg(target_os = "macos")]
+    Apple(apple::Text),
+    #[cfg(feature = "skia")]
+    Skia(skia::Runs),
+}
+
+/// A picture that has been read, by whoever draws it.
+#[derive(Clone)]
+enum Picture {
+    #[cfg(target_os = "macos")]
+    Apple(apple::Image),
+    #[cfg(feature = "skia")]
+    Skia(skia_safe::Image),
+}
+
+impl Picture {
+    fn size(&self) -> (f64, f64) {
+        match self {
+            #[cfg(target_os = "macos")]
+            Picture::Apple(i) => apple::size(i),
+            #[cfg(feature = "skia")]
+            Picture::Skia(i) => (i.width() as f64, i.height() as f64),
+        }
+    }
+}
+
+/// What the page is drawn with. Places count from the top of the strip, and a colour is red, green, blue and alpha.
+trait Brush {
+    fn fill(&mut self, r: Rect, k: [f64; 4], round: f64);
+    fn frame(&mut self, r: Rect, k: [f64; 4], wide: f64, round: f64);
+    fn image(&mut self, i: &Picture, r: Rect);
+    /// A shape of a diagram, which has its own numbers: one of them is `scale` pixels, and they begin at `from`.
+    fn shape(&mut self, shape: &micro_mermaid::Shape, from: (f64, f64), scale: f64, look: picture::Pen);
+    fn words(&mut self, q: &Piece, down: f64);
+}
+
 /// A piece of a line that has been measured. Places in the file count from the start of the leaf.
 struct Piece {
-    ct: CFRetained<CTLine>,
+    line: Line,
     x: f64,
     base: f64,
     offs: Vec<usize>,
@@ -178,7 +225,7 @@ struct Row {
 enum Deco {
     Fill(Rect, Rgb, f64),
     Frame(Rect, Rgb, f64),
-    Image(CFRetained<CGImage>, Rect),
+    Image(Picture, Rect),
     Diagram(picture::Diagram),
 }
 
@@ -254,7 +301,7 @@ pub struct Page {
     pub printed: bool,
     /// The picture or diagram whose source shows over it: since one typed in it, until one leaves it.
     open: Option<usize>,
-    images: HashMap<(std::path::PathBuf, std::time::SystemTime), CFRetained<CGImage>>,
+    images: HashMap<(std::path::PathBuf, std::time::SystemTime), Picture>,
     /// The wide tables and diagrams that were moved, and how far.
     slid: HashMap<usize, f64>,
     /// The text as it was read last, whether its front matter was a table, and which hidden part was open.
@@ -264,8 +311,10 @@ pub struct Page {
     pub anew: usize,
     /// How often the page was laid out.
     pub times: usize,
-    fonts: HashMap<(u32, bool, bool, bool), CFRetained<CTFont>>,
-    space: CFRetained<CGColorSpace>,
+    #[cfg(target_os = "macos")]
+    apple: apple::Kept,
+    #[cfg(feature = "skia")]
+    skia: Option<skia::Fonts>,
 }
 
 /// The parsed file, for one layout.
@@ -717,27 +766,31 @@ pub struct Said {
     pub sent: bool,
 }
 
-/// Told of each place between letters: how far along, at which unit, and whether that is where it begins.
-type Caret<'a> = block2::DynBlock<dyn Fn(f64, isize, u8, ptr::NonNull<u8>) + 'a>;
-
-/// Where each letter of a line begins, and where the last one ends. Core Text walks the whole line for one letter, so it is
-/// asked for all of them at once, and by itself only for those that share a sign with the one before.
-fn carets(line: &CTLine, units: &[isize], end: isize) -> Vec<f64> {
-    let known = std::cell::RefCell::new(HashMap::new());
-    // A bool of C is a byte, and that a closure can take.
-    let each = block2::StackBlock::new(|x: f64, at: isize, leads: u8, _: ptr::NonNull<u8>| {
-        if leads != 0 {
-            known.borrow_mut().entry(at).or_insert(x);
-        }
-    });
-    // SAFETY: the block takes what Core Text gives it, is called before this returns, and an index beyond the line is allowed.
-    unsafe {
-        let block: &Caret = &each;
-        line.enumerate_caret_offsets(&*ptr::from_ref(block).cast());
-        let known = known.borrow();
-        let one = |at: isize| line.offset_for_string_index(at, ptr::null_mut());
-        units.iter().map(|at| known.get(at).copied().unwrap_or_else(|| one(*at))).chain([one(end)]).collect()
+/// The colour of letters.
+fn ink(st: Style, hard: bool) -> Rgb {
+    match st {
+        Style { mark: true, .. } => DIM,
+        Style { ink: Some(c), .. } => c,
+        Style { link: true, .. } => lead()[1],
+        Style { code: true, dim: false, .. } if !hard => (217, 184, 255),
+        Style { dim: true, .. } => DIM,
+        Style { bold: true, .. } => (255, 255, 255),
+        _ => INK,
     }
+}
+
+/// Where a line ends that could go on up to `to`.
+fn cut(text: &[Letter], c: usize, to: usize, hard: bool) -> usize {
+    // In the middle of a word that is longer than the line: rather after a mark in it.
+    let word = |i: usize| text.get(i).is_some_and(|x| x.0.is_ascii_alphanumeric());
+    if !hard && word(to - 1) && word(to) && let Some(m) = text[c..to].iter().rposition(|x| "/-_.".contains(x.0)) {
+        return c + m + 1;
+    }
+    // Code goes to the next row at a blank, if there is one not too far back.
+    if hard && to < text.len() && let Some(m) = text[c..to].iter().rposition(|x| x.0 == ' ').filter(|m| *m * 2 > to - c) {
+        return c + m + 1;
+    }
+    to
 }
 
 /// What lies on the page and does not belong to its text.
@@ -759,7 +812,7 @@ pub struct Over {
 
 impl Page {
     pub fn new(width: usize, u: f64) -> Page {
-        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, need: (f64::MAX, 0.0), time: None, whole: false, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), slid: HashMap::new(), read: None, cache: HashMap::new(), anew: 0, times: 0, fonts: HashMap::new(), space: CGColorSpace::new_device_rgb().expect("a space of colours") }
+        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, need: (f64::MAX, 0.0), time: None, whole: false, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), slid: HashMap::new(), read: None, cache: HashMap::new(), anew: 0, times: 0, #[cfg(target_os = "macos")] apple: apple::Kept::default(), #[cfg(feature = "skia")] skia: (cfg!(not(target_os = "macos")) || BY_SKIA.load(std::sync::atomic::Ordering::Relaxed)).then(skia::Fonts::default) }
     }
 
     fn right(&self) -> f64 {
@@ -1339,106 +1392,20 @@ impl Page {
         out.ground.extend(ground);
     }
 
-    fn font(&mut self, size: f64, s: Style) -> CFRetained<CTFont> {
-        let mono = s.code || s.mark;
-        let (bold, italic) = (s.bold && !s.mark, s.italic && !s.mark);
-        let key = ((size * 10.0) as u32, bold, italic, mono);
-        if let Some(f) = self.fonts.get(&key) {
-            return f.clone();
-        }
-        let mut t = CTFontSymbolicTraits::empty();
-        t.set(CTFontSymbolicTraits::TraitBold, bold);
-        t.set(CTFontSymbolicTraits::TraitItalic, italic);
-        // SAFETY: plain calls with valid arguments; a null matrix is none.
-        let f = unsafe {
-            let plain = if mono {
-                CTFont::with_name(&CFString::from_static_str("Menlo"), size * 0.84, ptr::null())
-            } else {
-                CTFont::new_ui_font_for_language(CTFontUIFontType::System, size, None).unwrap_or_else(|| CTFont::with_name(&CFString::from_static_str("Helvetica Neue"), size, ptr::null()))
-            };
-            let all = CTFontSymbolicTraits::TraitBold | CTFontSymbolicTraits::TraitItalic;
-            if bold || italic { plain.copy_with_symbolic_traits(0.0, ptr::null(), t, all).unwrap_or(plain) } else { plain }
-        };
-        self.fonts.insert(key, f.clone());
-        f
-    }
-
     /// Break letters into lines of a width, at any letter if so asked, and say where each letter is.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, clippy::needless_return)]
     fn measure(&mut self, text: &[Letter], size: f64, width: f64, hard: bool, x: f64, y: f64, height: f64) -> Vec<Piece> {
         if text.is_empty() {
             return vec![];
         }
-        let all: String = text.iter().map(|t| t.0).collect();
-        let Some(s) = CFMutableAttributedString::new(None, 0) else { return vec![] };
-        // Core Text counts in units of UTF-16.
-        let mut units: Vec<isize> = vec![];
-        let mut n = 0;
-        for t in text {
-            units.push(n);
-            n += t.0.len_utf16() as isize;
+        #[cfg(feature = "skia")]
+        if self.skia.is_some() {
+            return self.measure_by_skia(text, size, width, hard, x, y, height);
         }
-        units.push(n);
-        // SAFETY: every range is inside the string, and each attribute has the type its name asks for.
-        unsafe {
-            CFMutableAttributedString::replace_string(Some(&s), CFRange { location: 0, length: 0 }, Some(&CFString::from_str(&all)));
-            let mut i = 0;
-            while i < text.len() {
-                let st = text[i].2;
-                let count = text[i..].iter().take_while(|t| t.2 == st).count();
-                let range = CFRange { location: units[i], length: units[i + count] - units[i] };
-                let ink = match st {
-                    Style { mark: true, .. } => DIM,
-                    Style { ink: Some(c), .. } => c,
-                    Style { link: true, .. } => lead()[1],
-                    Style { code: true, dim: false, .. } if !hard => (217, 184, 255),
-                    Style { dim: true, .. } => DIM,
-                    Style { bold: true, .. } => (255, 255, 255),
-                    _ => INK,
-                };
-                let colour = CGColor::new_generic_rgb(ink.0 as f64 / 255.0, ink.1 as f64 / 255.0, ink.2 as f64 / 255.0, 1.0);
-                // A mark is as large as those of the text around it, but not as large as a title.
-                let font = self.font(if st.mark { size.min(SIZE * self.u) } else { size }, st);
-                let set = |k: &CFString, v: &CFType| CFMutableAttributedString::set_attribute(Some(&s), range, Some(k), Some(v));
-                set(kCTFontAttributeName, &font);
-                set(kCTForegroundColorAttributeName, &colour);
-                if st.code && !st.mark && !hard {
-                    let (before, after) = (CFNumber::new_f64(3.5 * self.u), CFNumber::new_f64(3.0 * self.u));
-                    for (at, kern) in [(range.location - 1, &before), (range.location + range.length - 1, &after)] {
-                        if at >= 0 {
-                            CFMutableAttributedString::set_attribute(Some(&s), CFRange { location: at, length: 1 }, Some(kCTKernAttributeName), Some(kern));
-                        }
-                    }
-                }
-                i += count;
-            }
-            let setter = CTTypesetter::with_attributed_string(&s);
-            let (mut c, mut out) = (0, vec![]);
-            while c < text.len() {
-                let at = units[c];
-                let mut len = if hard { setter.suggest_cluster_break(at, width) } else { setter.suggest_line_break(at, width) };
-                len = len.clamp(1, n - at);
-                let mut to = c + units[c..text.len()].iter().take_while(|x| **x < at + len).count();
-                // In the middle of a word that is longer than the line: rather after a mark in it.
-                let word = |i: usize| text.get(i).is_some_and(|x| x.0.is_ascii_alphanumeric());
-                if !hard && word(to - 1) && word(to) && let Some(m) = text[c..to].iter().rposition(|x| "/-_.".contains(x.0)) {
-                    to = c + m + 1;
-                    len = units[to] - at;
-                }
-                // Code goes to the next row at a blank, if there is one not too far back.
-                if hard && to < text.len() && let Some(m) = text[c..to].iter().rposition(|x| x.0 == ' ').filter(|m| *m * 2 > to - c) {
-                    to = c + m + 1;
-                    len = units[to] - at;
-                }
-                let ct = setter.line(CFRange { location: at, length: len });
-                let (mut up, mut down, mut lead) = (0.0, 0.0, 0.0);
-                ct.typographic_bounds(&mut up, &mut down, &mut lead);
-                let xs = carets(&ct, &units[c..to], at + len).into_iter().map(|v| x + v).collect();
-                out.push(Piece { ct, x, base: y + (height + up - down) / 2.0, offs: text[c..to].iter().map(|t| t.1).collect(), xs, rainbow: false });
-                c = to;
-            }
-            out
-        }
+        #[cfg(target_os = "macos")]
+        return self.measure_by_core_text(text, size, width, hard, x, y, height);
+        #[cfg(not(target_os = "macos"))]
+        unreachable!("Skia measures here")
     }
 
     // ---- where things are ----
@@ -1776,87 +1743,61 @@ impl Page {
         let gone = |r: &Rect| past.iter().any(|p| r.y > p.0 - 1.0 && r.y + r.h < p.1 + 1.0);
         let (w, h) = (self.width as usize, high as f64);
         let mut px = vec![0u8; w * high * 4];
-        // SAFETY: the context writes into px, which is that large and lives longer.
-        let ctx = unsafe { CGBitmapContextCreate(px.as_mut_ptr().cast(), w, high, 8, w * 4, Some(&self.space), CGImageAlphaInfo::PremultipliedLast.0) };
-        let Some(ctx) = ctx else { return px };
-        let fill = |r: Rect, k: Rgb, round: f64| {
-            CGContext::set_rgb_fill_color(Some(&ctx), k.0 as f64 / 255.0, k.1 as f64 / 255.0, k.2 as f64 / 255.0, 1.0);
-            self.path(&ctx, r, top, h, round);
-            CGContext::fill_path(Some(&ctx));
-        };
-        let tone = |r: Rect, k: Rgb, round: f64| {
-            let [red, green, blue, a] = glass(k);
-            CGContext::set_rgb_fill_color(Some(&ctx), red, green, blue, a);
-            self.path(&ctx, r, top, h, round);
-            CGContext::fill_path(Some(&ctx));
-        };
+        let Some(mut brush) = self.brush(&mut px, w, high) else { return px };
+        let whole = |k: Rgb, a: f64| [k.0 as f64 / 255.0, k.1 as f64 / 255.0, k.2 as f64 / 255.0, a];
+        let at = |r: Rect| Rect { y: r.y - top, ..r };
         let near: Vec<&Placed> = self.between(top, top + h).iter().filter(|p| p.y - 4.0 < top + h && p.bars_to.max(p.y + p.laid.height) + 4.0 > top).collect();
         for p in &near {
             for x in &p.bars {
-                fill(Rect { x: *x, y: p.y, w: 3.0 * self.u, h: p.bars_to - p.y }, lead()[0], 0.0);
+                brush.fill(at(Rect { x: *x, y: p.y, w: 3.0 * self.u, h: p.bars_to - p.y }), whole(lead()[0], 1.0), 0.0);
             }
             for d in &p.laid.ground {
                 match d {
                     Deco::Fill(r, ..) | Deco::Frame(r, ..) if gone(&Rect { y: r.y + p.y, ..*r }) => {}
-                    Deco::Fill(r, k, round) => tone(Rect { y: r.y + p.y, ..*r }, *k, *round),
-                    Deco::Frame(r, k, round) => {
-                        let [red, green, blue, a] = glass(*k);
-                        CGContext::set_rgb_stroke_color(Some(&ctx), red, green, blue, a);
-                        CGContext::set_line_width(Some(&ctx), self.u / 2.0 + 0.5);
-                        self.path(&ctx, Rect { y: r.y + p.y, ..*r }, top, h, *round);
-                        CGContext::stroke_path(Some(&ctx));
-                    }
+                    Deco::Fill(r, k, round) => brush.fill(at(Rect { y: r.y + p.y, ..*r }), glass(*k), *round),
+                    Deco::Frame(r, k, round) => brush.frame(at(Rect { y: r.y + p.y, ..*r }), glass(*k), self.u / 2.0 + 0.5, *round),
                     _ => {}
                 }
             }
         }
         if let Some(r) = band {
-            fill(*r, lead()[0], 1.5 * self.u);
+            brush.fill(at(*r), whole(lead()[0], 1.0), 1.5 * self.u);
         }
         for (r, on) in notes.iter().filter(|n| !gone(&n.0)) {
-            CGContext::set_alpha(Some(&ctx), if *on { 0.34 } else { 0.18 });
-            fill(Rect { x: r.x - self.u, w: r.w + 2.0 * self.u, ..*r }, lead()[2], 2.0 * self.u);
-            CGContext::set_alpha(Some(&ctx), 1.0);
-            fill(Rect { x: r.x - self.u, y: r.y + r.h - 1.5 * self.u, w: r.w + 2.0 * self.u, h: 1.2 * self.u }, lead()[2], 0.0);
+            brush.fill(at(Rect { x: r.x - self.u, w: r.w + 2.0 * self.u, ..*r }), whole(lead()[2], if *on { 0.34 } else { 0.18 }), 2.0 * self.u);
+            brush.fill(at(Rect { x: r.x - self.u, y: r.y + r.h - 1.5 * self.u, w: r.w + 2.0 * self.u, h: 1.2 * self.u }), whole(lead()[2], 1.0), 0.0);
         }
-        picked.iter().for_each(|r| fill(*r, PICKED, 0.0));
+        picked.iter().for_each(|r| brush.fill(at(*r), whole(PICKED, 1.0), 0.0));
         // What is selected is around a picture and behind a diagram, and hides neither.
         for (p, d) in near.iter().flat_map(|p| p.laid.ground.iter().map(move |d| (p, d))) {
             match d {
-                Deco::Image(i, r) => {
-                    let at = CGRect { origin: CGPoint { x: r.x, y: h - (r.y + p.y - top) - r.h }, size: CGSize { width: r.w, height: r.h } };
-                    CGContext::draw_image(Some(&ctx), at, Some(i));
-                }
-                Deco::Diagram(d) => self.draw_diagram(&ctx, d, top - p.y, h),
+                Deco::Image(i, r) => brush.image(i, at(Rect { y: r.y + p.y, ..*r })),
+                Deco::Diagram(d) => d.draw(&mut *brush, p.y - top),
                 _ => {}
             }
         }
         for r in frames.iter().filter(|r| !gone(r)) {
-            let k = lead()[2];
-            CGContext::set_rgb_stroke_color(Some(&ctx), k.0 as f64 / 255.0, k.1 as f64 / 255.0, k.2 as f64 / 255.0, 1.0);
-            CGContext::set_line_width(Some(&ctx), 1.5 * self.u);
-            self.path(&ctx, Rect { x: r.x - 3.0 * self.u, w: r.w + 6.0 * self.u, ..*r }, top, h, 4.0 * self.u);
-            CGContext::stroke_path(Some(&ctx));
+            brush.frame(at(Rect { x: r.x - 3.0 * self.u, w: r.w + 6.0 * self.u, ..*r }), whole(lead()[2], 1.0), 1.5 * self.u, 4.0 * self.u);
         }
-        found.iter().filter(|r| !gone(r)).for_each(|r| fill(Rect { x: r.x - self.u, y: r.y + 1.5 * self.u, w: r.w + 2.0 * self.u, h: r.h - 3.0 * self.u }, FOUND, 3.0 * self.u));
-        let at = cursor.map(|(r, block)| (Rect { y: r.y + self.u, h: r.h - 2.0 * self.u, ..r }, block));
+        found.iter().filter(|r| !gone(r)).for_each(|r| brush.fill(at(Rect { x: r.x - self.u, y: r.y + 1.5 * self.u, w: r.w + 2.0 * self.u, h: r.h - 3.0 * self.u }), whole(FOUND, 1.0), 3.0 * self.u));
+        let caret = cursor.map(|(r, block)| (Rect { y: r.y + self.u, h: r.h - 2.0 * self.u, ..r }, block));
         // Under the block of the cursor is nothing else, so that it has its full colour.
-        if let Some((r, true)) = at {
-            fill(r, BG, 0.0);
+        if let Some((r, true)) = caret {
+            brush.fill(at(r), whole(BG, 1.0), 0.0);
         }
-        if let Some((r, false)) = at {
-            fill(Rect { x: r.x - self.u, w: 2.0 * self.u, ..r }, lead()[2], 0.0);
+        if let Some((r, false)) = caret {
+            brush.fill(at(Rect { x: r.x - self.u, w: 2.0 * self.u, ..r }), whole(lead()[2], 1.0), 0.0);
         }
         for p in &near {
             for q in p.laid.rows.iter().flat_map(|r| &r.pieces).chain(&p.laid.bullet).chain(&p.laid.words).chain(p.laid.said.iter().map(|q| &q.1)) {
                 if !past.iter().any(|a| (a.0..a.1).contains(&(p.y + q.base))) {
-                    self.draw(&ctx, q, p.y - top, h);
+                    brush.words(q, p.y - top);
                 }
             }
         }
-        drop(ctx);
+        drop(brush);
         // The letter under the cursor is dark on it, whatever its own colour is.
-        if let Some((r, true)) = at {
+        if let Some((r, true)) = caret {
             let clip = |v: f64, most: usize| (v.round().max(0.0) as usize).min(most);
             for y in clip(r.y - top, high)..clip(r.y + r.h - top, high) {
                 for p in px[(y * w + clip(r.x, w)) * 4..(y * w + clip(r.x + r.w, w)) * 4].chunks_exact_mut(4) {
@@ -1870,52 +1811,20 @@ impl Page {
         px
     }
 
-    fn draw(&self, ctx: &CGContext, q: &Piece, down: f64, h: f64) {
-        let c = Some(ctx);
-        let place = || CGContext::set_text_position(c, q.x, h - (q.base + down));
-        if !q.rainbow {
-            place();
-            // SAFETY: a line and a context, both alive.
-            return unsafe { q.ct.draw(ctx) };
+    #[allow(clippy::needless_return)]
+    fn brush<'a>(&'a self, px: &'a mut [u8], w: usize, high: usize) -> Option<Box<dyn Brush + 'a>> {
+        #[cfg(feature = "skia")]
+        if self.skia.is_some() {
+            return Some(Box::new(skia::Skia::new(px, w, high)?));
         }
-        let k: Vec<f64> = lead().iter().flat_map(|c| [c.0 as f64 / 255.0, c.1 as f64 / 255.0, c.2 as f64 / 255.0, 1.0]).collect();
-        let at = [0.0, 0.4, 0.8];
-        // SAFETY: three colours of four numbers, and three places.
-        let g = unsafe { CGGradient::with_color_components(Some(&self.space), k.as_ptr(), at.as_ptr(), 3) };
-        let all = CGGradientDrawingOptions::DrawsBeforeStartLocation | CGGradientDrawingOptions::DrawsAfterEndLocation;
-        let end = q.xs.last().copied().unwrap_or(q.x);
-        // Each font of the line by itself: a second clip leaves only what lies in the first one too, which is nothing.
-        // SAFETY: a line has runs, and the font of a run is a CTFont that lives as long as the run.
-        let runs = unsafe { CFRetained::cast_unchecked::<CFArray<CTRun>>(q.ct.glyph_runs()) };
-        for run in runs.iter() {
-            let whole = CFRange { location: 0, length: 0 };
-            let font = unsafe { run.attributes().value(ptr::from_ref(kCTFontAttributeName).cast()).cast::<CTFont>().as_ref() };
-            CGContext::save_g_state(c);
-            place();
-            // An emoji is a picture, which makes no clip and has colours of its own.
-            if font.is_some_and(|f| unsafe { f.symbolic_traits() }.contains(CTFontSymbolicTraits::TraitColorGlyphs)) {
-                unsafe { run.draw(ctx, whole) };
-            } else {
-                CGContext::set_text_drawing_mode(c, CGTextDrawingMode::Clip);
-                unsafe { run.draw(ctx, whole) };
-                CGContext::draw_linear_gradient(c, g.as_deref(), CGPoint { x: q.x, y: 0.0 }, CGPoint { x: end, y: 0.0 }, all);
-            }
-            CGContext::restore_g_state(c);
-        }
-    }
-
-    /// Core Graphics counts from the bottom.
-    fn path(&self, ctx: &CGContext, r: Rect, top: f64, h: f64, round: f64) {
-        let r = CGRect { origin: CGPoint { x: r.x, y: h - (r.y - top) - r.h }, size: CGSize { width: r.w, height: r.h } };
-        let round = round.min(r.size.width / 2.0).min(r.size.height / 2.0).max(0.0);
-        // SAFETY: no transform.
-        let p = unsafe { CGPath::with_rounded_rect(r, round, round, ptr::null()) };
-        CGContext::begin_path(Some(ctx));
-        CGContext::add_path(Some(ctx), Some(&p));
+        #[cfg(target_os = "macos")]
+        return self.brush_of_core_graphics(px, w, high);
+        #[cfg(not(target_os = "macos"))]
+        unreachable!("Skia draws here")
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
 
@@ -1927,9 +1836,11 @@ mod tests {
                 let st = Style::default();
                 let all: Vec<Letter> = text.char_indices().map(|(i, c)| (c, i, st)).collect();
                 for q in p.measure(&all, size, 3000.0, false, 0.0, 0.0, 40.0) {
+                    #[allow(irrefutable_let_patterns)]
+                    let Line::Apple(ct) = &q.line else { panic!("measured by another") };
                     let mut at = 0;
                     let units: Vec<isize> = text.chars().map(|c| { at += c.len_utf16() as isize; at - c.len_utf16() as isize }).collect();
-                    let one: Vec<f64> = units.iter().chain([&at]).map(|u| unsafe { q.ct.offset_for_string_index(*u, ptr::null_mut()) }).collect();
+                    let one: Vec<f64> = units.iter().chain([&at]).map(|u| unsafe { ct.offset_for_string_index(*u, std::ptr::null_mut()) }).collect();
                     assert!(q.xs.iter().zip(&one).all(|(a, b)| (a - b).abs() < 0.01) && q.xs.len() == one.len(), "{text:?}: {:?} and {one:?}", q.xs);
                 }
             }

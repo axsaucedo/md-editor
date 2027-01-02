@@ -12,9 +12,11 @@ pub mod print;
 pub mod screen;
 pub mod term;
 
-use objc2_core_foundation::*;
-use objc2_core_graphics::*;
+pub use page::png;
 use std::path::PathBuf;
+
+#[cfg(all(not(target_os = "macos"), not(feature = "skia")))]
+compile_error!("only the Mac can draw the page by itself: build with --features skia");
 
 pub use app::With;
 pub use term::Size;
@@ -25,6 +27,10 @@ pub struct Reader(app::App, std::cell::OnceCell<page::Over>);
 impl Reader {
     /// The size is that of the whole reader, with the row at the bottom.
     pub fn open(file: PathBuf, notes: Option<PathBuf>, line: usize, size: Size, with: With) -> Result<Reader, String> {
+        #[cfg(not(target_os = "macos"))]
+        if let Some(why) = page::no_fonts() {
+            return Err(why);
+        }
         let (disk, text) = disk::Disk::open(file)?;
         let mut a = app::App::new(disk, text, size, notes);
         a.open_to(true, true);
@@ -150,19 +156,6 @@ impl Reader {
     /// The last cells of the row, if it is not as long as the page is wide, belong on the colour that it ends with.
     pub fn foot(&self) -> (&str, Option<usize>) {
         (&self.0.foot.0, self.0.foot.1)
-    }
-}
-
-pub fn png(mut px: Vec<u8>, w: usize, h: usize) -> Option<Vec<u8>> {
-    let space = CGColorSpace::new_device_rgb()?;
-    let data = CFMutableData::new(None, 0)?;
-    // SAFETY: the context reads px, which is that large and lives longer, and the rest are plain calls.
-    unsafe {
-        let ctx = CGBitmapContextCreate(px.as_mut_ptr().cast(), w, h, 8, w * 4, Some(&space), CGImageAlphaInfo::PremultipliedLast.0)?;
-        let image = CGBitmapContextCreateImage(Some(&ctx))?;
-        let to = objc2_image_io::CGImageDestination::with_data(&data, &CFString::from_static_str("public.png"), 1, None)?;
-        to.add_image(&image, None);
-        to.finalize().then(|| data.to_vec())
     }
 }
 

@@ -2,7 +2,7 @@
 // The diagrams come from micro-mermaid, our own engine, which gives shapes and words with their places. How
 // they look is said here.
 use super::*;
-use micro_mermaid::{Drawing, Face, Look, Point, Role, Shape, Step, Stroke};
+use micro_mermaid::{Drawing, Face, Look, Role, Shape, Stroke};
 use std::cell::RefCell;
 use std::path::PathBuf;
 
@@ -70,7 +70,7 @@ impl Page {
                 out.ground.clear();
                 return false;
             };
-            let (w, h) = (CGImage::width(Some(&image)) as f64, CGImage::height(Some(&image)) as f64);
+            let (w, h) = image.size();
             let k = ((right - l.x) / w).min(self.u);
             out.ground.push(Deco::Image(image, Rect { x: l.x, y, w: w * k, h: h * k }));
             y += h * k + 8.0 * self.u;
@@ -80,16 +80,26 @@ impl Page {
     }
 
     /// A picture from its file, read once as long as that does not change.
-    fn load(&mut self, f: PathBuf) -> Option<CFRetained<CGImage>> {
+    fn load(&mut self, f: PathBuf) -> Option<Picture> {
         let key = (f.clone(), f.metadata().ok()?.modified().ok()?);
         if let Some(i) = self.images.get(&key) {
             return Some(i.clone());
         }
         let data = std::fs::read(f).ok()?;
-        // SAFETY: the data is copied, and there are no options.
-        let image = unsafe { objc2_image_io::CGImageSource::with_data(&CFData::from_bytes(&data), None)?.image_at_index(0, None) }?;
-        self.images.insert(key, image.clone());
-        Some(image)
+        #[cfg(feature = "skia")]
+        if self.skia.is_some() {
+            let image = Picture::Skia(skia::picture(&data)?);
+            self.images.insert(key, image.clone());
+            return Some(image);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let image = Picture::Apple(apple::picture(&data)?);
+            self.images.insert(key, image.clone());
+            Some(image)
+        }
+        #[cfg(not(target_os = "macos"))]
+        None
     }
 
     /// Under the source that one types in, what it draws.
@@ -220,62 +230,35 @@ impl Page {
     pub fn drawn(&self, at: usize) -> bool {
         self.placed.iter().rfind(|p| p.from <= at).is_some_and(|p| p.laid.drawn)
     }
+}
 
-    /// Draw it into a strip that begins at `top` of the page and is `h` high.
-    pub(super) fn draw_diagram(&self, ctx: &CGContext, d: &Diagram, top: f64, h: f64) {
-        let c = Some(ctx);
-        CGContext::save_g_state(c);
-        // The engine counts from the top.
-        CGContext::translate_ctm(c, d.x + d.scale, h - (d.y - top) - d.scale);
-        CGContext::scale_ctm(c, d.scale, -d.scale);
+/// How a shape looks: what fills it, its line, how wide that is, and whether it is dashed.
+#[derive(Clone, Copy)]
+pub(super) struct Pen {
+    pub fill: Option<[f64; 4]>,
+    pub line: [f64; 4],
+    pub wide: f64,
+    pub dashed: bool,
+}
+
+impl Diagram {
+    /// Draw it on the strip, so far down.
+    pub(super) fn draw(&self, brush: &mut dyn Brush, down: f64) {
         let mut look = Look::default();
-        for shape in &d.shapes {
+        for shape in &self.shapes {
             let (role, stroke) = match shape {
                 Shape::Text { .. } => continue,
                 Shape::Look(l) => {
                     look = *l;
                     continue;
                 }
-                Shape::Rect { at, size, radius, role, stroke } => {
-                    let r = CGRect { origin: CGPoint { x: at.0, y: at.1 }, size: CGSize { width: size.0, height: size.1 } };
-                    let round = radius.min(size.0 / 2.0).min(size.1 / 2.0).max(0.0);
-                    CGContext::begin_path(c);
-                    // SAFETY: no transform.
-                    let path = unsafe { CGPath::with_rounded_rect(r, round, round, ptr::null()) };
-                    CGContext::add_path(c, Some(&path));
-                    (*role, *stroke)
-                }
-                Shape::Polygon { points, role } => {
-                    let go = |p: &Point| CGContext::add_line_to_point(c, p.0, p.1);
-                    CGContext::move_to_point(c, points[0].0, points[0].1);
-                    points[1..].iter().for_each(go);
-                    CGContext::close_path(c);
-                    (*role, Stroke::Solid)
-                }
-                Shape::Path { from, steps, role, stroke } => {
-                    CGContext::move_to_point(c, from.0, from.1);
-                    for step in steps {
-                        match *step {
-                            Step::Line(p) => CGContext::add_line_to_point(c, p.0, p.1),
-                            Step::Curve(a, b, e) => CGContext::add_curve_to_point(c, a.0, a.1, b.0, b.1, e.0, e.1),
-                        }
-                    }
-                    (*role, *stroke)
-                }
+                Shape::Rect { role, stroke, .. } | Shape::Path { role, stroke, .. } => (*role, *stroke),
+                Shape::Polygon { role, .. } => (*role, Stroke::Solid),
             };
             let (fill, line, _) = colours(role, look);
             let fill = fill.filter(|_| !matches!(shape, Shape::Path { .. })).map(glass);
-            if let Some([r, g, b, a]) = fill {
-                CGContext::set_rgb_fill_color(c, r, g, b, a);
-            }
-            let [r, g, b, a] = glass(line);
-            CGContext::set_rgb_stroke_color(c, r, g, b, a);
-            CGContext::set_line_width(c, if stroke == Stroke::Thick { 2.5 } else if look.wide { 2.0 } else if role == Role::Edge { 1.25 } else { 1.0 });
-            let dash = [4.0, 3.0];
-            // SAFETY: two numbers, or none.
-            unsafe { CGContext::set_line_dash(c, 0.0, dash.as_ptr(), if stroke == Stroke::Dashed { 2 } else { 0 }) };
-            CGContext::draw_path(c, if fill.is_some() { CGPathDrawingMode::FillStroke } else { CGPathDrawingMode::Stroke });
+            let wide = if stroke == Stroke::Thick { 2.5 } else if look.wide { 2.0 } else if role == Role::Edge { 1.25 } else { 1.0 };
+            brush.shape(shape, (self.x + self.scale, self.y + down + self.scale), self.scale, Pen { fill, line: glass(line), wide, dashed: stroke == Stroke::Dashed });
         }
-        CGContext::restore_g_state(c);
     }
 }
