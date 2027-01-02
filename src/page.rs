@@ -14,10 +14,10 @@ use std::ptr;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-#[path = "picture.rs"]
-mod picture;
 #[path = "front.rs"]
 mod front;
+#[path = "picture.rs"]
+mod picture;
 
 pub type Rgb = (u8, u8, u8);
 /// The three colours that lead, which ph names by its theme.
