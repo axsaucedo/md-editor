@@ -318,7 +318,10 @@ pub struct Page {
     pub printed: bool,
     /// The picture or diagram whose source shows over it: since one typed in it, until one leaves it.
     open: Option<usize>,
-    images: HashMap<(std::path::PathBuf, std::time::SystemTime), Picture>,
+    images: HashMap<(std::path::PathBuf, std::time::SystemTime), Option<Picture>>,
+    /// How long slow SVGs may still hold up this page.
+    #[cfg(target_os = "macos")]
+    patience: std::time::Duration,
     /// The wide tables and diagrams that were moved, and how far.
     slid: HashMap<usize, f64>,
     /// The text as it was read last, whether its front matter was hidden, and which hidden part was open.
@@ -829,7 +832,7 @@ pub struct Over {
 
 impl Page {
     pub fn new(width: usize, u: f64) -> Page {
-        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, need: (f64::MAX, 0.0), time: None, whole: false, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), slid: HashMap::new(), read: None, cache: HashMap::new(), anew: 0, times: 0, #[cfg(target_os = "macos")] apple: apple::Kept::default(), #[cfg(feature = "skia")] skia: (cfg!(not(target_os = "macos")) || BY_SKIA.load(std::sync::atomic::Ordering::Relaxed)).then(skia::Fonts::default) }
+        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, need: (f64::MAX, 0.0), time: None, whole: false, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), #[cfg(target_os = "macos")] patience: std::time::Duration::from_secs(3), slid: HashMap::new(), read: None, cache: HashMap::new(), anew: 0, times: 0, #[cfg(target_os = "macos")] apple: apple::Kept::default(), #[cfg(feature = "skia")] skia: (cfg!(not(target_os = "macos")) || BY_SKIA.load(std::sync::atomic::Ordering::Relaxed)).then(skia::Fonts::default) }
     }
 
     fn right(&self) -> f64 {

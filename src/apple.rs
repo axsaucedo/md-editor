@@ -41,10 +41,18 @@ pub struct Moves {
     /// When each of its pictures ends, in seconds from the first.
     ends: Vec<f64>,
     began: Instant,
-    now: RefCell<(usize, Image)>,
+    shows: RefCell<Shows>,
 }
 
-/// A GIF with more than 1 picture.
+/// The picture of a GIF that shows now, since when, and how long it took to get it.
+struct Shows {
+    i: usize,
+    image: Image,
+    since: Instant,
+    cost: f64,
+}
+
+/// A GIF with more than 1 picture, if it isn't so large that each of them would take long.
 pub fn moves(data: &[u8]) -> Option<Moves> {
     // SAFETY: the data is copied, there are no options, and the keys name a dictionary and a number in it.
     unsafe {
@@ -59,27 +67,75 @@ pub fn moves(data: &[u8]) -> Option<Moves> {
             end += long.unwrap_or(0.1).max(0.05);
             ends.push(end);
         }
-        let first = source.image_at_index(0, None)?;
-        Some(Moves { source, ends, began: Instant::now(), now: RefCell::new((0, first)) })
+        let image = source.image_at_index(0, None).filter(|i| size(i).0 * size(i).1 <= 16e6)?;
+        let now = Instant::now();
+        Some(Moves { source, ends, began: now, shows: RefCell::new(Shows { i: 0, image, since: now, cost: 0.0 }) })
     }
 }
 
 impl Moves {
-    /// Which of its pictures shows now, and for how many seconds more.
+    /// Which of its pictures shows now, and for how many seconds more. A large one leaves some out, so that the keys stay quick.
     pub fn now(&self) -> (usize, f64) {
         let at = self.began.elapsed().as_secs_f64() % self.ends[self.ends.len() - 1];
         let i = self.ends.partition_point(|e| *e <= at).min(self.ends.len() - 1);
-        (i, self.ends[i] - at)
+        let s = self.shows.borrow();
+        let rest = 10.0 * s.cost - s.since.elapsed().as_secs_f64();
+        if i != s.i && rest > 0.0 { (s.i, rest) } else { (i, self.ends[i] - at) }
     }
 
     pub fn image(&self) -> Image {
-        let (i, mut now) = (self.now().0, self.now.borrow_mut());
-        if now.0 != i {
-            // SAFETY: one of its pictures, and there are no options.
-            *now = (i, unsafe { self.source.image_at_index(i, None) }.unwrap_or_else(|| now.1.clone()));
+        let (i, mut s) = (self.now().0, self.shows.borrow_mut());
+        if s.i != i {
+            let from = Instant::now();
+            // SAFETY: one of its pictures, and there are no options. Its pixels are read only when it is drawn, so it is drawn once here.
+            if let Some(image) = unsafe { self.source.image_at_index(i, None) } {
+                s.image = drawn(&image).unwrap_or(image);
+            }
+            (s.i, s.cost, s.since) = (i, from.elapsed().as_secs_f64(), Instant::now());
         }
-        now.1.clone()
+        s.image.clone()
     }
+}
+
+/// The same picture with its pixels ready.
+fn drawn(i: &Image) -> Option<Image> {
+    let (w, h) = size(i);
+    let space = CGColorSpace::new_device_rgb()?;
+    // SAFETY: the context has its own memory.
+    let ctx = unsafe { CGBitmapContextCreate(ptr::null_mut(), w as usize, h as usize, 8, 0, Some(&space), CGImageAlphaInfo::PremultipliedLast.0) }?;
+    CGContext::draw_image(Some(&ctx), CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: w, height: h } }, Some(i));
+    CGBitmapContextCreateImage(Some(&ctx))
+}
+
+/// Where the first tag of an SVG begins, behind what may stand before it, and where its end is.
+fn root(text: &str) -> Option<(usize, usize)> {
+    let mut at = 0;
+    loop {
+        at += text[at..].find('<')?;
+        let rest = &text[at..];
+        let end = if rest.starts_with("<!--") {
+            "-->"
+        } else if rest.starts_with("<?") {
+            "?>"
+        } else if rest.starts_with("<!") {
+            if rest.find('[').is_some_and(|i| i < rest.find('>').unwrap_or(0)) { "]>" } else { ">" }
+        } else if rest.starts_with("<svg") {
+            break;
+        } else {
+            return None;
+        };
+        at += rest.find(end)? + end.len();
+    }
+    let mut quote = None;
+    let to = text[at..].find(|c| {
+        match quote {
+            Some(q) if q == c => quote = None,
+            None if matches!(c, '"' | '\'') => quote = Some(c),
+            _ => {}
+        }
+        c == '>' && quote.is_none()
+    })?;
+    Some((at, at + to))
 }
 
 /// What an attribute says, which is taken out of the head of an SVG.
@@ -93,14 +149,18 @@ fn take(head: &mut String, name: &str) -> Option<String> {
     Some(says)
 }
 
-/// An SVG as a PNG, drawn by the Mac's own sips so large that it is sharp at that many pixels for each of its dots.
-pub fn svg(data: &[u8], u: f64) -> Option<Vec<u8>> {
+/// An SVG as a PNG, drawn by the Mac's own sips so large that it is sharp at that many pixels for each of its dots. One that
+/// takes longer than most is not worth a page that stands still.
+pub fn svg(data: &[u8], u: f64, most: Duration) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(data).ok()?;
-    let from = text.find("<svg")?;
-    let to = from + text[from..].find('>')?;
-    let mut head = text[from..to].split_whitespace().collect::<Vec<_>>().join(" ");
+    let (from, to) = root(text)?;
+    let mut head = text[from..to].split_whitespace().collect::<Vec<_>>().join(" ").replace(" =", "=").replace("= ", "=");
     let (width, height) = (take(&mut head, "width"), take(&mut head, "height"));
     let view = take(&mut head, "viewBox");
+    // A size in the style would go before the one that it gets here.
+    let style = take(&mut head, "style").unwrap_or_default();
+    let style: Vec<&str> = style.split(';').filter(|s| !s.split_once(':').is_some_and(|(k, _)| matches!(k.trim(), "width" | "height"))).collect();
+    let style = style.join(";").replace('"', "'");
     let number = |v: &String| v.trim_end_matches("px").parse::<f64>().ok().filter(|v| *v > 0.0);
     let sides = || {
         let v: Vec<f64> = view.as_ref()?.split([' ', ',']).filter_map(|n| n.parse().ok()).collect();
@@ -110,7 +170,7 @@ pub fn svg(data: &[u8], u: f64) -> Option<Vec<u8>> {
     let k = u.min(4000.0 / w.max(h));
     let view = view.unwrap_or(format!("0 0 {w} {h}"));
     let end = if head.ends_with('/') { return None } else { &text[to..] };
-    let whole = format!("{}{head} width=\"{}\" height=\"{}\" viewBox=\"{view}\"{end}", &text[..from], w * k, h * k);
+    let whole = format!("{}{head} style=\"{style}\" width=\"{}\" height=\"{}\" viewBox=\"{view}\"{end}", &text[..from], w * k, h * k);
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let at = std::env::temp_dir().join(format!("md-editor-svg-{}-{n}", std::process::id()));
@@ -120,8 +180,7 @@ pub fn svg(data: &[u8], u: f64) -> Option<Vec<u8>> {
     let drawn = std::fs::write(&svg, whole).ok().and_then(|()| {
         let none = std::process::Stdio::null;
         let mut sips = std::process::Command::new("/usr/bin/sips").args(["-s", "format", "png"]).arg(&svg).arg("--out").arg(&png).stdin(none()).stdout(none()).stderr(none()).spawn().ok()?;
-        // One that takes longer is not worth a page that stands still.
-        let until = Instant::now() + Duration::from_secs(2);
+        let until = Instant::now() + most;
         while Instant::now() < until {
             if let Some(end) = sips.try_wait().ok()? {
                 return end.success().then(|| std::fs::read(&png).ok())?;
