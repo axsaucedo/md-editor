@@ -20,7 +20,7 @@ flowchart LR
 | `src/main.rs` | the arguments, and a run without a terminal for the tests |
 | `src/app.rs` | one open page: cursor, view, modes, comments, links, the row at the bottom |
 | `src/page.rs`, `src/code.rs` | Markdown to a laid out page, and colours for code |
-| `src/picture.rs` | pictures and diagrams, and what is wider than the page |
+| `src/picture.rs` | pictures, also GIFs and SVGs on the Mac, diagrams, and what is wider than the page |
 | `src/tables.rs`, `src/lists.rs` | typing in the cells of a drawn table, and what goes on by itself in lists, quotes and code |
 | `src/comments.rs`, `src/field.rs` | comments beside the page, and the field one types them in |
 | `src/disk.rs` | whole saves, words that are not saved, changes by others |
@@ -52,7 +52,7 @@ flowchart LR
 | How one knows that it is closed | it ends, and prints the key and the line if a key of `--ends` closed it | `key()` returns true, and `ended()` has the key and the line |
 | Links and blocks of code | it follows and runs them itself | the same |
 
-`sign()` is a number for what `picture()` would show: as long as it stays the same there is nothing to draw. A picture goes to the terminal in the way the program likes, as with the graphics protocol of kitty.
+`sign()` is a number for what `picture()` would show: as long as it stays the same there is nothing to draw. `moves()` says how long until a GIF in view shows its next picture, and nothing without one: then `sign()` is asked again. A picture goes to the terminal in the way the program likes, as with the graphics protocol of kitty.
 
 ## What proves it
 

@@ -147,6 +147,11 @@ impl Reader {
         (self.0.top + first as i64) as f64 * self.0.size.cell.1 as f64
     }
 
+    /// How long until something that moves, as a GIF, shows its next picture. Then sign() and picture() say what is new.
+    pub fn moves(&self) -> Option<std::time::Duration> {
+        self.0.moves()
+    }
+
     /// Words that go into the clipboard, once. Ask after each key and click.
     pub fn copied(&mut self) -> Option<String> {
         self.0.copies.take()
@@ -176,6 +181,59 @@ mod tests {
                 let r = Reader::open(file.clone(), None, line, size, With::default()).unwrap();
                 assert_eq!((r.0.page.times, r.line() >= line), (1, true), "{front:?} at line {line}");
             }
+        }
+    }
+
+    /// A page with 1 picture of this name, and the colour at a place of it, in its own dots.
+    #[cfg(target_os = "macos")]
+    fn with_picture(name: &str, bytes: &[u8]) -> Reader {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tmp/moves");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(name), bytes).unwrap();
+        let file = dir.join(format!("{name}.md"));
+        std::fs::write(&file, format!("# One\n\n![a picture]({name})\n\n{}", "More.\n\n".repeat(200))).unwrap();
+        let size = Size { cols: 100, rows: 40, cell: (16, 33) };
+        Reader::open(file, None, 1, size, With::default()).unwrap()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn count(px: &[u8], k: [u8; 3]) -> usize {
+        px.chunks(4).filter(|p| p.iter().zip(k).all(|(a, b)| a.abs_diff(b) < 30) && p[3] > 250).count()
+    }
+
+    /// Its second picture changes only a corner, so the rest has to stay from the first.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_gif_plays_while_it_is_on_the_screen() {
+        let mut r = with_picture("a.gif", include_bytes!("../tests/looks/moves.gif"));
+        let (red, blue) = ([255, 0, 0], [0, 0, 255]);
+        let seen = |r: &Reader| (r.sign(0, 20), r.picture(0, 20));
+        let (sign, first) = seen(&r);
+        assert!(r.moves().is_some_and(|t| t.as_millis() <= 300));
+        assert_eq!((count(&first, blue), count(&first, red) > 200), (0, true));
+        std::thread::sleep(r.moves().unwrap() + std::time::Duration::from_millis(30));
+        let (then, second) = seen(&r);
+        assert_ne!(sign, then);
+        let (b, k) = (count(&second, blue), count(&second, red));
+        assert!(b > 40 && k > 2 * b && k < 4 * b, "{b} blue and {k} red");
+        r.go(300);
+        assert_eq!(r.moves(), None, "it is not on the screen any more");
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn an_svg_shows_sharp() {
+        let shape = r##"<rect width="50" height="50" fill="#ff0000"/>"##;
+        for head in ["width=\"100\" height=\"50\"", "data-a=\"1 > 0\" width = \"100\" height= \"50\"", "width=\"100\" height=\"50\" style=\"width:5px;height:3px\"", "viewBox=\"0 0 100 50\"", "width=\"100%\"\n  viewBox='0 0 100 50'"] {
+            let r = with_picture("a.svg", format!("<?xml version=\"1.0\"?>\n<!-- <svg> -->\n<!DOCTYPE svg [<!ENTITY a \"b\">]\n>\n<svg xmlns=\"http://www.w3.org/2000/svg\" {head}>{shape}</svg>").as_bytes());
+            let px = r.picture(0, 20);
+            // A picture can begin between 2 rows of pixels, so its first row is mixed, as with a PNG there.
+            let all = count(&px, [255, 0, 0]);
+            assert!((99 * 100..=100 * 100).contains(&all) && r.moves().is_none(), "{head}: {all}");
+        }
+        // Neither is an SVG with a size, and the text shows in its place.
+        for bad in ["<svg/>", "<svg xmlns=\"http://www.w3.org/2000/svg\">", "no picture", "<svg width=\"10\" height=\"10\"><rect"] {
+            assert_eq!(count(&with_picture("bad.svg", bad.as_bytes()).picture(0, 20), [255, 0, 0]), 0);
         }
     }
 }

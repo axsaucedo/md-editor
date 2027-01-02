@@ -174,19 +174,40 @@ enum Line {
 enum Picture {
     #[cfg(target_os = "macos")]
     Apple(apple::Image),
+    #[cfg(target_os = "macos")]
+    Moves(Rc<apple::Moves>),
     #[cfg(feature = "skia")]
     Skia(skia_safe::Image),
 }
 
 impl Picture {
+    /// Which of its pictures shows now, and for how many seconds more, if it moves.
+    fn now(&self) -> Option<(usize, f64)> {
+        #[cfg(target_os = "macos")]
+        if let Picture::Moves(m) = self {
+            return Some(m.now());
+        }
+        None
+    }
+
     fn size(&self) -> (f64, f64) {
         match self {
             #[cfg(target_os = "macos")]
             Picture::Apple(i) => apple::size(i),
+            #[cfg(target_os = "macos")]
+            Picture::Moves(m) => apple::size(&m.image()),
             #[cfg(feature = "skia")]
             Picture::Skia(i) => (i.width() as f64, i.height() as f64),
         }
     }
+}
+
+/// What moves in this part of the page: which of its pictures shows now, and for how many seconds more.
+fn moving(p: &Placed, top: f64, high: f64) -> impl Iterator<Item = (usize, f64)> + '_ {
+    p.laid.ground.iter().filter_map(move |d| match d {
+        Deco::Image(i, r) if p.y + r.y < top + high && p.y + r.y + r.h > top => i.now(),
+        _ => None,
+    })
 }
 
 /// What the page is drawn with. Places count from the top of the strip, and a colour is red, green, blue and alpha.
@@ -301,7 +322,10 @@ pub struct Page {
     pub printed: bool,
     /// The picture or diagram whose source shows over it: since one typed in it, until one leaves it.
     open: Option<usize>,
-    images: HashMap<(std::path::PathBuf, std::time::SystemTime), Picture>,
+    images: HashMap<(std::path::PathBuf, std::time::SystemTime), Option<Picture>>,
+    /// How long slow SVGs may still hold up this page.
+    #[cfg(target_os = "macos")]
+    patience: std::time::Duration,
     /// The wide tables and diagrams that were moved, and how far.
     slid: HashMap<usize, f64>,
     /// The text as it was read last, whether its front matter was a table, and which hidden part was open.
@@ -812,7 +836,7 @@ pub struct Over {
 
 impl Page {
     pub fn new(width: usize, u: f64) -> Page {
-        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, need: (f64::MAX, 0.0), time: None, whole: false, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), slid: HashMap::new(), read: None, cache: HashMap::new(), anew: 0, times: 0, #[cfg(target_os = "macos")] apple: apple::Kept::default(), #[cfg(feature = "skia")] skia: (cfg!(not(target_os = "macos")) || BY_SKIA.load(std::sync::atomic::Ordering::Relaxed)).then(skia::Fonts::default) }
+        Page { width: width as f64, left: if width as f64 > 480.0 * u { LEFT } else { 32.0 } * u, u, placed: vec![], height: 0.0, need: (f64::MAX, 0.0), time: None, whole: false, links: vec![], code: None, starts: (0, vec![]), dir: ".".into(), allowed: vec![], printed: false, open: None, images: HashMap::new(), #[cfg(target_os = "macos")] patience: std::time::Duration::from_secs(3), slid: HashMap::new(), read: None, cache: HashMap::new(), anew: 0, times: 0, #[cfg(target_os = "macos")] apple: apple::Kept::default(), #[cfg(feature = "skia")] skia: (cfg!(not(target_os = "macos")) || BY_SKIA.load(std::sync::atomic::Ordering::Relaxed)).then(skia::Fonts::default) }
     }
 
     fn right(&self) -> f64 {
@@ -1726,6 +1750,7 @@ impl Page {
         band.filter(|r| r.y < top + high && r.y + r.h > top).map(|r| [r.y - top, r.h].map(f64::to_bits)).hash(&mut h);
         for p in self.between(top, top + high).iter().filter(|p| p.y - 4.0 < top + high && p.bars_to.max(p.y + p.laid.height) + 4.0 > top) {
             (p.key, (p.y - top).to_bits(), p.bars_to.to_bits()).hash(&mut h);
+            moving(p, top, high).for_each(|m| m.0.hash(&mut h));
         }
         found.iter().filter(|r| r.y < top + high && r.y + r.h > top).for_each(|r| [r.x, r.y - top, r.w].map(f64::to_bits).hash(&mut h));
         notes.iter().filter(|(r, _)| r.y < top + high && r.y + r.h > top).for_each(|(r, on)| ([r.x, r.y - top, r.w].map(f64::to_bits), on).hash(&mut h));
@@ -1735,6 +1760,11 @@ impl Page {
         }
         cursor.filter(|c| c.0.y < top + high && c.0.y + c.0.h > top).map(|c| c.1).hash(&mut h);
         h.finish()
+    }
+
+    /// In how many seconds something in this part of the page moves on, if anything does.
+    pub fn moves(&self, top: f64, high: f64) -> Option<f64> {
+        self.between(top, top + high).iter().flat_map(|p| moving(p, top, high)).map(|m| m.1).reduce(f64::min)
     }
 
     /// The page from top on, so high, as red, green, blue and alpha.

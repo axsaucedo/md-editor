@@ -4,7 +4,9 @@
 use super::*;
 use micro_mermaid::{Drawing, Face, Look, Role, Shape, Stroke};
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::time::{Duration, Instant};
 
 /// The size of the words in a diagram at its full size.
 const LETTERS: f64 = 14.0;
@@ -48,7 +50,7 @@ impl Page {
     /// The file of a picture that a page may have: a plain one of a known kind, and not too large.
     fn image(&self, leads: &str) -> Option<PathBuf> {
         let f = self.dir.join(leads.replace("%20", " ")).canonicalize().ok()?;
-        let known = f.extension().is_some_and(|e| ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"].iter().any(|k| e.eq_ignore_ascii_case(k)));
+        let known = f.extension().is_some_and(|e| ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp", #[cfg(target_os = "macos")] "svg"].iter().any(|k| e.eq_ignore_ascii_case(k)));
         (known && f.metadata().is_ok_and(|m| m.is_file() && m.len() <= MOST)).then_some(f)
     }
 
@@ -71,7 +73,8 @@ impl Page {
                 return false;
             };
             let (w, h) = image.size();
-            let k = ((right - l.x) / w).min(self.u);
+            // An SVG is drawn as large as it shows.
+            let k = ((right - l.x) / w).min(if leads.to_ascii_lowercase().ends_with(".svg") { 1.0 } else { self.u });
             out.ground.push(Deco::Image(image, Rect { x: l.x, y, w: w * k, h: h * k }));
             y += h * k + 8.0 * self.u;
         }
@@ -79,25 +82,37 @@ impl Page {
         true
     }
 
-    /// A picture from its file, read once as long as that does not change.
+    /// A picture from its file, read once as long as that does not change, also if it can't be shown.
     fn load(&mut self, f: PathBuf) -> Option<Picture> {
         let key = (f.clone(), f.metadata().ok()?.modified().ok()?);
         if let Some(i) = self.images.get(&key) {
-            return Some(i.clone());
+            return i.clone();
         }
-        let data = std::fs::read(f).ok()?;
+        let image = self.fetch(&f);
+        self.images.insert(key, image.clone());
+        image
+    }
+
+    fn fetch(&mut self, f: &Path) -> Option<Picture> {
+        #[allow(unused_mut)]
+        let mut data = std::fs::read(f).ok()?;
+        #[cfg(target_os = "macos")]
+        if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) {
+            // Most take a small part of a second. What is slower than that has 3 seconds on the whole page.
+            let (usual, from) = (Duration::from_millis(200), Instant::now());
+            let png = apple::svg(&data, self.u, usual + self.patience.min(Duration::from_secs(2)));
+            self.patience = self.patience.saturating_sub(from.elapsed().saturating_sub(usual));
+            data = png?;
+        }
         #[cfg(feature = "skia")]
         if self.skia.is_some() {
-            let image = Picture::Skia(skia::picture(&data)?);
-            self.images.insert(key, image.clone());
-            return Some(image);
+            return Some(Picture::Skia(skia::picture(&data)?));
         }
         #[cfg(target_os = "macos")]
-        {
-            let image = Picture::Apple(apple::picture(&data)?);
-            self.images.insert(key, image.clone());
-            Some(image)
-        }
+        return Some(match apple::moves(&data) {
+            Some(m) => Picture::Moves(Rc::new(m)),
+            None => Picture::Apple(apple::picture(&data)?),
+        });
         #[cfg(not(target_os = "macos"))]
         None
     }

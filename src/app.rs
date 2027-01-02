@@ -921,6 +921,12 @@ impl App {
         news
     }
 
+    /// How long until something on the screen that moves shows its next picture.
+    pub fn moves(&self) -> Option<Duration> {
+        let cell = self.size.cell.1 as f64;
+        self.page.moves(self.top as f64 * cell, self.shown() as f64 * cell).map(Duration::from_secs_f64)
+    }
+
     /// With nothing to do: look whether somebody else has written the page or its comments. Says if so.
     pub fn idle(&mut self) -> bool {
         self.rest(Some(20));
