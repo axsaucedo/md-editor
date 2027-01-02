@@ -383,8 +383,12 @@ impl App {
         let (least, most) = if calm { (a + 1 - room, (self.page.span(row).1 / high) as i64 - 1) } else { (b + 1 + self.edge() - room, a - self.edge()) };
         // With the first row of words comes the table of the front matter over it. Where both have no room one reads from the
         // top of the table and the view goes down over it, while the cursor is on the first letter. Else the words are seen.
-        let first = page::front(&text).is_some_and(|end| text.get(end..self.cursor()).is_some_and(|t| t[..t.rfind('\n').unwrap_or(0)].trim().is_empty()));
-        let first = first && self.page.leads(row, self.cursor()).is_some_and(|start| start || calm || b < room || !(self.locked || self.fixed));
+        let first = page::front(&text).is_some_and(|end| match text.get(end..self.cursor()) {
+            // A view that was moved goes on over the table once nothing with words stands before the cursor, as behind a comment of HTML.
+            Some(_) if calm => self.beside(&text, from.wrapping_sub(1), false).is_none(),
+            Some(t) => t[..t.rfind('\n').unwrap_or(0)].trim().is_empty() && self.page.leads(row, self.cursor()).is_some_and(|start| start || b < room || !(self.locked || self.fixed)),
+            None => false,
+        });
         let (least, most) = match (first, calm) {
             (true, true) => (0, most),
             (true, false) if self.locked || self.fixed => (0, 0),

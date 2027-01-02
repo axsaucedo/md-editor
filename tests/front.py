@@ -77,6 +77,12 @@ for name, how, before in (("to edit", (), "G"), ("to read", ("-M",), "G"), ("beh
     check(f"{name}: and down again", all(b - a == 1 for a, b in zip(down, down[1:])), down)
 for keys in ("jj" + "30<C-y>" * 4, "j" * 8 + "30<C-y>" * 5, "jjv" + "30<C-y>" * 4, "G" + "50<C-y>" * 6):
     check(f"{keys}: up to the top in large steps", tops(keys, "--size", "60x20")[-1] == 0, tops(keys, "--size", "60x20"))
+for name, first in (("a comment", "<!-- a note -->"), ("one of 2 lines", "\n\n<!-- a\nnote -->"), ("code", "```sh\nls\npwd\n```"), ("a rule", "***"), ("a picture", "![](gone.png)"), ("a table", "| a |\n|---|\n| b |")):
+    page.write_text("---\n" + "".join(f"key{i}: {i}\n" for i in range(60)) + "---\n" + first + "\n\n" + "Words.\n\n" * 60)
+    for how in ((), ("-M",), ("-R",)):
+        for keys in ("jj" + "<C-y>" * 130, "G" + "30<C-y>" * 10):
+            check(f"{name} under it {how} {keys[:9]}: up to the top", tops(keys, *how, "--size", "60x20")[-1] == 0, tops(keys, *how, "--size", "60x20"))
+page.write_text("---\n" + "".join(f"key{i}: {i}\n" for i in range(60)) + "---\n# Heading here\n\n" + "Words.\n\n" * 60)
 check("what is typed is seen", tops("G" + "<C-y>" * 260 + "ix<Esc>", "--size", "60x20")[-1] > 50)
 
 # Somewhere else in the first words the cursor is seen, and the view doesn't go back to the top.
