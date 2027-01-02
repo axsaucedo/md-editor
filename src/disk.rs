@@ -33,13 +33,24 @@ fn known(raw: Option<&str>) -> String {
     })
 }
 
+fn gif(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"))
+}
+
 impl Disk {
     /// The file and its text. A name that is not there yet is a new file, as in Vim.
     pub fn open(path: PathBuf) -> Result<(Disk, String), String> {
         sweep(&path);
+        // A GIF behind a link is in the folder of the file itself, and a page shows pictures from its own folder.
+        let path = Some(&path).filter(|p| gif(p)).and_then(|p| fs::canonicalize(p).ok()).unwrap_or(path);
         let mut d = Disk { path, raw: None, stamp: None, bom: false, crlf: false };
         let text = d.read()?;
         Ok((d, text))
+    }
+
+    /// A GIF is shown as a page that has only that picture, and is never written.
+    pub fn film(&self) -> bool {
+        gif(&self.path)
     }
 
     /// Read it again, and take what it is now as what we know.
@@ -49,6 +60,15 @@ impl Disk {
             return Err(format!("{} is a device and no file", self.path.display()));
         }
         let now = stamp(&self.path);
+        if self.film() {
+            File::open(&self.path).map_err(|e| format!("{}: {e}", self.path.display()))?;
+            self.stamp = now;
+            let name = self.path.file_name().unwrap_or_default().to_string_lossy();
+            if name.contains(['<', '>', '\\', '\n']) || name.contains("%20") {
+                return Err(format!("its name has signs that no page can have for a picture: {}", self.path.display()));
+            }
+            return Ok(format!("![{}](<{name}>)\n", name.replace(['[', ']'], " ")));
+        }
         self.raw = match fs::read_to_string(&self.path) {
             Ok(t) => Some(t),
             Err(e) if e.kind() == ErrorKind::NotFound => None,
@@ -92,6 +112,9 @@ impl Disk {
     }
 
     pub fn save(&mut self, text: &str) -> Result<(), String> {
+        if self.film() {
+            return Err("a GIF is only to read".into());
+        }
         let mut raw = if self.crlf { text.replace('\n', "\r\n") } else { text.into() };
         if self.bom {
             raw.insert(0, '\u{feff}');
