@@ -225,7 +225,7 @@ mod tests {
     fn an_svg_shows_sharp() {
         let shape = r##"<rect width="50" height="50" fill="#ff0000"/>"##;
         for head in ["width=\"100\" height=\"50\"", "data-a=\"1 > 0\" width = \"100\" height= \"50\"", "width=\"100\" height=\"50\" style=\"width:5px;height:3px\"", "viewBox=\"0 0 100 50\"", "width=\"100%\"\n  viewBox='0 0 100 50'"] {
-            let r = with_picture("a.svg", format!("<?xml version=\"1.0\"?>\n<!-- <svg> -->\n<!DOCTYPE svg [<!ENTITY a \"b\">]>\n<svg xmlns=\"http://www.w3.org/2000/svg\" {head}>{shape}</svg>").as_bytes());
+            let r = with_picture("a.svg", format!("<?xml version=\"1.0\"?>\n<!-- <svg> -->\n<!DOCTYPE svg [<!ENTITY a \"b\">]\n>\n<svg xmlns=\"http://www.w3.org/2000/svg\" {head}>{shape}</svg>").as_bytes());
             let px = r.picture(0, 20);
             // A picture can begin between 2 rows of pixels, so its first row is mixed, as with a PNG there.
             let all = count(&px, [255, 0, 0]);

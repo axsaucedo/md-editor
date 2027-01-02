@@ -113,18 +113,19 @@ fn root(text: &str) -> Option<(usize, usize)> {
     loop {
         at += text[at..].find('<')?;
         let rest = &text[at..];
-        let end = if rest.starts_with("<!--") {
-            "-->"
+        // Each part is read once, since a page may come from a stranger.
+        at += if rest.starts_with("<!--") {
+            rest.find("-->")? + 3
         } else if rest.starts_with("<?") {
-            "?>"
+            rest.find("?>")? + 2
         } else if rest.starts_with("<!") {
-            if rest.find('[').is_some_and(|i| i < rest.find('>').unwrap_or(0)) { "]>" } else { ">" }
+            let end = rest.find(['[', '>'])?;
+            if rest[end..].starts_with('>') { end + 1 } else { rest.match_indices(']').find(|(i, _)| rest[i + 1..].trim_start().starts_with('>'))?.0 + 1 }
         } else if rest.starts_with("<svg") {
             break;
         } else {
             return None;
         };
-        at += rest.find(end)? + end.len();
     }
     let mut quote = None;
     let to = text[at..].find(|c| {
