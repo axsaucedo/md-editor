@@ -68,6 +68,13 @@ for lines in (8, 90):
         check(f"{lines} lines {how}: nothing is jumped over", down == [19, 38, 57, 76], down)
     check(f"{lines} lines: in an editor the first words are seen", (tops("<C-d><C-d><C-d>" + "k" * 200, "-R")[-1] == 0) and (tops("jk", )[-1] > 0) == (lines > 40), tops("jk"))
 
+# Somewhere else in the first words the cursor is seen, and the view doesn't go back to the top.
+long = "word " * 900
+for name, front, rest, keys in (("a long paragraph", 1, long, "<C-d><C-d><C-d>w"), ("its end", 1, long, "G$"), ("under a long table", 60, "# Heading here\n\n" + "Words.\n\n" * 80, "<C-d><C-d><C-d><C-d><C-d>w"), ("found there", 60, "# Heading here\n\n" + "Words.\n\n" * 80, "/here<CR>")):
+    page.write_text("---\n" + "".join(f"key{i}: {i}\n" for i in range(front)) + "---\n" + rest)
+    for how in ("-M", "-R"):
+        check(f"{name} {how}: the view stays at the cursor", tops(keys, how)[-1] > 10, tops(keys, how))
+
 # What only looks like it stays on the page.
 for name, text in [("a rule and a sentence", "---\nNote: this stays.\n\nAnd this too.\n\n---\n\nEnd.\n"), ("a rule and a blank line", "---\n\ntitle: x\n\n---\n"), ("no end", "---\ntitle: x\n\nwords\n"), ("not at the top", "words\n\n---\ntitle: x\n---\n"), ("two rules", "---\n---\nwords\n")]:
     page.write_text(text)

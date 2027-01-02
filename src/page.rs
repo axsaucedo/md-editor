@@ -1614,6 +1614,12 @@ impl Page {
         (top(row).unwrap_or(0.0), top(row + 1).unwrap_or(self.height))
     }
 
+    /// If this is the first row of a part of the page: whether nothing that one sees stands in it before this place.
+    pub fn leads(&self, row: usize, at: usize) -> Option<bool> {
+        let (p, r) = self.row(row).filter(|(p, _)| p.above == row)?;
+        Some(r.pieces.iter().flat_map(|q| &q.offs).all(|o| p.from + o >= at))
+    }
+
     pub fn row_count(&self) -> usize {
         self.placed.last().map_or(0, |p| p.above + p.laid.rows.len())
     }

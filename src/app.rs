@@ -379,9 +379,10 @@ impl App {
         let last = (self.page.height / high).ceil() as i64 - room;
         // All of it with some rows around. If the view was moved, or if there is no room for all, a row of it.
         let (least, most) = if calm { (a + 1 - room, (self.page.span(row).1 / high) as i64 - 1) } else { (b + 1 + self.edge() - room, a - self.edge()) };
-        // With the first words comes the table of the front matter over them. Where both have no room one reads from the top
-        // of the table and the view goes down over it, while the cursor is on those words. To edit, the words are seen.
+        // With the first row of words comes the table of the front matter over it. Where both have no room one reads from the
+        // top of the table and the view goes down over it, while the cursor is on the first letter. Else the words are seen.
         let first = page::front(&text).is_some_and(|end| text.get(end..self.cursor()).is_some_and(|t| t[..t.rfind('\n').unwrap_or(0)].trim().is_empty()));
+        let first = first && self.page.leads(row, self.cursor()).is_some_and(|start| start || b < room || !(self.locked || self.fixed));
         let (least, most) = match (first, calm) {
             (true, true) if self.locked || self.fixed => (0, most),
             (true, false) if self.locked || self.fixed => (0, 0),
