@@ -71,11 +71,11 @@ for lines in (8, 90):
 # The view goes up over a table higher than the window and down again, row by row, and what is typed then is seen.
 page.write_text("---\n" + "".join(f"key{i}: {i}\n" for i in range(60)) + "---\n# Heading here\n\n" + "Words.\n\n" * 60)
 for name, how, before in (("to edit", (), "G"), ("to read", ("-M",), "G"), ("behind the first letter", ("-R",), "<C-d>" * 9 + "w")):
-    up = tops(before + "<C-y>" * 260, *how)[len(tops(before, *how)) - 1:]
+    up = tops(before + "<C-y>" * 260, "--size", "60x20", *how)[len(tops(before, "--size", "60x20", *how)) - 1:]
     check(f"{name}: up to the top, row by row", up[-1] == 0 and all(0 <= a - b <= 1 for a, b in zip(up, up[1:])), up)
-    down = tops(before + "<C-y>" * 260 + "<C-e>" * 150, *how)[-150:]
+    down = tops(before + "<C-y>" * 260 + "<C-e>" * 150, "--size", "60x20", *how)[-150:]
     check(f"{name}: and down again", all(b - a == 1 for a, b in zip(down, down[1:])), down)
-check("what is typed is seen", tops("G" + "<C-y>" * 260 + "ix<Esc>")[-1] > 50)
+check("what is typed is seen", tops("G" + "<C-y>" * 260 + "ix<Esc>", "--size", "60x20")[-1] > 50)
 
 # Somewhere else in the first words the cursor is seen, and the view doesn't go back to the top.
 long = "word " * 900
