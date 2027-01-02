@@ -4,7 +4,9 @@ use micro_mermaid::{Point, Shape, Step};
 use objc2_core_foundation::*;
 use objc2_core_graphics::*;
 use objc2_core_text::*;
+use std::cell::RefCell;
 use std::ptr;
+use std::time::{Duration, Instant};
 
 pub type Text = CFRetained<CTLine>;
 pub type Image = CFRetained<CGImage>;
@@ -31,6 +33,107 @@ pub fn size(i: &Image) -> (f64, f64) {
 pub fn picture(data: &[u8]) -> Option<Image> {
     // SAFETY: the data is copied, and there are no options.
     unsafe { objc2_image_io::CGImageSource::with_data(&CFData::from_bytes(data), None)?.image_at_index(0, None) }
+}
+
+/// A GIF that moves. Only the picture that shows now is kept.
+pub struct Moves {
+    source: CFRetained<objc2_image_io::CGImageSource>,
+    /// When each of its pictures ends, in seconds from the first.
+    ends: Vec<f64>,
+    began: Instant,
+    now: RefCell<(usize, Image)>,
+}
+
+/// A GIF with more than 1 picture.
+pub fn moves(data: &[u8]) -> Option<Moves> {
+    // SAFETY: the data is copied, there are no options, and the keys name a dictionary and a number in it.
+    unsafe {
+        let source = objc2_image_io::CGImageSource::with_data(&CFData::from_bytes(data), None).filter(|s| data.starts_with(b"GIF8") && s.count() > 1)?;
+        let (mut end, mut ends) = (0.0, vec![]);
+        for i in 0..source.count() {
+            let long = source.properties_at_index(i, None).and_then(|all| {
+                let gif = all.value(ptr::from_ref(objc2_image_io::kCGImagePropertyGIFDictionary).cast()).cast::<CFDictionary>().as_ref()?;
+                gif.value(ptr::from_ref(objc2_image_io::kCGImagePropertyGIFDelayTime).cast()).cast::<CFNumber>().as_ref()?.as_f64()
+            });
+            // No more than 20 in a second.
+            end += long.unwrap_or(0.1).max(0.05);
+            ends.push(end);
+        }
+        let first = source.image_at_index(0, None)?;
+        Some(Moves { source, ends, began: Instant::now(), now: RefCell::new((0, first)) })
+    }
+}
+
+impl Moves {
+    /// Which of its pictures shows now, and for how many seconds more.
+    pub fn now(&self) -> (usize, f64) {
+        let at = self.began.elapsed().as_secs_f64() % self.ends[self.ends.len() - 1];
+        let i = self.ends.partition_point(|e| *e <= at).min(self.ends.len() - 1);
+        (i, self.ends[i] - at)
+    }
+
+    pub fn image(&self) -> Image {
+        let (i, mut now) = (self.now().0, self.now.borrow_mut());
+        if now.0 != i {
+            // SAFETY: one of its pictures, and there are no options.
+            *now = (i, unsafe { self.source.image_at_index(i, None) }.unwrap_or_else(|| now.1.clone()));
+        }
+        now.1.clone()
+    }
+}
+
+/// What an attribute says, which is taken out of the head of an SVG.
+fn take(head: &mut String, name: &str) -> Option<String> {
+    let from = head.find(&format!(" {name}="))?;
+    let at = from + name.len() + 2;
+    let quote = head[at..].chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let to = at + 1 + head[at + 1..].find(quote)?;
+    let says = head[at + 1..to].to_string();
+    head.replace_range(from..=to, "");
+    Some(says)
+}
+
+/// An SVG as a PNG, drawn by the Mac's own sips so large that it is sharp at that many pixels for each of its dots.
+pub fn svg(data: &[u8], u: f64) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(data).ok()?;
+    let from = text.find("<svg")?;
+    let to = from + text[from..].find('>')?;
+    let mut head = text[from..to].split_whitespace().collect::<Vec<_>>().join(" ");
+    let (width, height) = (take(&mut head, "width"), take(&mut head, "height"));
+    let view = take(&mut head, "viewBox");
+    let number = |v: &String| v.trim_end_matches("px").parse::<f64>().ok().filter(|v| *v > 0.0);
+    let sides = || {
+        let v: Vec<f64> = view.as_ref()?.split([' ', ',']).filter_map(|n| n.parse().ok()).collect();
+        (v.len() == 4 && v[2] > 0.0 && v[3] > 0.0).then(|| (v[2], v[3]))
+    };
+    let (w, h) = width.as_ref().and_then(number).zip(height.as_ref().and_then(number)).or_else(sides)?;
+    let k = u.min(4000.0 / w.max(h));
+    let view = view.unwrap_or(format!("0 0 {w} {h}"));
+    let end = if head.ends_with('/') { return None } else { &text[to..] };
+    let whole = format!("{}{head} width=\"{}\" height=\"{}\" viewBox=\"{view}\"{end}", &text[..from], w * k, h * k);
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let at = std::env::temp_dir().join(format!("md-editor-svg-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&at);
+    std::fs::create_dir(&at).ok()?;
+    let (svg, png) = (at.join("a.svg"), at.join("a.png"));
+    let drawn = std::fs::write(&svg, whole).ok().and_then(|()| {
+        let none = std::process::Stdio::null;
+        let mut sips = std::process::Command::new("/usr/bin/sips").args(["-s", "format", "png"]).arg(&svg).arg("--out").arg(&png).stdin(none()).stdout(none()).stderr(none()).spawn().ok()?;
+        // One that takes longer is not worth a page that stands still.
+        let until = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < until {
+            if let Some(end) = sips.try_wait().ok()? {
+                return end.success().then(|| std::fs::read(&png).ok())?;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let _ = sips.kill();
+        let _ = sips.wait();
+        None
+    });
+    let _ = std::fs::remove_dir_all(&at);
+    drawn
 }
 
 /// A PNG of the pixels of a page.
@@ -206,7 +309,9 @@ impl Brush for Apple<'_> {
     }
 
     fn image(&mut self, i: &Picture, r: Rect) {
-        match i {
+        let now = if let Picture::Moves(m) = i { &Picture::Apple(m.image()) } else { i };
+        match now {
+            Picture::Moves(_) => {}
             Picture::Apple(i) => {
                 let at = CGRect { origin: CGPoint { x: r.x, y: self.h - r.y - r.h }, size: CGSize { width: r.w, height: r.h } };
                 CGContext::draw_image(Some(&self.ctx), at, Some(i));

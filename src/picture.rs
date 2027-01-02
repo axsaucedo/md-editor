@@ -48,7 +48,7 @@ impl Page {
     /// The file of a picture that a page may have: a plain one of a known kind, and not too large.
     fn image(&self, leads: &str) -> Option<PathBuf> {
         let f = self.dir.join(leads.replace("%20", " ")).canonicalize().ok()?;
-        let known = f.extension().is_some_and(|e| ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"].iter().any(|k| e.eq_ignore_ascii_case(k)));
+        let known = f.extension().is_some_and(|e| ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp", #[cfg(target_os = "macos")] "svg"].iter().any(|k| e.eq_ignore_ascii_case(k)));
         (known && f.metadata().is_ok_and(|m| m.is_file() && m.len() <= MOST)).then_some(f)
     }
 
@@ -71,7 +71,8 @@ impl Page {
                 return false;
             };
             let (w, h) = image.size();
-            let k = ((right - l.x) / w).min(self.u);
+            // An SVG is drawn as large as it shows.
+            let k = ((right - l.x) / w).min(if leads.to_ascii_lowercase().ends_with(".svg") { 1.0 } else { self.u });
             out.ground.push(Deco::Image(image, Rect { x: l.x, y, w: w * k, h: h * k }));
             y += h * k + 8.0 * self.u;
         }
@@ -85,7 +86,12 @@ impl Page {
         if let Some(i) = self.images.get(&key) {
             return Some(i.clone());
         }
-        let data = std::fs::read(f).ok()?;
+        #[allow(unused_mut)]
+        let mut data = std::fs::read(&f).ok()?;
+        #[cfg(target_os = "macos")]
+        if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) {
+            data = apple::svg(&data, self.u)?;
+        }
         #[cfg(feature = "skia")]
         if self.skia.is_some() {
             let image = Picture::Skia(skia::picture(&data)?);
@@ -94,7 +100,10 @@ impl Page {
         }
         #[cfg(target_os = "macos")]
         {
-            let image = Picture::Apple(apple::picture(&data)?);
+            let image = match apple::moves(&data) {
+                Some(m) => Picture::Moves(Rc::new(m)),
+                None => Picture::Apple(apple::picture(&data)?),
+            };
             self.images.insert(key, image.clone());
             Some(image)
         }
