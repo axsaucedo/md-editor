@@ -1,8 +1,8 @@
-// md-editor: the finished page of a Markdown file, edited with Vim's keys.
-use md_editor::app::{self, App};
-use md_editor::page;
-use md_editor::term::{self, ROWS, Size};
-use md_editor::{code, disk, lists, png, print, screen};
+// phantom-markdown: the finished page of a Markdown file, edited with Vim's keys.
+use phantom_markdown::app::{self, App};
+use phantom_markdown::page;
+use phantom_markdown::term::{self, ROWS, Size};
+use phantom_markdown::{code, disk, lists, png, print, screen};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
@@ -84,7 +84,7 @@ fn printed(file: Option<PathBuf>, all: bool) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args == ["--version"] {
-        return println!("md-editor {}", env!("CARGO_PKG_VERSION"));
+        return println!("phantom-markdown {}", env!("CARGO_PKG_VERSION"));
     }
     if args == ["--many"] {
         return many().unwrap_or_default();
@@ -175,7 +175,7 @@ fn one(args: Vec<String>, say: &mut dyn Write) -> i32 {
                 break;
             }
             a if a.starts_with('-') && a.len() > 1 => {
-                eprintln!("{a} is not known. md-editor without a file says what is");
+                eprintln!("{a} is not known. phantom-markdown without a file says what is");
                 return 2;
             }
             _ => file = Some(PathBuf::from(a)),
@@ -191,7 +191,7 @@ fn one(args: Vec<String>, say: &mut dyn Write) -> i32 {
         return 0;
     }
     let Some(file) = file else {
-        eprintln!("md-editor [-R | -M] [+LINE] FILE\n\n-R opens it to read and comment, and any key of Vim that moves along a line or changes something goes on to editing. -M opens it only to read and comment.\n--print [--all] prints it, also what comes through a pipe.\n--notes FILE is where comments go, --sent FILE has comments that are only shown, --theme A,B,C are colours as rrggbb.\n--ends y=yes,o=send are keys that close the page while one reads, and are printed with the line. --tab COMMAND is what Tab runs. --run COMMAND is what r on a block for a shell runs, with the block on its input. --links SCHEME=COMMAND is what a link of that scheme runs, with the address on its input. --edit WORDS says how the page can be changed when it is only to read.\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --notes FILE");
+        eprintln!("phantom-markdown [-R | -M] [+LINE] FILE\n\n-R opens it to read and comment, and any key of Vim that moves along a line or changes something goes on to editing. -M opens it only to read and comment.\n--print [--all] prints it, also what comes through a pipe.\n--notes FILE is where comments go, --sent FILE has comments that are only shown, --theme A,B,C are colours as rrggbb.\n--ends y=yes,o=send are keys that close the page while one reads, and are printed with the line. --tab COMMAND is what Tab runs. --run COMMAND is what r on a block for a shell runs, with the block on its input. --links SCHEME=COMMAND is what a link of that scheme runs, with the address on its input. --edit WORDS says how the page can be changed when it is only to read.\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --notes FILE");
         return 2;
     };
     if !read && code::language(&file).is_some() {

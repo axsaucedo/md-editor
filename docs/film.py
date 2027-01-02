@@ -33,7 +33,7 @@ def draw(keys):
     """The page after these keys, always from a fresh copy."""
     shutil.copy(ROOT / "docs/film.md", TMP / "film.md")
     (TMP / "film.notes.txt").unlink(missing_ok=True)
-    subprocess.run([ROOT / "target/release/md-editor", "-R", "film.md", "--notes", "film.notes.txt", "--keys", keys, "--size", "95x40", "--shot", "shot.png"], cwd=TMP, env={**os.environ, "XDG_STATE_HOME": str(TMP / "state")}, check=True, capture_output=True, timeout=60)
+    subprocess.run([ROOT / "target/release/phantom-markdown", "-R", "film.md", "--notes", "film.notes.txt", "--keys", keys, "--size", "95x40", "--shot", "shot.png"], cwd=TMP, env={**os.environ, "XDG_STATE_HOME": str(TMP / "state")}, check=True, capture_output=True, timeout=60)
     return Image.open(TMP / "shot.png").convert("RGB")
 
 TMP.mkdir(parents=True, exist_ok=True)

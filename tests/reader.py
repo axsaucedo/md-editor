@@ -2,7 +2,7 @@
 import fcntl, os, pty, re, select, signal, struct, subprocess, termios, time
 from pane import Pane, check, done, here, left, still_open
 
-program, f, notes, sent = here / "target/release/md-editor", here / "tmp/reader.md", here / "tmp/reader.notes.txt", here / "tmp/reader.sent.txt"
+program, f, notes, sent = here / "target/release/phantom-markdown", here / "tmp/reader.md", here / "tmp/reader.notes.txt", here / "tmp/reader.sent.txt"
 page = "# Title\n\none two\n\nthree [four](reader.md#title)\n\nfive\n\nsix\n"
 
 
@@ -89,7 +89,7 @@ for sig in (signal.SIGTERM, signal.SIGHUP):
     check(f"closed from outside by {sig.name}", status > 0, status)
 
 # Its pictures are some MB for each page, and go with it however it ends. Nothing can be done against a SIGKILL.
-folder = lambda p: left / f"md-editor-{p.pid}"
+folder = lambda p: left / f"phantom-markdown-{p.pid}"
 for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
     p = Pane("-M", f)
     had = folder(p).exists()
@@ -105,7 +105,7 @@ check("nor when the terminal is gone", not folder(p).exists(), gone)
 p = Pane("-M", f)
 p.kill(9)
 killed, runs = folder(p), Pane("-M", f)
-kept = [left / "md-editor-999999", left / "md-editor-other", left / "other-999998", left / "md-editor-999997"]
+kept = [left / "phantom-markdown-999999", left / "phantom-markdown-other", left / "other-999998", left / "phantom-markdown-999997"]
 for k in kept[:3]:
     k.mkdir()
     (k / "1.rgba").write_text("x")
@@ -195,7 +195,7 @@ p.close()
 def printed(shows, *args):
     pid, fd = pty.fork()
     if pid == 0:
-        os.execv(program, ["md-editor", "--print", *map(str, args)])
+        os.execv(program, ["phantom-markdown", "--print", *map(str, args)])
     seen, end = b"", time.time() + 5
     while time.time() < end:
         if select.select([fd], [], [], 0.05)[0]:

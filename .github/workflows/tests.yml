@@ -40,7 +40,7 @@ jobs:
           echo "79143d3b408f7034f90b7cf59af2276de09ef8a4c2f1a28e4c99581b249d3107  $HOME/nvim.tar.gz" | shasum -a 256 -c -
           tar -xzf ~/nvim.tar.gz -C ~ && ln -sf ~/nvim-macos-arm64/bin/nvim /opt/homebrew/bin/nvim
           nvim --version | head -1
-          ph=$(git ls-remote https://github.com/axsaucedo/phactory.git refs/heads/main | cut -f1)
+          ph=$(git ls-remote https://github.com/axsaucedo/phantom-factory.git refs/heads/main | cut -f1)
           [ -n "$ph" ] || { echo "GitHub names no main of ph"; exit 1; }
           echo "ph=$ph" >> "$GITHUB_OUTPUT"
         id: programs
@@ -53,7 +53,7 @@ jobs:
       - if: steps.ph.outputs.cache-hit != 'true'
         run: |
           git init --quiet ~/ph-source && cd ~/ph-source
-          git fetch --quiet --depth 1 https://github.com/axsaucedo/phactory.git ${{ steps.programs.outputs.ph }}
+          git fetch --quiet --depth 1 https://github.com/axsaucedo/phantom-factory.git ${{ steps.programs.outputs.ph }}
           git checkout --quiet FETCH_HEAD
           make build
           mkdir -p ~/ph/target/release && cp target/release/ph ~/ph/target/release/
@@ -102,7 +102,7 @@ jobs:
       - run: cargo clippy --locked --quiet --all-targets --features skia -- -D warnings
       - run: python3 tests/on_linux.py draw ~/fonts ~/said
       - run: MD_FONTS=~/fonts cargo test --locked --quiet --features skia --lib
-      - run: ldd target/release/md-editor | tee ~/said/libraries.txt
+      - run: ldd target/release/phantom-markdown | tee ~/said/libraries.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

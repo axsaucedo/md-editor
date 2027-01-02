@@ -13,7 +13,7 @@ f = box / "page.md"
 
 
 def kept():
-    d = state / "md-editor"
+    d = state / "phantom-markdown"
     return sorted(p.name.split(".")[-1] for p in d.iterdir()) if d.exists() else []
 
 
@@ -23,7 +23,7 @@ p = Pane(f)
 p.type("Ohello there\x1b")
 p.kill(9)
 check("the file was not touched", f.read_text() == "one\n\ntwo\n")
-check("what is kept is for its owner only", (state / "md-editor").stat().st_mode & 0o777 == 0o700, oct((state / "md-editor").stat().st_mode))
+check("what is kept is for its owner only", (state / "phantom-markdown").stat().st_mode & 0o777 == 0o700, oct((state / "phantom-markdown").stat().st_mode))
 p = Pane(f)
 check("it asks", "never saved" in p.foot(), p.foot())
 p.type("x")
@@ -33,6 +33,21 @@ p.type(":w\r")
 check("saved", f.read_text() == "hello there\none\n\ntwo\n", f.read_text())
 p.close()
 check("nothing is left behind", kept() == [], kept())
+
+# Words that the program kept when it was called md-editor are asked about too, and go from there once they are saved.
+f.write_text("one\n")
+p = Pane(f)
+p.type("Ofrom before\x1b")
+p.kill(9)
+(state / "phantom-markdown").rename(state / "md-editor")
+p = Pane(f)
+check("it asks for words kept under the old name", "never saved" in p.foot(), p.foot())
+p.type("y")
+p.type(":w\r")
+check("they are in the page", f.read_text() == "from before\none\n", f.read_text())
+p.close()
+check("and nowhere else", kept() == [] and not list((state / "md-editor").iterdir()), kept(), list((state / "md-editor").iterdir()))
+f.write_text("hello there\none\n\ntwo\n")
 
 # The pane is closed, which sends a hangup. This time the words are not wanted.
 p = Pane(f)
@@ -54,7 +69,7 @@ p.type("Oonly here\x1b")
 p.kill(9)
 p = Pane(f)
 check("it asks for them", "never saved" in p.foot(), p.foot())
-(state / f"md-editor/{next((state / 'md-editor').glob(f'{p.pid}-*.lock')).stem}.new").mkdir()
+(state / f"phantom-markdown/{next((state / 'phantom-markdown').glob(f'{p.pid}-*.lock')).stem}.new").mkdir()
 p.type("y")
 p.kill(9)
 p = Pane(f)
@@ -248,7 +263,7 @@ odd("no last line break", b"one two\n\nb", b"new two\n\nb")
 odd("tabs and blanks at the ends", b"one two  \n\n\tb\t \n", b"new two  \n\n\tb\t \n")
 odd("an empty file", b"", b"a\n", "ia\x1b:w\r")
 f.write_bytes(b"\xff\xfe\x00")
-p = subprocess.run([here / "target/release/md-editor", f], capture_output=True, text=True)
+p = subprocess.run([here / "target/release/phantom-markdown", f], capture_output=True, text=True)
 check("not text", p.returncode == 1 and "not text" in p.stderr and f.read_bytes() == b"\xff\xfe\x00", p.stderr)
 
 # What the file is: its rights, its tags, a link to it, two names, one that may not be written, a folder that may not.
@@ -328,8 +343,8 @@ p = Pane("+3", f)
 check("begins at a line", "3/5" in p.foot(), p.foot())
 p.close()
 said = subprocess.run([program, "--version"], capture_output=True, text=True).stdout
-check("it says its version", re.fullmatch(r"md-editor \d+\.\d+\.\d+\n", said), said)
-for word, says in (("--help", "md-editor [-R | -M] [+LINE] FILE"), ("--pritn", "--pritn is not known")):
+check("it says its version", re.fullmatch(r"phantom-markdown \d+\.\d+\.\d+\n", said), said)
+for word, says in (("--help", "phantom-markdown [-R | -M] [+LINE] FILE"), ("--pritn", "--pritn is not known")):
     ran = subprocess.run([program, word], capture_output=True, text=True, timeout=20)
     check(f"{word} says what to type", ran.returncode == 2 and ran.stderr.startswith(says) and "Markdown" not in ran.stderr.split("\n")[0], ran)
 # -o: it is built, and a second build beside the other checks would be in their way.

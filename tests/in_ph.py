@@ -3,7 +3,7 @@
 import base64, json, os, pathlib, re, select, shutil, signal, socket, subprocess, time
 from pane import here
 
-ph, folder, sock = shutil.which("ph"), here / "tmp/ph", pathlib.Path(f"/tmp/md-editor-{os.getpid()}.s")
+ph, folder, sock = shutil.which("ph"), here / "tmp/ph", pathlib.Path(f"/tmp/phantom-markdown-{os.getpid()}.s")
 if not ph:
     raise SystemExit("in ph: not here, not tried")
 shutil.rmtree(folder, ignore_errors=True)
@@ -61,7 +61,7 @@ try:
         facts = {"fg": "", "bg": "", "cursor": "", "palette": [], "cell_w": wide, "cell_h": high}
         window(b"J", json.dumps({"op": "ui", "cols": 130, "rows": 50, "pane": "", "ascii": False, "kitty": True, "shader": False, "other_shader": False, "pictures": True, "tty": "", "hint": None, "cwd": str(folder), "facts": facts, "v": speaks}).encode())
         rest(1)
-        run("new", "-n", "page", here / "target/release/md-editor", "-M", folder / "one.md")
+        run("new", "-n", "page", here / "target/release/phantom-markdown", "-M", folder / "one.md")
         rest(2)
         p = pane()
         # The link is in the first row of words, 8 cells from the left.

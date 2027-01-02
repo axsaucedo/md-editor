@@ -1,5 +1,5 @@
 # Comments, with the keys that a hand types. Each of the first ones went wrong in the owner's hands, on their page.
-#   python3 tests/comments.py          MD_EDITOR=another/build shows that they fail there
+#   python3 tests/comments.py          PHANTOM_MARKDOWN=another/build shows that they fail there
 import re
 from pane import here, ran
 

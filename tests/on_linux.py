@@ -43,7 +43,7 @@ def draw(fonts, out):
     rest = ["--release", "--locked", "--features", "skia", "--manifest-path", here / "Cargo.toml"]
     subprocess.run([*cargo, "test", *rest, "--lib", "--", "--ignored", "write_them_down"], check=True, env=env)
     subprocess.run([*cargo, "build", *rest], check=True, env=env)
-    program = Path(os.environ.get("CARGO_TARGET_DIR", here / "target")) / "release/md-editor"
+    program = Path(os.environ.get("CARGO_TARGET_DIR", here / "target")) / "release/phantom-markdown"
     for page, name, size, keys, read in LOOKS:
         notes, to = out / "notes.txt", out / f"{name}.png"
         notes.unlink(missing_ok=True)

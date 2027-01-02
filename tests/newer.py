@@ -1,6 +1,6 @@
 # Words that were not saved, and a page that somebody else has written since: the question says so, and :w does not write over it.
 # The editor is really killed. How the words began, how they went on and what one does then are different in each.
-#   python3 tests/newer.py          MD_EDITOR=another/build shows that it fails there
+#   python3 tests/newer.py          PHANTOM_MARKDOWN=another/build shows that it fails there
 #   python3 tests/newer.py --show   what stands in the last row and in the page after each step, at 100 and at 80 columns
 import os, shutil, sys, time
 from pane import Pane, check, done, here, state, wrong
@@ -111,7 +111,7 @@ for name, keys, page in (("a page as it was", "Omine" + ESC, "one\n"), ("after a
 
 # Words that were kept without a note of what the page was, and the page has an old time: nobody knows, so it is not written over.
 left("Omine" + ESC)
-next((state / "md-editor").glob("*.unsaved")).write_text(f"{f}\nmine\n")
+next((state / "phantom-markdown").glob("*.unsaved")).write_text(f"{f}\nmine\n")
 os.utime(f, (time.time() - 100, time.time() - 100))
 p = Pane(f)
 check("words without a note of the page are asked about", "never saved" in p.foot() and "changed since" in p.foot(), p.foot())

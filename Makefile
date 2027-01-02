@@ -1,4 +1,4 @@
-# md-editor: make setup once, then make run FILE=..., make test. Only make setup downloads, and only make install writes outside of this folder.
+# phantom-markdown: make setup once, then make run FILE=..., make test. Only make setup downloads, and only make install writes outside of this folder.
 
 # make takes a path with a blank in it for two, and rules below remove folders by their whole path. So it ends here, before any of them.
 $(if $(filter 1,$(words $(abspath $(MAKEFILE_LIST)))),,$(error make cannot work here: the path to this folder has a blank in it. Please move it to a path without one))
@@ -18,7 +18,7 @@ ifndef PY
 PY := $(shell python3 -c 'import sys; print(sys.executable)')
 endif
 export PY
-BIN := $(HERE)/target/release/md-editor
+BIN := $(HERE)/target/release/phantom-markdown
 PAGE := $(HERE)/sample/page.md
 override TRY := $(HERE)/tmp/try
 
@@ -28,7 +28,7 @@ help:
 	@echo "make run FILE=page.md    edit a file"
 	@echo "make try                 try it on a copy of a sample, PAGE=page.md for a copy of another one"
 	@echo "make try-read            the same, opened to read and comment: i edits, Escape goes back"
-	@echo "make build               target/release/md-editor"
+	@echo "make build               target/release/phantom-markdown"
 	@echo "make quick               after each change: what needs no terminal, in seconds. ONLY='tables front' takes some"
 	@echo "make test                all checks but those against Neovim and the clock, some minutes"
 	@echo "make test-all            every check there is, to the end whatever fails, and how many passed. JOBS=4"
@@ -38,7 +38,7 @@ help:
 	@echo "make slower OLD= NEW=    whether a commit is slower than another, 8 times each, on a Mac with nothing else to do"
 	@echo "make skia                the trial: the same pages by Core Text and by Skia, their letters, pictures, size, memory and time"
 	@echo "make film                draw the film of the README anew, without a terminal. It needs Pillow"
-	@echo "make install             put md-editor into ~/.local/bin"
+	@echo "make install             put phantom-markdown into ~/.local/bin"
 
 # Only the one commit of each, in a folder with its name, so that a clone from before fetches the next one. Whoever has the
 # repositories already names them: make VIM=... MERMAID=... Such a folder is only read, and never made, filled or removed here.
@@ -157,14 +157,14 @@ speed: build
 # Whether NEW is slower than OLD, each built in a folder of its own and played 8 times in turns: make slower OLD=origin/main NEW=HEAD
 # Both are measured by the speed.py that stands here, so OLD may be any commit.
 slower:
-	@"$(PY)" "$(HERE)/tests/slower.py" "$(OLD)" "$(NEW)" 'make setup build >/dev/null 2>&1 && MD_EDITOR="$$PWD/target/release/md-editor" "$(PY)" "$(HERE)/tests/speed.py"'
+	@"$(PY)" "$(HERE)/tests/slower.py" "$(OLD)" "$(NEW)" 'make setup build >/dev/null 2>&1 && PHANTOM_MARKDOWN="$$PWD/target/release/phantom-markdown" "$(PY)" "$(HERE)/tests/speed.py"'
 
 film: build
 	@"$(PY)" "$(HERE)/docs/film.py"
 
 install: build
-	@mkdir -p "$(HOME)/.local/bin" && install "$(BIN)" "$(HOME)/.local/bin/md-editor"
-	@echo "md-editor is in ~/.local/bin"
+	@mkdir -p "$(HOME)/.local/bin" && install "$(BIN)" "$(HOME)/.local/bin/phantom-markdown"
+	@echo "phantom-markdown is in ~/.local/bin"
 
 clean:
 	@rm -rf "$(HERE)/target" "$(HERE)/tmp/engine" "$(HERE)/tmp/check" "$(HERE)/tmp/film"

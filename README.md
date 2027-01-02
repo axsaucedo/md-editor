@@ -1,4 +1,4 @@
-# md-editor
+# phantom-markdown
 
 A Markdown editor for the terminal. The page looks finished while you edit it, and the keys are Vim's.
 
@@ -7,15 +7,15 @@ A Markdown editor for the terminal. The page looks finished while you edit it, a
 It needs a Mac with [Ghostty](https://ghostty.org), since real type needs a terminal that shows pictures, and [Rust](https://rustup.rs) and `git` to build it.
 
 ```sh
-git clone https://github.com/axsaucedo/md-editor && cd md-editor
+git clone https://github.com/axsaucedo/phantom-markdown && cd phantom-markdown
 make setup                # once: fetches our two engines and the crates
 make run FILE=notes.md    # build it and open a file
 make try                  # try it on a copy of a sample page, which is about another project
 make try-read             # the same, opened to read and comment
-make install              # put md-editor into ~/.local/bin, then: md-editor notes.md
+make install              # put phantom-markdown into ~/.local/bin, then: phantom-markdown notes.md
 ```
 
-In Ghostty it also runs inside [ph](https://github.com/axsaucedo/phactory), a program for many agent sessions in one terminal. kitty should work and nobody has tried it. Without a network it builds too, once cargo has the crates, with clones of [rustvim](https://github.com/axsaucedo/rustvim) and [micro-mermaid](https://github.com/axsaucedo/micro-mermaid) that you have already, if they hold the two commits that the [Makefile](Makefile) names: `make build VIM=/path/to/rustvim MERMAID=/path/to/micro-mermaid`.
+In Ghostty it also runs inside [ph](https://github.com/axsaucedo/phantom-factory), a program for many agent sessions in one terminal. kitty should work and nobody has tried it. Without a network it builds too, once cargo has the crates, with clones of [rustvim](https://github.com/axsaucedo/rustvim) and [micro-mermaid](https://github.com/axsaucedo/micro-mermaid) that you have already, if they hold the two commits that the [Makefile](Makefile) names: `make build VIM=/path/to/rustvim MERMAID=/path/to/micro-mermaid`.
 
 ## Keys
 
@@ -47,23 +47,23 @@ A list, a quote or a block of code goes on by itself when you press Enter or `o`
 
 The last row has the colours of the mode: purple, blue and red while you read, purple in normal mode, gold to orange while you type, orange to pink in a comment, and blue while you select.
 
-`md-editor -R notes.md` opens a page to read and comment, and with `-M` no key changes it: there one `q` closes, whatever stood before it. `j` and `k` go from paragraph to paragraph, and the view goes along when that comes within a third of its edge, Tab from link to link, two clicks on a line comment on it, and `q` closes. All of Vim's keys work from here: what goes sideways or changes something, such as `w` or `dd`, takes you to normal mode, and `i`, `a` or `o` to typing. Escape goes one step back, from typing to normal mode and from there to reading. The marks of Markdown show only while you type. A picture or a diagram has its source above it then, and that stays open for visual mode until you leave it. What is not saved stays, and `:w` saves from everywhere. With `-M` in place of `-R` no key changes the page: `dd` deletes a comment and nothing else, and `--edit "ph edit notes.md"` is what the bottom row then says to who tries. With `--run COMMAND` an `r` on a block for a shell hands that block to the command, which shows it and runs it. It has to be in view from its first line to its last, without characters that cannot be seen, and unchanged by others just before. A table or diagram that is wider than the page moves with the left and right arrow keys while you read, or with two fingers. What you drag over or copy with `y` while you read is in the clipboard, as words without their marks, and the last row says so.
+`phantom-markdown -R notes.md` opens a page to read and comment, and with `-M` no key changes it: there one `q` closes, whatever stood before it. `j` and `k` go from paragraph to paragraph, and the view goes along when that comes within a third of its edge, Tab from link to link, two clicks on a line comment on it, and `q` closes. All of Vim's keys work from here: what goes sideways or changes something, such as `w` or `dd`, takes you to normal mode, and `i`, `a` or `o` to typing. Escape goes one step back, from typing to normal mode and from there to reading. The marks of Markdown show only while you type. A picture or a diagram has its source above it then, and that stays open for visual mode until you leave it. What is not saved stays, and `:w` saves from everywhere. With `-M` in place of `-R` no key changes the page: `dd` deletes a comment and nothing else, and `--edit "ph edit notes.md"` is what the bottom row then says to who tries. With `--run COMMAND` an `r` on a block for a shell hands that block to the command, which shows it and runs it. It has to be in view from its first line to its last, without characters that cannot be seen, and unchanged by others just before. A table or diagram that is wider than the page moves with the left and right arrow keys while you read, or with two fingers. What you drag over or copy with `y` while you read is in the clipboard, as words without their marks, and the last row says so.
 
 A chart gets into a page as a picture. [phantom-charts](https://github.com/axsaucedo/phantom-charts) draws it from numbers in JSON, `charts --png bars.png --size 1000x356 < bars.json` with a width of 10 pixels for each column of the page, and `![what it says, with its main numbers](bars.png)` shows it, as in [this example](docs/charts/page.md). A page that is also read on a light ground, as on GitHub, needs `--ground "#0b0912"` too, since the letters are light.
 
-`md-editor --print notes.md` prints the page into the terminal, and `md-editor` without a file says what else a program can ask for.
+`phantom-markdown --print notes.md` prints the page into the terminal, and `phantom-markdown` without a file says what else a program can ask for.
 
 Front matter, the lines between two `---` at the top as Joplin writes them, is a small table at the top, with a key and its value in each row. In the editor it is text as soon as the cursor goes into it, with `k` or `gg`. On a page that has nothing else, `i` types below it. Comments of HTML, `<!-- ... -->`, are not shown while you read, and are text once the cursor goes into them. The search finds neither while you read.
 
-Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff && md-editor -R tmp/a.diff`. A comment in a diff names the file that has changed and its line.
+Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff && phantom-markdown -R tmp/a.diff`. A comment in a diff names the file that has changed and its line.
 
 ## Your files are safe
 
 - A save is whole or not at all, and changes only what you changed. Only a file with two names (a hard link), or one in a folder that you may not write, is written in place, so a crash in that moment can leave half of it.
-- What you typed and did not save is kept in `~/.local/state/md-editor` with every key. After a crash or a closed pane, the next opening asks whether you want it.
+- What you typed and did not save is kept in `~/.local/state/phantom-markdown` with every key. After a crash or a closed pane, the next opening asks whether you want it.
 - When somebody else writes the page while it is open, you see their text at once if you have changed nothing. If you have, `:w` stops, `:w!` writes over theirs and `:e!` takes theirs.
 - Comments are in `notes.notes.txt` beside `notes.md`, as plain text with the line and the words they belong to, for an agent to read. Each letter is on the disk as you type it, and a comment that is cut off stays there as `(unfinished) ...`. The page itself is not touched.
-- A page may come from a stranger. Links go outside only with `http`, `https` and `mailto`, or to a file that a viewer shows. A picture shows if it is in the folder of the page or below, and one from elsewhere once you open it like a link. A GIF plays while it is on the screen, and `md-editor -M film.gif` shows one without a page. An SVG stands still, and the Mac's own `sips` draws it, which fetches nothing that the SVG names.
+- A page may come from a stranger. Links go outside only with `http`, `https` and `mailto`, or to a file that a viewer shows. A picture shows if it is in the folder of the page or below, and one from elsewhere once you open it like a link. A GIF plays while it is on the screen, and `phantom-markdown -M film.gif` shows one without a page. An SVG stands still, and the Mac's own `sips` draws it, which fetches nothing that the SVG names.
 
 ## What it does not do yet
 

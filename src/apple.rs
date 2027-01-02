@@ -174,7 +174,7 @@ pub fn svg(data: &[u8], u: f64, most: Duration) -> Option<Vec<u8>> {
     let whole = format!("{}{head} style=\"{style}\" width=\"{}\" height=\"{}\" viewBox=\"{view}\"{end}", &text[..from], w * k, h * k);
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let at = std::env::temp_dir().join(format!("md-editor-svg-{}-{n}", std::process::id()));
+    let at = std::env::temp_dir().join(format!("phantom-markdown-svg-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&at);
     std::fs::create_dir(&at).ok()?;
     let (svg, png) = (at.join("a.svg"), at.join("a.png"));

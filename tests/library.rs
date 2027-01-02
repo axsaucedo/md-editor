@@ -1,5 +1,5 @@
 // The reader in another program: what the board does with it.
-use md_editor::{Reader, Size, With};
+use phantom_markdown::{Reader, Size, With};
 use std::path::PathBuf;
 
 /// The last row without its colours.
