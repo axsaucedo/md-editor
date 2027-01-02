@@ -148,7 +148,8 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
     let mut s = Screen { tty, strips: HashMap::new(), next: 1, tmp, old: vec![] };
     s.draw(&a);
     // A long page is laid out to its end between the keys.
-    while !a.quit && !STOP.load(Relaxed) && s.tty.wait(if a.page.whole { 500 } else { 0 }) {
+    let mut looked = Instant::now();
+    while !a.quit && !STOP.load(Relaxed) && s.tty.wait(if a.page.whole { a.moves().map_or(500, |t| t.as_millis().min(499) as i32 + 1) } else { 0 }) {
         if RESIZED.swap(false, Relaxed) {
             let (size, _) = s.tty.ask();
             a.resize(size);
@@ -162,8 +163,14 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
         let events = s.tty.events();
         if events.is_empty() {
             // An agent may have written the page, or answered a comment.
-            if a.idle() {
+            let due = !a.page.whole || looked.elapsed() >= Duration::from_millis(450);
+            if due {
+                looked = Instant::now();
+            }
+            if due && a.idle() {
                 a.show();
+                s.draw(&a);
+            } else if a.moves().is_some() {
                 s.draw(&a);
             }
             continue;

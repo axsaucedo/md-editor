@@ -135,7 +135,7 @@ impl Tty {
         let ready = unsafe {
             let mut set: libc::fd_set = std::mem::zeroed();
             libc::FD_SET(self.tty.as_raw_fd(), &mut set);
-            let mut t = libc::timeval { tv_sec: (ms / 1000).into(), tv_usec: ms % 1000 * 1000 };
+            let mut t = libc::timeval { tv_sec: (ms / 1000).into(), tv_usec: (ms % 1000 * 1000) as libc::suseconds_t };
             libc::select(self.tty.as_raw_fd() + 1, &mut set, std::ptr::null_mut(), std::ptr::null_mut(), &mut t)
         };
         if ready <= 0 {

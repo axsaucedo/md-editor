@@ -22,7 +22,7 @@ BIN := $(HERE)/target/release/phantom-markdown
 PAGE := $(HERE)/sample/page.md
 override TRY := $(HERE)/tmp/try
 
-.PHONY: help setup build run try try-read quick test test-all rust lint neovim speed slower film install clean
+.PHONY: help setup build run try try-read quick test test-all rust lint neovim speed slower skia film install clean
 help:
 	@echo "make setup               once: fetch our two engines and the crates"
 	@echo "make run FILE=page.md    edit a file"
@@ -36,6 +36,7 @@ help:
 	@echo "make neovim              the same keys into Neovim and into this, A='RUNS SEED PAGE...'"
 	@echo "make speed               from a key to the finished screen"
 	@echo "make slower OLD= NEW=    whether a commit is slower than another, 8 times each, on a Mac with nothing else to do"
+	@echo "make skia                the trial: the same pages by Core Text and by Skia, their letters, pictures, size, memory and time"
 	@echo "make film                draw the film of the README anew, without a terminal. It needs Pillow"
 	@echo "make install             put phantom-markdown into ~/.local/bin"
 
@@ -83,9 +84,17 @@ try-read:
 
 # Beside each other, since most of their time is waiting for a terminal.
 # Each file of tests/ is one, also a new one. pane is what they share, quick runs others of them, and neovim and speed stand below.
-TESTS := $(filter-out pane quick neovim speed slower,$(basename $(notdir $(wildcard $(HERE)/tests/*.py))))
+TESTS := $(filter-out pane quick neovim speed slower by_skia on_linux,$(basename $(notdir $(wildcard $(HERE)/tests/*.py))))
 random_keys: ARGS := 60 1
 round_trip: ARGS := "$(HERE)"
+
+# It fetches Skia, as rust-skia has built it. On GitHub the run hands over what lies in ~/said.
+skia: build
+	@mkdir -p "$(HERE)/tmp/by_skia" && cp "$(BIN)" "$(HERE)/tmp/by_skia/without"
+	@cargo build --release --locked --quiet --features skia --manifest-path "$(HERE)/Cargo.toml" && cp "$(BIN)" "$(HERE)/tmp/by_skia/with"
+	@code=0; cargo test --release --locked --quiet --features skia --lib --manifest-path "$(HERE)/Cargo.toml" -- --nocapture --test-threads=1 --include-ignored skia::tests:: || code=1; \
+	"$(PY)" "$(HERE)/tests/by_skia.py" "$(HERE)/tmp/by_skia/with" "$(HERE)/tmp/by_skia/without" || code=1; \
+	[ ! -d ~/said ] || cp "$(HERE)"/tmp/by_skia/*.png ~/said/; exit $$code
 
 # After each change, in seconds. It leaves out what needs a terminal or the optimised program, so make test stands before a merge.
 quick: $(HERE)/tmp/engine/Cargo.toml $(HERE)/tmp/micro-mermaid/Cargo.toml

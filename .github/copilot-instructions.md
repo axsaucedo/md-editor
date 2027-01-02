@@ -1,6 +1,6 @@
 # Working in phantom-markdown
 
-A Markdown editor for the terminal. The page looks finished while you edit it, and the keys are Vim's. ph (phactory) shows its pages with it.
+A Markdown editor for the terminal. The page looks finished while you edit it, and the keys are Vim's. ph (phantom-factory) shows its pages with it.
 
 - **Keep it simple.** The simplest thing that works. Fewer files and fewer lines win. Nothing brittle, and no cleverness where existing knowledge will do.
 - **Architecture.** `adrs/README.md` is the architecture as it is and the single source of truth. A change that alters a decision edits it in the same change. If it disagrees with the code, the code wins: fix the file.

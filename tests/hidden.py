@@ -38,7 +38,7 @@ same("at the top", "<!-- a note -->\n\n# One\n\nTwo.\n", "# One\n\nTwo.\n")
 same("at the end", "One.\n\nTwo.\n\n<!-- a note -->\n", "One.\n\nTwo.\n\n")
 same("in a sentence", "One <!-- a note --> goes on.\n\nTwo.\n", "One goes on.\n\nTwo.\n")
 same("at the end of one", "- a point <!-- a note -->\n- another\n\nTwo.\n", "- a point\n- another\n\nTwo.\n")
-same("both, and front matter", "---\ntitle: x\n---\nOne <!-- a --> goes on.\n\n<!-- b -->\n\nTwo.\n", "One goes on.\n\nTwo.\n")
+same("both, and front matter", "---\ntitle: x\n---\nOne <!-- a --> goes on.\n\n<!-- b -->\n\nTwo.\n", "---\ntitle: x\n---\nOne goes on.\n\nTwo.\n")
 
 same("in a quote", "> One\n> <!-- a note -->\n\nTwo.\n", "> One\n\nTwo.\n")
 same("between two paragraphs without an empty line", "- One\n  <!-- a -->\n- Two\n", "- One\n- Two\n")

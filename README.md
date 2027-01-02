@@ -15,7 +15,7 @@ make try-read             # the same, opened to read and comment
 make install              # put phantom-markdown into ~/.local/bin, then: phantom-markdown notes.md
 ```
 
-In Ghostty it also runs inside [ph](https://github.com/axsaucedo/phactory), a program for many agent sessions in one terminal. kitty should work and nobody has tried it. Without a network it builds too, once cargo has the crates, with clones of [rustvim](https://github.com/axsaucedo/rustvim) and [micro-mermaid](https://github.com/axsaucedo/micro-mermaid) that you have already, if they hold the two commits that the [Makefile](Makefile) names: `make build VIM=/path/to/rustvim MERMAID=/path/to/micro-mermaid`.
+In Ghostty it also runs inside [ph](https://github.com/axsaucedo/phantom-factory), a program for many agent sessions in one terminal. kitty should work and nobody has tried it. Without a network it builds too, once cargo has the crates, with clones of [rustvim](https://github.com/axsaucedo/rustvim) and [micro-mermaid](https://github.com/axsaucedo/micro-mermaid) that you have already, if they hold the two commits that the [Makefile](Makefile) names: `make build VIM=/path/to/rustvim MERMAID=/path/to/micro-mermaid`.
 
 ## Keys
 
@@ -63,7 +63,7 @@ Code and diffs open too, with `-R`, and are only to read: `git diff > tmp/a.diff
 - What you typed and did not save is kept in `~/.local/state/phantom-markdown` with every key. After a crash or a closed pane, the next opening asks whether you want it.
 - When somebody else writes the page while it is open, you see their text at once if you have changed nothing. If you have, `:w` stops, `:w!` writes over theirs and `:e!` takes theirs.
 - Comments are in `notes.notes.txt` beside `notes.md`, as plain text with the line and the words they belong to, for an agent to read. Each letter is on the disk as you type it, and a comment that is cut off stays there as `(unfinished) ...`. The page itself is not touched.
-- A page may come from a stranger. Links go outside only with `http`, `https` and `mailto`, or to a file that a viewer shows. A picture shows if it is in the folder of the page or below, and one from elsewhere once you open it like a link.
+- A page may come from a stranger. Links go outside only with `http`, `https` and `mailto`, or to a file that a viewer shows. A picture shows if it is in the folder of the page or below, and one from elsewhere once you open it like a link. A GIF plays while it is on the screen, and `phantom-markdown -M film.gif` shows one without a page. An SVG stands still, and the Mac's own `sips` draws it, which fetches nothing that the SVG names.
 
 ## What it does not do yet
 

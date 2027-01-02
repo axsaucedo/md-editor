@@ -28,6 +28,8 @@ pub struct With {
     pub closes: Option<(String, String)>,
     /// What `r` on a block for a shell runs while one reads, with the block on its input. It says in one line what became of it.
     pub run: Option<String>,
+    /// A scheme, and what a link of it runs, with the address on its input. It says in one line what became of it.
+    pub links: Option<(String, String)>,
     /// What changes the page, for one that is only to read: a command, as it is said to the person.
     pub edit: Option<String>,
 }
@@ -186,8 +188,8 @@ impl App {
     pub fn new(disk: Disk, text: String, size: Size, notes: Option<PathBuf>) -> App {
         let comments = Comments::new(&disk.path, notes.clone(), editor(&text).lines().join("\n").as_str());
         let mut a = App { ed: editor(&text), disk, saved: text, locked: false, layers: true, fixed: false, at_link: false, allowed: vec![], eats: 0, guard: None, clip: None, copies: None, last: None, left: None, page: Page::new(1, 1.0), size, how: (false, false), with: With::default(), sent: None, ended: None, lends: None, sought: String::new(), top: 0, aims: None, emptied: None, shut: false, along: None, want: None, calm: None, told: None, says: String::new(), quit: false, lit: false, comments, chosen: None, doomed: false, came: 1, ask: None, foot: (String::new(), None), back: vec![], ahead: vec![], zed: false, aside: vec![], notes, press: None, clicked: (None, 0.0, 0.0, 0), swipe: (None, 0.0, 0.0, false) };
-        // Code and diffs are only to read.
-        let code = language(&a.disk.path).is_some();
+        // Code, diffs and a GIF are only to read.
+        let code = language(&a.disk.path).is_some() || a.disk.film();
         (a.locked, a.fixed) = (code, code);
         a.fit(size);
         a.shut = true;
@@ -198,7 +200,7 @@ impl App {
     /// How one asked for it: to read, and whether i goes on to editing.
     pub fn open_to(&mut self, read: bool, fixed: bool) {
         self.how = (read, fixed);
-        if self.page.code.is_none() {
+        if self.page.code.is_none() && !self.disk.film() {
             (self.locked, self.fixed) = (read, fixed);
         }
     }
@@ -216,7 +218,7 @@ impl App {
     fn fit(&mut self, size: Size) {
         self.size = size;
         self.page = Page::new(size.cols * size.cell.0, size.unit());
-        self.page.code = language(&self.disk.path);
+        self.page.code = language(&self.disk.path).filter(|_| !self.disk.film());
         self.page.allowed = self.allowed.clone();
         self.page.dir = self.real().parent().unwrap_or("/".as_ref()).into();
     }
@@ -379,11 +381,16 @@ impl App {
         let last = (self.page.height / high).ceil() as i64 - room;
         // All of it with some rows around. If the view was moved, or if there is no room for all, a row of it.
         let (least, most) = if calm { (a + 1 - room, (self.page.span(row).1 / high) as i64 - 1) } else { (b + 1 + self.edge() - room, a - self.edge()) };
-        // With the first words comes the table of the front matter over them. Where both have no room one reads from the top
-        // of the table and the view goes down over it, while the cursor is on those words. To edit, the words are seen.
-        let first = page::front(&text).is_some_and(|end| text.get(end..self.cursor()).is_some_and(|t| t[..t.rfind('\n').unwrap_or(0)].trim().is_empty()));
+        // With the first row of words comes the table of the front matter over it. Where both have no room one reads from the
+        // top of the table and the view goes down over it, while the cursor is on the first letter. Else the words are seen.
+        let first = page::front(&text).is_some_and(|end| match text.get(end..self.cursor()) {
+            // A view that was moved goes on over the table once nothing with words stands before the cursor, as behind a comment of HTML.
+            Some(_) if calm => self.beside(&text, from.wrapping_sub(1), false).is_none(),
+            Some(t) => t[..t.rfind('\n').unwrap_or(0)].trim().is_empty() && self.page.leads(row, self.cursor()).is_some_and(|start| start || b < room || !(self.locked || self.fixed)),
+            None => false,
+        });
         let (least, most) = match (first, calm) {
-            (true, true) if self.locked || self.fixed => (0, most),
+            (true, true) => (0, most),
             (true, false) if self.locked || self.fixed => (0, 0),
             (true, false) => ((b + 1 - room).max(0), (b + 1 - room).max(0)),
             _ => (least, most),
@@ -715,6 +722,9 @@ impl App {
         let path = note.as_deref().unwrap_or(path);
         let scheme = path.split_once(':').map(|s| s.0.to_lowercase()).filter(|s| !s.is_empty() && !s.contains(['/', '.']));
         if let Some(s) = scheme {
+            if let Some((_, command)) = self.with.links.clone().filter(|(of, _)| *of == s) {
+                return self.run(&command, leads);
+            }
             if !matches!(&*s, "http" | "https" | "mailto") {
                 self.says = format!("not opened, only http, https and mailto are: {leads}");
                 return;
@@ -915,6 +925,12 @@ impl App {
         news
     }
 
+    /// How long until something on the screen that moves shows its next picture.
+    pub fn moves(&self) -> Option<Duration> {
+        let cell = self.size.cell.1 as f64;
+        self.page.moves(self.top as f64 * cell, self.shown() as f64 * cell).map(Duration::from_secs_f64)
+    }
+
     /// With nothing to do: look whether somebody else has written the page or its comments. Says if so.
     pub fn idle(&mut self) -> bool {
         self.rest(Some(20));
@@ -987,7 +1003,7 @@ impl App {
 
     /// Something for another program. Where it leads stands in the last row as soon as one is on the link.
     fn outside(&mut self, what: &str) {
-        let with = std::env::var("PH_VIEW_OPEN").unwrap_or("open".into());
+        let with = std::env::var("PH_VIEW_OPEN").unwrap_or(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }.into());
         // Not from the folder of the page: "open" may take a file there that has the name of the address.
         let ok = std::process::Command::new(&with).arg(what).current_dir("/").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
         self.says = match ok {
@@ -996,7 +1012,7 @@ impl App {
         };
     }
 
-    /// Hand the block that one is on to who runs it, who shows it where one sees it. It never has this terminal, and the
+    /// Hand the block that one is on, or the address of a link, to who runs it, who shows it where one sees it. It never has this terminal, and the
     /// page does not wait for it for long.
     fn run(&mut self, command: &str, block: &str) {
         use std::process::{Command, Stdio};
@@ -1250,7 +1266,10 @@ impl App {
         let to = if row < from && self.top > 0 { from } else if row > to && self.top < last { to } else { return };
         let x = self.want.unwrap_or(r.x);
         if let Some(at) = self.page.at_row(to, x, self.insert()) {
-            self.go(at);
+            // Over the table of the front matter the cursor waits on the first words, since in it there would be text.
+            let front = page::front(&self.text()).filter(|end| at <= *end && self.cursor() > *end);
+            let first = front.and_then(|end| (to + 1..=row).find_map(|n| self.page.at_row(n, x, self.insert()).filter(|at| *at > end)));
+            self.go(first.unwrap_or(at));
             self.calm = Some(self.cursor());
         }
         self.want = Some(x);
@@ -1428,7 +1447,7 @@ impl App {
         if let Some(c) = self.ed.command_line() {
             let what = c.trim_start_matches(':').trim();
             let fine = what.chars().all(|c| c.is_ascii_digit() || c == '$') || closes(what) || matches!(what, "e" | "e!" | "noh" | "nohlsearch");
-            if k == "\r" && c.starts_with(':') && !fine {
+            if matches!(k, "\r" | "\n") && c.starts_with(':') && !fine {
                 self.ed.key(Key::Esc);
                 self.says = self.only_to_read();
                 return true;

@@ -68,6 +68,30 @@ for lines in (8, 90):
         check(f"{lines} lines {how}: nothing is jumped over", down == [19, 38, 57, 76], down)
     check(f"{lines} lines: in an editor the first words are seen", (tops("<C-d><C-d><C-d>" + "k" * 200, "-R")[-1] == 0) and (tops("jk", )[-1] > 0) == (lines > 40), tops("jk"))
 
+# The view goes up over a table higher than the window and down again, row by row, and what is typed then is seen.
+page.write_text("---\n" + "".join(f"key{i}: {i}\n" for i in range(60)) + "---\n# Heading here\n\n" + "Words.\n\n" * 60)
+for name, how, before in (("to edit", (), "G"), ("to read", ("-M",), "G"), ("behind the first letter", ("-R",), "<C-d>" * 9 + "w")):
+    up = tops(before + "<C-y>" * 260, "--size", "60x20", *how)[len(tops(before, "--size", "60x20", *how)) - 1:]
+    check(f"{name}: up to the top, row by row", up[-1] == 0 and all(0 <= a - b <= 1 for a, b in zip(up, up[1:])), up)
+    down = tops(before + "<C-y>" * 260 + "<C-e>" * 150, "--size", "60x20", *how)[-150:]
+    check(f"{name}: and down again", all(b - a == 1 for a, b in zip(down, down[1:])), down)
+for keys in ("jj" + "30<C-y>" * 4, "j" * 8 + "30<C-y>" * 5, "jjv" + "30<C-y>" * 4, "G" + "50<C-y>" * 6):
+    check(f"{keys}: up to the top in large steps", tops(keys, "--size", "60x20")[-1] == 0, tops(keys, "--size", "60x20"))
+for name, first in (("a comment", "<!-- a note -->"), ("one of 2 lines", "\n\n<!-- a\nnote -->"), ("code", "```sh\nls\npwd\n```"), ("a rule", "***"), ("a picture", "![](gone.png)"), ("a table", "| a |\n|---|\n| b |")):
+    page.write_text("---\n" + "".join(f"key{i}: {i}\n" for i in range(60)) + "---\n" + first + "\n\n" + "Words.\n\n" * 60)
+    for how in ((), ("-M",), ("-R",)):
+        for keys in ("jj" + "<C-y>" * 130, "G" + "30<C-y>" * 10):
+            check(f"{name} under it {how} {keys[:9]}: up to the top", tops(keys, *how, "--size", "60x20")[-1] == 0, tops(keys, *how, "--size", "60x20"))
+page.write_text("---\n" + "".join(f"key{i}: {i}\n" for i in range(60)) + "---\n# Heading here\n\n" + "Words.\n\n" * 60)
+check("what is typed is seen", tops("G" + "<C-y>" * 260 + "ix<Esc>", "--size", "60x20")[-1] > 50)
+
+# Somewhere else in the first words the cursor is seen, and the view doesn't go back to the top.
+long = "word " * 900
+for name, front, rest, keys in (("a long paragraph", 1, long, "<C-d><C-d><C-d>w"), ("its end", 1, long, "G$"), ("under a long table", 60, "# Heading here\n\n" + "Words.\n\n" * 80, "<C-d><C-d><C-d><C-d><C-d>w"), ("found there", 60, "# Heading here\n\n" + "Words.\n\n" * 80, "/here<CR>")):
+    page.write_text("---\n" + "".join(f"key{i}: {i}\n" for i in range(front)) + "---\n" + rest)
+    for how in ("-M", "-R"):
+        check(f"{name} {how}: the view stays at the cursor", tops(keys, how)[-1] > 10, tops(keys, how))
+
 # What only looks like it stays on the page.
 for name, text in [("a rule and a sentence", "---\nNote: this stays.\n\nAnd this too.\n\n---\n\nEnd.\n"), ("a rule and a blank line", "---\n\ntitle: x\n\n---\n"), ("no end", "---\ntitle: x\n\nwords\n"), ("not at the top", "words\n\n---\ntitle: x\n---\n"), ("two rules", "---\n---\nwords\n")]:
     page.write_text(text)

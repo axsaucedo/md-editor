@@ -23,7 +23,7 @@ fn settings(front: &str) -> Vec<(&str, Vec<String>, bool)> {
 
 /// What a key says, in the forms that pages use. What is none of them is shown as it is written, so nothing is lost.
 fn value(says: &str, below: &[&str]) -> (Vec<String>, bool) {
-    let least = below.iter().filter(|l| !l.trim().is_empty()).map(|l| l.len() - l.trim_start().len()).min().unwrap_or(0);
+    let least = below.iter().filter(|l| !l.trim().is_empty()).map(|l| l.len() - l.trim_start_matches([' ', '\t']).len()).min().unwrap_or(0);
     let mut below: Vec<&str> = below.iter().map(|l| l.get(least..).unwrap_or("")).collect();
     while below.last().is_some_and(|l| l.is_empty()) {
         below.pop();
@@ -34,6 +34,11 @@ fn value(says: &str, below: &[&str]) -> (Vec<String>, bool) {
     }
     if block {
         return (below.split(|l| l.is_empty()).map(|p| p.join(" ")).filter(|p| !p.is_empty()).collect(), false);
+    }
+    // Only a remark, or a name or a kind for what stands below.
+    let says = if says.starts_with('#') && !below.is_empty() { "" } else { says };
+    if says.starts_with(['&', '!']) && !says.contains(' ') && !below.is_empty() {
+        return ([&[says], &below[..]].concat().iter().map(|l| l.to_string()).collect(), true);
     }
     if !says.is_empty() {
         let all = [&[says], &below[..]].concat().iter().map(|l| l.trim()).collect::<Vec<_>>().join(" ");
@@ -133,6 +138,13 @@ mod tests {
         let all: Vec<(&str, String, bool)> = settings(page).into_iter().map(|(k, v, n)| (k, v.join("|"), n)).collect();
         let want = [("title", "One: \"two\"", false), ("url", "https://a.b/c", false), ("empty", "", false), ("tags", "sea · it's", false), ("flat", "a · b: c", false), ("list", "x · y, z", false), ("long", "one two|three", false), ("kept", "a|  b", false), ("wrapped", "some words", false), ("own", "from: 1|# why|to:|  - 2", true)];
         assert_eq!(all, want.map(|(k, v, n)| (k, v.to_string(), n)));
+    }
+
+    #[test]
+    fn what_stands_behind_a_key_with_lines_below() {
+        let all: Vec<(Vec<String>, bool)> = settings("---\ntags: # where\n  - sea\n  - sand\nown: &o\n  a: 1\n  b: 2\nwide:\n \u{3000}kept: 1\n  b: 2\n---").into_iter().map(|a| (a.1, a.2)).collect();
+        let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(all, [(lines(&["sea · sand"]), false), (lines(&["&o", "a: 1", "b: 2"]), true), (lines(&["\u{3000}kept: 1", " b: 2"]), true)]);
     }
 
     /// Nothing that a page may have there ends the program.

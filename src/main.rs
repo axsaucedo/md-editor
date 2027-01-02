@@ -3,8 +3,6 @@ use phantom_markdown::app::{self, App};
 use phantom_markdown::page;
 use phantom_markdown::term::{self, ROWS, Size};
 use phantom_markdown::{code, disk, lists, png, print, screen};
-use objc2_core_foundation::*;
-use objc2_core_graphics::*;
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
@@ -12,16 +10,9 @@ use std::time::Instant;
 
 /// How many of a thousand pixels look different from those of a picture, or none if it has another size.
 fn apart(file: &str, now: &[u8], w: usize, h: usize) -> Option<usize> {
-    let space = CGColorSpace::new_device_rgb()?;
-    let mut was = vec![0u8; w * h * 4];
-    // SAFETY: the context writes into was, which is that large and lives longer.
-    unsafe {
-        let image = objc2_image_io::CGImageSource::with_data(&CFData::from_bytes(&std::fs::read(file).ok()?), None)?.image_at_index(0, None)?;
-        if (CGImage::width(Some(&image)), CGImage::height(Some(&image))) != (w, h) {
-            return None;
-        }
-        let ctx = CGBitmapContextCreate(was.as_mut_ptr().cast(), w, h, 8, w * 4, Some(&space), CGImageAlphaInfo::PremultipliedLast.0)?;
-        CGContext::draw_image(Some(&ctx), CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: w as f64, height: h as f64 } }, Some(&image));
+    let (was, wide, high) = page::pixels(file)?;
+    if (wide, high) != (w, h) {
+        return None;
     }
     let far = was.chunks(4).zip(now.chunks(4)).filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 60)).count();
     Some(far * 1000 / (w * h))
@@ -135,8 +126,13 @@ fn one(args: Vec<String>, say: &mut dyn Write) -> i32 {
     let (mut trace, mut lines, mut notes, mut read, mut fixed) = (false, false, None, false, false);
     let (mut print, mut all, mut with) = (false, false, app::With::default());
     let (mut cols, mut rows, mut line, mut same) = (100, 40, 1, None);
+    #[cfg(feature = "skia")]
+    page::BY_SKIA.store(false, std::sync::atomic::Ordering::Relaxed);
     while let Some(a) = args.next() {
         match a.as_str() {
+            // A trial: who draws the page, if it is not Core Text and Core Graphics.
+            #[cfg(feature = "skia")]
+            "--by" => page::BY_SKIA.store(args.next().as_deref() == Some("skia"), std::sync::atomic::Ordering::Relaxed),
             "--keys" => keys = args.next(),
             "--shot" => shot = args.next(),
             "--same" => same = args.next(),
@@ -164,6 +160,8 @@ fn one(args: Vec<String>, say: &mut dyn Write) -> i32 {
             "--tab" => with.other = args.next(),
             // What r on a block for a shell runs, while one reads, with the block on its input.
             "--run" => with.run = args.next(),
+            // What a link of this scheme runs, as app=COMMAND, with the address on its input.
+            "--links" => with.links = args.next().and_then(|l| l.split_once('=').map(|(s, c)| (s.to_lowercase(), c.into()))),
             // What the bottom row names when a page that is only to read would be changed.
             "--edit" => with.edit = args.next(),
             "--print" => print = true,
@@ -183,12 +181,17 @@ fn one(args: Vec<String>, say: &mut dyn Write) -> i32 {
             _ => file = Some(PathBuf::from(a)),
         }
     }
+    #[cfg(not(target_os = "macos"))]
+    if let (true, Some(why)) = (print || file.is_some(), page::no_fonts()) {
+        eprintln!("{why}");
+        return 1;
+    }
     if print {
         printed(file, all);
         return 0;
     }
     let Some(file) = file else {
-        eprintln!("phantom-markdown [-R | -M] [+LINE] FILE\n\n-R opens it to read and comment, and any key of Vim that moves along a line or changes something goes on to editing. -M opens it only to read and comment.\n--print [--all] prints it, also what comes through a pipe.\n--notes FILE is where comments go, --sent FILE has comments that are only shown, --theme A,B,C are colours as rrggbb.\n--ends y=yes,o=send are keys that close the page while one reads, and are printed with the line. --tab COMMAND is what Tab runs. --run COMMAND is what r on a block for a shell runs, with the block on its input. --edit WORDS says how the page can be changed when it is only to read.\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --notes FILE");
+        eprintln!("phantom-markdown [-R | -M] [+LINE] FILE\n\n-R opens it to read and comment, and any key of Vim that moves along a line or changes something goes on to editing. -M opens it only to read and comment.\n--print [--all] prints it, also what comes through a pipe.\n--notes FILE is where comments go, --sent FILE has comments that are only shown, --theme A,B,C are colours as rrggbb.\n--ends y=yes,o=send are keys that close the page while one reads, and are printed with the line. --tab COMMAND is what Tab runs. --run COMMAND is what r on a block for a shell runs, with the block on its input. --links SCHEME=COMMAND is what a link of that scheme runs, with the address on its input. --edit WORDS says how the page can be changed when it is only to read.\n\nWith --keys KEYS it goes without a terminal, for the tests: --shot PNG --out FILE --size 100x40 --each --trace --lines --notes FILE");
         return 2;
     };
     if !read && code::language(&file).is_some() {
