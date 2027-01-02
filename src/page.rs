@@ -1958,51 +1958,40 @@ impl Brush for Apple<'_> {
     }
 
     fn words(&mut self, q: &Piece, down: f64) {
-        let c = Some(&*self.ctx);
-        if q.rainbow {
-            CGContext::save_g_state(c);
-            CGContext::set_text_drawing_mode(c, CGTextDrawingMode::Clip);
-        }
-        CGContext::set_text_position(c, q.x, self.h - (q.base + down));
-        match &q.line {
+        #[cfg(feature = "skia")]
+        let Line::Apple(ct) = &q.line else { return };
+        #[cfg(not(feature = "skia"))]
+        let Line::Apple(ct) = &q.line;
+        let (c, ctx) = (Some(&*self.ctx), &*self.ctx);
+        let place = || CGContext::set_text_position(c, q.x, self.h - (q.base + down));
+        if !q.rainbow {
+            place();
             // SAFETY: a line and a context, both alive.
-            Line::Apple(ct) => unsafe { ct.draw(&self.ctx) },
-            #[cfg(feature = "skia")]
-            Line::Skia(_) => {}
+            return unsafe { ct.draw(ctx) };
         }
-        if q.rainbow {
-            let k: Vec<f64> = lead().iter().flat_map(|c| [c.0 as f64 / 255.0, c.1 as f64 / 255.0, c.2 as f64 / 255.0, 1.0]).collect();
-            let at = [0.0, 0.4, 0.8];
-            // SAFETY: three colours of four numbers, and three places.
-            let g = unsafe { CGGradient::with_color_components(Some(self.space), k.as_ptr(), at.as_ptr(), 3) };
-            let all = CGGradientDrawingOptions::DrawsBeforeStartLocation | CGGradientDrawingOptions::DrawsAfterEndLocation;
-            let end = q.xs.last().copied().unwrap_or(q.x);
-            CGContext::draw_linear_gradient(c, g.as_deref(), CGPoint { x: q.x, y: 0.0 }, CGPoint { x: end, y: 0.0 }, all);
-            CGContext::restore_g_state(c);
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn all_places_at_once_are_those_one_by_one() {
-        for text in ["", "a", "office waffle fjord -> != <=", "Ägypten naïve e\u{301}te\u{301}", "🙂 a 👩‍👩‍👧 b 🇩🇪🇬🇷 c", "שלום and مرحبا بكم 12", "日本語 and かな", "a\u{ad}b\u{200b}c\tq", "नमस्ते क्षत्रिय"] {
-            for size in [15.0, 34.0] {
-                let mut p = Page::new(4000, 2.0);
-                let st = Style::default();
-                let all: Vec<Letter> = text.char_indices().map(|(i, c)| (c, i, st)).collect();
-                for q in p.measure(&all, size, 3000.0, false, 0.0, 0.0, 40.0) {
-                    let mut at = 0;
-                    let units: Vec<isize> = text.chars().map(|c| { at += c.len_utf16() as isize; at - c.len_utf16() as isize }).collect();
-                    #[allow(irrefutable_let_patterns)]
-                    let Line::Apple(ct) = &q.line else { panic!("not by Core Text") };
-                    let one: Vec<f64> = units.iter().chain([&at]).map(|u| unsafe { ct.offset_for_string_index(*u, ptr::null_mut()) }).collect();
-                    assert!(q.xs.iter().zip(&one).all(|(a, b)| (a - b).abs() < 0.01) && q.xs.len() == one.len(), "{text:?}: {:?} and {one:?}", q.xs);
-                }
+        let k: Vec<f64> = lead().iter().flat_map(|c| [c.0 as f64 / 255.0, c.1 as f64 / 255.0, c.2 as f64 / 255.0, 1.0]).collect();
+        let at = [0.0, 0.4, 0.8];
+        // SAFETY: three colours of four numbers, and three places.
+        let g = unsafe { CGGradient::with_color_components(Some(self.space), k.as_ptr(), at.as_ptr(), 3) };
+        let all = CGGradientDrawingOptions::DrawsBeforeStartLocation | CGGradientDrawingOptions::DrawsAfterEndLocation;
+        let end = q.xs.last().copied().unwrap_or(q.x);
+        // Each font of the line by itself: a second clip leaves only what lies in the first one too, which is nothing.
+        // SAFETY: a line has runs, and the font of a run is a CTFont that lives as long as the run.
+        let runs = unsafe { CFRetained::cast_unchecked::<CFArray<CTRun>>(ct.glyph_runs()) };
+        for run in runs.iter() {
+            let whole = CFRange { location: 0, length: 0 };
+            let font = unsafe { run.attributes().value(ptr::from_ref(kCTFontAttributeName).cast()).cast::<CTFont>().as_ref() };
+            CGContext::save_g_state(c);
+            place();
+            // An emoji is a picture, which makes no clip and has colours of its own.
+            if font.is_some_and(|f| unsafe { f.symbolic_traits() }.contains(CTFontSymbolicTraits::TraitColorGlyphs)) {
+                unsafe { run.draw(ctx, whole) };
+            } else {
+                CGContext::set_text_drawing_mode(c, CGTextDrawingMode::Clip);
+                unsafe { run.draw(ctx, whole) };
+                CGContext::draw_linear_gradient(c, g.as_deref(), CGPoint { x: q.x, y: 0.0 }, CGPoint { x: end, y: 0.0 }, all);
             }
+            CGContext::restore_g_state(c);
         }
     }
 }

@@ -27,7 +27,7 @@ Vim's keys, from our own engine [rustvim](https://github.com/axsaucedo/rustvim).
 | `J` `K` | select line by line, down and up |
 | `V` while you read | takes the whole paragraph or point of a list, `j` and `k` one more, and Enter comments on it |
 | Enter | begins a comment on the line or on what is selected, and Enter again finishes it. A line can have several. Pictures and lines with links are commented on the same way |
-| `C` while you read | begins a comment on the whole page, which stands at its end |
+| `C` | begins a comment on the whole page, which stands at its end. Vim's `C`, to change to the end of the line, is `c$` |
 | Tab, Shift+Tab | the first link or picture at or after the line you are at, and the one before it, with a frame around it. In normal mode it counts from the cursor. The last row says where it leads, and Enter opens it. `:/ID` of Joplin opens `ID.md` |
 | on the row of a comment | Enter edits it, `dd` deletes it |
 | Escape in a comment | asks, and a second Escape deletes a new one and leaves an old one as it was. Any other key goes on typing |

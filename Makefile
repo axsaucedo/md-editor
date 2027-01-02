@@ -132,9 +132,10 @@ test-all:
 	  read c < "$(ALL)/$$p"; if test $$c = 0; then ok=$$((ok + 1)); else red=$$((red + 1)); test $$worst -ge $$c || worst=$$c; fi; \
 	done; echo "test-all: $$ok parts passed, $$red failed, $$none didn't run. What each said is in tmp/test-all/. Time is judged by make slower"; exit $$worst
 
-# One part: all it says in a file, its last line on the screen, and more of it when it is red.
+# One part: all it says in a file, its last line on the screen, and more of it when it is red. One that says nothing but what cargo says of the build has checked nothing, so it is red too.
 all/%:
-	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" $* > "$(ALL)/$*.txt" 2>&1; c=$$?; echo $$c > "$(ALL)/$*"; \
+	@$(MAKE) --no-print-directory -f "$(HERE)/Makefile" $* > "$(ALL)/$*.txt" 2>&1; c=$$?; \
+	  test $$c != 0 || grep -vE "^ *(Compiling|Finished|Blocking) " "$(ALL)/$*.txt" | grep -q . || { echo "it said nothing" > "$(ALL)/$*.txt"; c=1; }; echo $$c > "$(ALL)/$*"; \
 	  if test $$c = 0; then printf '%-12s passed  ' $*; tail -1 "$(ALL)/$*.txt"; else printf '%-12s FAILED, exit %s\n' $* $$c; tail -25 "$(ALL)/$*.txt"; fi
 
 # Without cargo fmt --check: the code is laid out by hand, and rustfmt would change it in 516 places.
