@@ -1,4 +1,4 @@
-# The same keys go into Neovim 0.11.5 and into md-editor, on copies of real Markdown files. After
+# The same keys go into Neovim 0.11.5 and into phantom-markdown, on copies of real Markdown files. After
 # every key the text, the mode and the place of the cursor must be the same. A run ends where they part, and
 # the command that did it is counted. Neovim has its own settings for Markdown: four blanks and no tabs.
 # It ends red if they part in any kind but "own: lists", where we differ on purpose and tests/lists.py checks what we do.
@@ -9,7 +9,7 @@ here = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(here / "tmp/check"))
 import nvim
 
-ONE = here / "target/release/md-editor"
+ONE = here / "target/release/phantom-markdown"
 SETS = "set expandtab tabstop=4 shiftwidth=4 softtabstop=0"
 KINDS = {
     "move": "h j k l w b e ge W B E gE 0 ^ $ gg G { } ( ) % + - _ 3j 2k 5l 4w 2b 3e 12G 7| fe Fa to Ta ; , * # n N g_ ma'a \x60a \x60\x60 '' <C-o> <C-i> <BS> <Space> <CR>".split(),

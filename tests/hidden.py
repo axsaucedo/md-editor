@@ -3,7 +3,7 @@ import pathlib, sys
 from pane import ran
 
 root = pathlib.Path(__file__).resolve().parents[1]
-program, tmp = root / "target/release/md-editor", root / "tmp/hidden"
+program, tmp = root / "target/release/phantom-markdown", root / "tmp/hidden"
 tmp.mkdir(parents=True, exist_ok=True)
 page, plain, notes, out, bad = tmp / "page.md", tmp / "plain.md", tmp / "notes.txt", tmp / "out.md", 0
 

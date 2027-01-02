@@ -1,4 +1,4 @@
-# Working in md-editor
+# Working in phantom-markdown
 
 A Markdown editor for the terminal. The page looks finished while you edit it, and the keys are Vim's. ph (phactory) shows its pages with it.
 

@@ -1,5 +1,5 @@
 // A disk that is full. In a process of its own, since the limit counts for all of it.
-use md_editor::disk::Disk;
+use phantom_markdown::disk::Disk;
 use std::path::PathBuf;
 
 #[test]

@@ -1,4 +1,4 @@
-md-editor
+phantom-markdown
 Copyright 2026 Alejandro Saucedo
 
 The Vim engine is rustvim (https://github.com/axsaucedo/rustvim) and the diagrams are drawn by micro-mermaid

@@ -66,7 +66,7 @@ check("many pictures were made", len(p.pictures) > 4 * STRIPS, len(p.pictures))
 kept, seen = set(p.pictures) - gone, {picture for picture, _ in shown(p)}
 check("and only those on the screen are still in the terminal, all of them", kept == seen and seen, kept, seen)
 p.type(DOWN, 0.5)
-files = len(list(left.glob("md-editor-*/*.rgba")))
+files = len(list(left.glob("phantom-markdown-*/*.rgba")))
 check("the files of the others go with the next key", 0 < files <= 2 * STRIPS, files)
 p.close()
 

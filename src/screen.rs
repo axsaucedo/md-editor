@@ -37,7 +37,7 @@ struct Folder(PathBuf);
 fn sweep(all: &std::path::Path) {
     for e in std::fs::read_dir(all).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        let Some(pid) = name.strip_prefix("md-editor-").and_then(|n| n.parse::<i32>().ok()).filter(|n| *n > 0) else { continue };
+        let Some(pid) = name.strip_prefix("phantom-markdown-").and_then(|n| n.parse::<i32>().ok()).filter(|n| *n > 0) else { continue };
         // SAFETY: signal 0 only asks whether there is such a process.
         let gone = unsafe { libc::kill(pid, 0) } < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
         let picture = |f: std::io::Result<std::fs::DirEntry>| f.is_ok_and(|f| f.path().extension().is_some_and(|x| x == "rgba") && f.file_type().is_ok_and(|t| t.is_file()));
@@ -126,7 +126,7 @@ pub fn run(disk: Disk, text: String, notes: Option<PathBuf>, line: usize, read: 
         // SAFETY: the handler only sets a flag.
         unsafe { libc::signal(s, on_signal as *const () as libc::sighandler_t) };
     }
-    let tmp = std::env::temp_dir().join(format!("md-editor-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("phantom-markdown-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let tmp = Folder(tmp);
     // Beside the page, which does not wait for it.

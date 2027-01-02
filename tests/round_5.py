@@ -6,7 +6,7 @@ f = here / "tmp/five.md"
 f.write_text("".join(f"- item {i}\n" for i in range(1, 121)))
 
 def steps(how, keys, rows=40, cols=100):
-    a = [here / "target/release/md-editor", how, f, "--keys", keys, "--size", f"{cols}x{rows}", "--each", "--trace"]
+    a = [here / "target/release/phantom-markdown", how, f, "--keys", keys, "--size", f"{cols}x{rows}", "--each", "--trace"]
     out = ran(*a[1:]).stdout
     return [(int(l.split("\t")[2].split()[0]), int(l.split("\t")[-1])) for l in out.splitlines() if l.startswith("=")]
 

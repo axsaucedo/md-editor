@@ -120,7 +120,7 @@ for f in (page, other):
     p.kill()
 
 # ---- items with no words yet ----
-binary = here / "target/release/md-editor"
+binary = here / "target/release/phantom-markdown"
 f, out = work / "list.md", work / "out.md"
 
 def keys(text, typed, how="-R"):

@@ -9,7 +9,7 @@ here = pathlib.Path(__file__).resolve().parent
 ALL = "comments front hidden lists look pictures tables whole down round_trip random_keys".split()
 WORDS = {"random_keys": ["8", "1"], "round_trip": [str(here.parent)]}
 os.environ["MANY"] = "1"
-os.environ.setdefault("MD_EDITOR", str(here.parent / "target/debug/md-editor"))
+os.environ.setdefault("PHANTOM_MARKDOWN", str(here.parent / "target/debug/phantom-markdown"))
 
 begun, running, bad = time.time(), {}, []
 for name in sys.argv[1:] or ALL:

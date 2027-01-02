@@ -2,7 +2,7 @@
 import atexit, base64, fcntl, os, pathlib, pty, re, select, shutil, signal, struct, subprocess, sys, termios, threading, time
 
 here = pathlib.Path(__file__).resolve().parent.parent
-program = os.environ.get("MD_EDITOR", here / "target/release/md-editor")  # another build, to see a test fail there
+program = os.environ.get("PHANTOM_MARKDOWN", here / "target/release/phantom-markdown")  # another build, to see a test fail there
 # A folder for each script, since they run beside each other. What a run before this one left goes.
 own = here / "tmp/pane" / pathlib.Path(sys.argv[0]).stem
 shutil.rmtree(own, ignore_errors=True)
@@ -86,7 +86,7 @@ class Pane:
             still_open.add(self.pid)
         if self.pid == 0:
             time.sleep(0.2)
-            os.execv(program, ["md-editor", *map(str, args)])
+            os.execv(program, ["phantom-markdown", *map(str, args)])
         os.write(self.fd, early.encode())
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, cols * 16, rows * 33))
         # The first start of a new build can take the Mac some seconds.

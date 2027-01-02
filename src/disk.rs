@@ -198,7 +198,7 @@ impl Guard {
     pub fn new() -> std::io::Result<Guard> {
         let home = || Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state"));
         let state = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).or_else(home).unwrap_or_else(std::env::temp_dir);
-        let dir = state.join("md-editor");
+        let dir = state.join("phantom-markdown");
         fs::create_dir_all(&dir)?;
         // Words of a page that others may not read are not for them here either.
         let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
@@ -245,7 +245,9 @@ impl Guard {
         let real = |p: &Path| fs::canonicalize(p).or_else(|_| std::path::absolute(p)).unwrap_or(p.into());
         let page = real(&disk.path);
         let mut all: Vec<(SystemTime, PathBuf, String, bool)> = vec![];
-        for e in fs::read_dir(&self.dir).ok()?.flatten() {
+        // Words from when the program was called md-editor are in the folder of that name.
+        let before = self.dir.with_file_name("md-editor");
+        for e in [&self.dir, &before].into_iter().filter_map(|d| fs::read_dir(d).ok()).flatten().flatten() {
             let file = e.path();
             if file.extension().is_none_or(|x| x != "unsaved") || file == self.file() {
                 continue;

@@ -1,5 +1,5 @@
 // The reader for a program that has a screen of its own, as the board: it is told keys and the mouse, and gives pictures of
-// rows. It writes nothing to the terminal. The command md-editor is made of the same parts.
+// rows. It writes nothing to the terminal. The command phantom-markdown is made of the same parts.
 pub mod app;
 pub mod code;
 pub mod comments;
