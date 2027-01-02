@@ -1447,7 +1447,7 @@ impl App {
         if let Some(c) = self.ed.command_line() {
             let what = c.trim_start_matches(':').trim();
             let fine = what.chars().all(|c| c.is_ascii_digit() || c == '$') || closes(what) || matches!(what, "e" | "e!" | "noh" | "nohlsearch");
-            if k == "\r" && c.starts_with(':') && !fine {
+            if matches!(k, "\r" | "\n") && c.starts_with(':') && !fine {
                 self.ed.key(Key::Esc);
                 self.says = self.only_to_read();
                 return true;

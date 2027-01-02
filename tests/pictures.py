@@ -42,5 +42,13 @@ for name in ("film.gif", "a film (1) [b].GIF"):
             if p.returncode or rows[0][-2] != want or (home / name).read_bytes() != gif:
                 bad += 1
                 print(f"{file.name} {how}: {p.returncode} {rows[:1]} and not {want} high, {p.stderr[:200]}")
+# Where one only reads, no end of a command writes: Ctrl-J is one too, as Enter is.
+words = "# one two\n"
+for end in ("<CR>", "<C-j>"):
+    (home / "page.md").write_text(words)
+    ran("-M", home / "page.md", "--keys", f":s/one/ONE/{end}:w!{end}", "--notes", home / "notes.txt")
+    if (home / "page.md").read_text() != words:
+        bad += 1
+        print(f"with {end} a command changed a page that is only to read")
 print("pictures:", f"{bad} bad" if bad else "all good")
 raise SystemExit(bad > 0)
